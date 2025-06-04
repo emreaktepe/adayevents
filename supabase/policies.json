@@ -1,0 +1,244 @@
+{
+  "policies": [
+    {
+      "table": "users",
+      "policies": [
+        {
+          "name": "Users can view their own data",
+          "operation": "SELECT",
+          "using": "auth.uid() = id"
+        },
+        {
+          "name": "Users can update their own data",
+          "operation": "UPDATE",
+          "using": "auth.uid() = id"
+        }
+      ]
+    },
+    {
+      "table": "alumni",
+      "policies": [
+        {
+          "name": "Alumni can view all alumni",
+          "operation": "SELECT",
+          "using": "true"
+        },
+        {
+          "name": "Alumni can update their own profile",
+          "operation": "UPDATE",
+          "using": "auth.uid() = user_id"
+        },
+        {
+          "name": "Alumni can insert their own profile",
+          "operation": "INSERT",
+          "check": "auth.uid() = user_id"
+        }
+      ]
+    },
+    {
+      "table": "companies",
+      "policies": [
+        {
+          "name": "Anyone can view companies",
+          "operation": "SELECT",
+          "using": "true"
+        },
+        {
+          "name": "Admins can manage companies",
+          "operation": "ALL",
+          "using": "EXISTS (SELECT 1 FROM public.users WHERE id = auth.uid() AND role = 'admin')"
+        }
+      ]
+    },
+    {
+      "table": "events",
+      "policies": [
+        {
+          "name": "Anyone can view published events",
+          "operation": "SELECT",
+          "using": "status = 'published' OR EXISTS (SELECT 1 FROM public.users WHERE id = auth.uid() AND role IN ('admin', 'moderator'))"
+        },
+        {
+          "name": "Admins and moderators can manage events",
+          "operation": "ALL",
+          "using": "EXISTS (SELECT 1 FROM public.users WHERE id = auth.uid() AND role IN ('admin', 'moderator'))"
+        }
+      ]
+    },
+    {
+      "table": "event_registrations",
+      "policies": [
+        {
+          "name": "Users can view their own registrations",
+          "operation": "SELECT",
+          "using": "auth.uid() = user_id OR EXISTS (SELECT 1 FROM public.users WHERE id = auth.uid() AND role IN ('admin', 'moderator'))"
+        },
+        {
+          "name": "Users can register for events",
+          "operation": "INSERT",
+          "check": "auth.uid() = user_id"
+        }
+      ]
+    },
+    {
+      "table": "news",
+      "policies": [
+        {
+          "name": "Anyone can view published news",
+          "operation": "SELECT",
+          "using": "status = 'published' OR EXISTS (SELECT 1 FROM public.users WHERE id = auth.uid() AND role IN ('admin', 'moderator'))"
+        },
+        {
+          "name": "Admins and moderators can manage news",
+          "operation": "ALL",
+          "using": "EXISTS (SELECT 1 FROM public.users WHERE id = auth.uid() AND role IN ('admin', 'moderator'))"
+        }
+      ]
+    },
+    {
+      "table": "job_postings",
+      "policies": [
+        {
+          "name": "Anyone can view active jobs",
+          "operation": "SELECT",
+          "using": "status = 'active' OR posted_by = auth.uid() OR EXISTS (SELECT 1 FROM public.users WHERE id = auth.uid() AND role IN ('admin', 'moderator'))"
+        },
+        {
+          "name": "Alumni can post jobs",
+          "operation": "INSERT",
+          "check": "auth.uid() = posted_by"
+        },
+        {
+          "name": "Users can update their own job postings",
+          "operation": "UPDATE",
+          "using": "auth.uid() = posted_by OR EXISTS (SELECT 1 FROM public.users WHERE id = auth.uid() AND role IN ('admin', 'moderator'))"
+        }
+      ]
+    },
+    {
+      "table": "mentorship",
+      "policies": [
+        {
+          "name": "Users can view their mentorships",
+          "operation": "SELECT",
+          "using": "auth.uid() = mentor_id OR auth.uid() = mentee_id"
+        },
+        {
+          "name": "Users can create mentorship requests",
+          "operation": "INSERT",
+          "check": "auth.uid() = mentee_id"
+        },
+        {
+          "name": "Mentors can update mentorship status",
+          "operation": "UPDATE",
+          "using": "auth.uid() = mentor_id OR auth.uid() = mentee_id"
+        }
+      ]
+    },
+    {
+      "table": "forums",
+      "policies": [
+        {
+          "name": "Anyone can view forums",
+          "operation": "SELECT",
+          "using": "true"
+        },
+        {
+          "name": "Authenticated users can create forums",
+          "operation": "INSERT",
+          "check": "auth.uid() = author_id"
+        },
+        {
+          "name": "Users can update their own forums",
+          "operation": "UPDATE",
+          "using": "auth.uid() = author_id OR EXISTS (SELECT 1 FROM public.users WHERE id = auth.uid() AND role IN ('admin', 'moderator'))"
+        }
+      ]
+    },
+    {
+      "table": "forum_replies",
+      "policies": [
+        {
+          "name": "Anyone can view forum replies",
+          "operation": "SELECT",
+          "using": "true"
+        },
+        {
+          "name": "Authenticated users can create replies",
+          "operation": "INSERT",
+          "check": "auth.uid() = author_id"
+        },
+        {
+          "name": "Users can update their own replies",
+          "operation": "UPDATE",
+          "using": "auth.uid() = author_id"
+        }
+      ]
+    },
+    {
+      "table": "messages",
+      "policies": [
+        {
+          "name": "Users can view their messages",
+          "operation": "SELECT",
+          "using": "auth.uid() = sender_id OR auth.uid() = receiver_id"
+        },
+        {
+          "name": "Users can send messages",
+          "operation": "INSERT",
+          "check": "auth.uid() = sender_id"
+        }
+      ]
+    },
+    {
+      "table": "notifications",
+      "policies": [
+        {
+          "name": "Users can view their own notifications",
+          "operation": "SELECT",
+          "using": "auth.uid() = user_id"
+        },
+        {
+          "name": "System can create notifications",
+          "operation": "INSERT",
+          "check": "true"
+        },
+        {
+          "name": "Users can update their own notifications",
+          "operation": "UPDATE",
+          "using": "auth.uid() = user_id"
+        }
+      ]
+    },
+    {
+      "table": "membership_payments",
+      "policies": [
+        {
+          "name": "Users can view their own payments",
+          "operation": "SELECT",
+          "using": "auth.uid() = user_id OR EXISTS (SELECT 1 FROM public.users WHERE id = auth.uid() AND role = 'admin')"
+        },
+        {
+          "name": "Users can make payments",
+          "operation": "INSERT",
+          "check": "auth.uid() = user_id"
+        }
+      ]
+    },
+    {
+      "table": "donations",
+      "policies": [
+        {
+          "name": "Admins can view all donations",
+          "operation": "SELECT",
+          "using": "EXISTS (SELECT 1 FROM public.users WHERE id = auth.uid() AND role = 'admin') OR (auth.uid() = donor_id AND NOT is_anonymous)"
+        },
+        {
+          "name": "Users can make donations",
+          "operation": "INSERT",
+          "check": "auth.uid() = donor_id"
+        }
+      ]
+    }
+  ]
+} 

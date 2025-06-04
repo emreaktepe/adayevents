@@ -1,0 +1,117 @@
+{
+  "indexes": [
+    {
+      "table": "alumni",
+      "indexes": [
+        {
+          "name": "idx_alumni_user_id",
+          "columns": ["user_id"]
+        },
+        {
+          "name": "idx_alumni_graduation_year",
+          "columns": ["graduation_year"]
+        },
+        {
+          "name": "idx_alumni_faculty",
+          "columns": ["faculty"]
+        },
+        {
+          "name": "idx_alumni_department",
+          "columns": ["department"]
+        }
+      ]
+    },
+    {
+      "table": "events",
+      "indexes": [
+        {
+          "name": "idx_events_start_date",
+          "columns": ["start_date"]
+        },
+        {
+          "name": "idx_events_status",
+          "columns": ["status"]
+        }
+      ]
+    },
+    {
+      "table": "event_registrations",
+      "indexes": [
+        {
+          "name": "idx_event_registrations_event_id",
+          "columns": ["event_id"]
+        },
+        {
+          "name": "idx_event_registrations_user_id",
+          "columns": ["user_id"]
+        }
+      ]
+    },
+    {
+      "table": "news",
+      "indexes": [
+        {
+          "name": "idx_news_slug",
+          "columns": ["slug"]
+        },
+        {
+          "name": "idx_news_status",
+          "columns": ["status"]
+        }
+      ]
+    },
+    {
+      "table": "job_postings",
+      "indexes": [
+        {
+          "name": "idx_job_postings_status",
+          "columns": ["status"]
+        }
+      ]
+    },
+    {
+      "table": "forums",
+      "indexes": [
+        {
+          "name": "idx_forums_author_id",
+          "columns": ["author_id"]
+        }
+      ]
+    },
+    {
+      "table": "forum_replies",
+      "indexes": [
+        {
+          "name": "idx_forum_replies_forum_id",
+          "columns": ["forum_id"]
+        }
+      ]
+    },
+    {
+      "table": "messages",
+      "indexes": [
+        {
+          "name": "idx_messages_sender_id",
+          "columns": ["sender_id"]
+        },
+        {
+          "name": "idx_messages_receiver_id",
+          "columns": ["receiver_id"]
+        }
+      ]
+    },
+    {
+      "table": "notifications",
+      "indexes": [
+        {
+          "name": "idx_notifications_user_id",
+          "columns": ["user_id"]
+        },
+        {
+          "name": "idx_notifications_is_read",
+          "columns": ["is_read"]
+        }
+      ]
+    }
+  ]
+} 

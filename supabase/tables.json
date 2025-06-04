@@ -1,0 +1,363 @@
+{
+  "tables": [
+    {
+      "name": "users",
+      "schema": "public",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "default": "uuid_generate_v4()"
+        },
+        {
+          "name": "email",
+          "type": "text",
+          "unique": true,
+          "notNull": true
+        },
+        {
+          "name": "password",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "role",
+          "type": "text",
+          "notNull": true,
+          "default": "alumni",
+          "check": "role IN ('admin', 'moderator', 'alumni', 'student')"
+        },
+        {
+          "name": "is_active",
+          "type": "boolean",
+          "notNull": true,
+          "default": true
+        },
+        {
+          "name": "is_verified",
+          "type": "boolean",
+          "notNull": true,
+          "default": false
+        },
+        {
+          "name": "verification_token",
+          "type": "text"
+        },
+        {
+          "name": "reset_password_token",
+          "type": "text"
+        },
+        {
+          "name": "reset_password_expires",
+          "type": "timestamptz"
+        },
+        {
+          "name": "last_login",
+          "type": "timestamptz"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "notNull": true,
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "notNull": true,
+          "default": "now()"
+        }
+      ]
+    },
+    {
+      "name": "alumni",
+      "schema": "public",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "default": "uuid_generate_v4()"
+        },
+        {
+          "name": "user_id",
+          "type": "uuid",
+          "references": {
+            "table": "users",
+            "column": "id",
+            "onDelete": "CASCADE"
+          }
+        },
+        {
+          "name": "first_name",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "last_name",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "maiden_name",
+          "type": "text"
+        },
+        {
+          "name": "gender",
+          "type": "text",
+          "check": "gender IN ('male', 'female', 'other')"
+        },
+        {
+          "name": "birth_date",
+          "type": "date"
+        },
+        {
+          "name": "nationality",
+          "type": "text"
+        },
+        {
+          "name": "tc_no",
+          "type": "text"
+        },
+        {
+          "name": "phone_number",
+          "type": "text"
+        },
+        {
+          "name": "mobile_number",
+          "type": "text"
+        },
+        {
+          "name": "address",
+          "type": "jsonb"
+        },
+        {
+          "name": "student_number",
+          "type": "text"
+        },
+        {
+          "name": "faculty",
+          "type": "text"
+        },
+        {
+          "name": "department",
+          "type": "text"
+        },
+        {
+          "name": "program",
+          "type": "text"
+        },
+        {
+          "name": "enrollment_year",
+          "type": "integer"
+        },
+        {
+          "name": "graduation_year",
+          "type": "integer"
+        },
+        {
+          "name": "degree",
+          "type": "text",
+          "check": "degree IN ('bachelor', 'master', 'phd')"
+        },
+        {
+          "name": "gpa",
+          "type": "numeric(3,2)"
+        },
+        {
+          "name": "diploma_number",
+          "type": "text"
+        },
+        {
+          "name": "current_job",
+          "type": "jsonb"
+        },
+        {
+          "name": "linkedin_url",
+          "type": "text"
+        },
+        {
+          "name": "website",
+          "type": "text"
+        },
+        {
+          "name": "membership_status",
+          "type": "text",
+          "notNull": true,
+          "default": "pending",
+          "check": "membership_status IN ('active', 'inactive', 'pending')"
+        },
+        {
+          "name": "membership_start_date",
+          "type": "timestamptz"
+        },
+        {
+          "name": "membership_end_date",
+          "type": "timestamptz"
+        },
+        {
+          "name": "membership_type",
+          "type": "text",
+          "notNull": true,
+          "default": "regular",
+          "check": "membership_type IN ('regular', 'honorary', 'lifetime')"
+        },
+        {
+          "name": "profile_photo",
+          "type": "text"
+        },
+        {
+          "name": "bio",
+          "type": "text"
+        },
+        {
+          "name": "skills",
+          "type": "text[]"
+        },
+        {
+          "name": "interests",
+          "type": "text[]"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "notNull": true,
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "notNull": true,
+          "default": "now()"
+        }
+      ]
+    },
+    {
+      "name": "alumni_education",
+      "schema": "public",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "default": "gen_random_uuid()"
+        },
+        {
+          "name": "alumni_id",
+          "type": "uuid",
+          "references": {
+            "table": "alumni",
+            "column": "id",
+            "onDelete": "CASCADE"
+          }
+        },
+        {
+          "name": "program",
+          "type": "text"
+        },
+        {
+          "name": "university",
+          "type": "text"
+        },
+        {
+          "name": "faculty",
+          "type": "text"
+        },
+        {
+          "name": "department",
+          "type": "text"
+        },
+        {
+          "name": "degree",
+          "type": "text"
+        },
+        {
+          "name": "start_year",
+          "type": "integer"
+        },
+        {
+          "name": "graduation_year",
+          "type": "integer"
+        },
+        {
+          "name": "location",
+          "type": "text"
+        },
+        {
+          "name": "description",
+          "type": "text"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "notNull": true,
+          "default": "now()"
+        }
+      ]
+    },
+    {
+      "name": "alumni_jobs",
+      "schema": "public",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "default": "gen_random_uuid()"
+        },
+        {
+          "name": "alumni_id",
+          "type": "uuid",
+          "references": {
+            "table": "alumni",
+            "column": "id",
+            "onDelete": "CASCADE"
+          }
+        },
+        {
+          "name": "title",
+          "type": "text"
+        },
+        {
+          "name": "company",
+          "type": "text"
+        },
+        {
+          "name": "department",
+          "type": "text"
+        },
+        {
+          "name": "type",
+          "type": "text"
+        },
+        {
+          "name": "status",
+          "type": "text"
+        },
+        {
+          "name": "start_date",
+          "type": "date"
+        },
+        {
+          "name": "end_date",
+          "type": "date"
+        },
+        {
+          "name": "location",
+          "type": "text"
+        },
+        {
+          "name": "description",
+          "type": "text"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "notNull": true,
+          "default": "now()"
+        }
+      ]
+    }
+  ]
+} 

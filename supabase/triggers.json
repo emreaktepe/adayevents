@@ -1,0 +1,97 @@
+{
+  "triggers": [
+    {
+      "name": "handle_updated_at",
+      "function": {
+        "name": "handle_updated_at",
+        "schema": "public",
+        "returns": "trigger",
+        "language": "plpgsql",
+        "definition": "BEGIN\n  NEW.updated_at = NOW();\n  RETURN NEW;\nEND;"
+      },
+      "tables": [
+        {
+          "name": "users",
+          "trigger": {
+            "name": "handle_users_updated_at",
+            "timing": "BEFORE",
+            "event": "UPDATE",
+            "for_each": "ROW"
+          }
+        },
+        {
+          "name": "alumni",
+          "trigger": {
+            "name": "handle_alumni_updated_at",
+            "timing": "BEFORE",
+            "event": "UPDATE",
+            "for_each": "ROW"
+          }
+        },
+        {
+          "name": "companies",
+          "trigger": {
+            "name": "handle_companies_updated_at",
+            "timing": "BEFORE",
+            "event": "UPDATE",
+            "for_each": "ROW"
+          }
+        },
+        {
+          "name": "events",
+          "trigger": {
+            "name": "handle_events_updated_at",
+            "timing": "BEFORE",
+            "event": "UPDATE",
+            "for_each": "ROW"
+          }
+        },
+        {
+          "name": "news",
+          "trigger": {
+            "name": "handle_news_updated_at",
+            "timing": "BEFORE",
+            "event": "UPDATE",
+            "for_each": "ROW"
+          }
+        },
+        {
+          "name": "job_postings",
+          "trigger": {
+            "name": "handle_job_postings_updated_at",
+            "timing": "BEFORE",
+            "event": "UPDATE",
+            "for_each": "ROW"
+          }
+        },
+        {
+          "name": "mentorship",
+          "trigger": {
+            "name": "handle_mentorship_updated_at",
+            "timing": "BEFORE",
+            "event": "UPDATE",
+            "for_each": "ROW"
+          }
+        },
+        {
+          "name": "forums",
+          "trigger": {
+            "name": "handle_forums_updated_at",
+            "timing": "BEFORE",
+            "event": "UPDATE",
+            "for_each": "ROW"
+          }
+        },
+        {
+          "name": "forum_replies",
+          "trigger": {
+            "name": "handle_forum_replies_updated_at",
+            "timing": "BEFORE",
+            "event": "UPDATE",
+            "for_each": "ROW"
+          }
+        }
+      ]
+    }
+  ]
+} 
