@@ -17,25 +17,25 @@ const registerValidation = [
 
 const onboardingValidation = [
   // Kişisel Bilgiler
-  body('firstName')
+  body('first_name')
     .notEmpty()
     .trim()
     .withMessage('Ad alanı zorunludur'),
-  body('lastName')
+  body('last_name')
     .notEmpty()
     .trim()
     .withMessage('Soyad alanı zorunludur'),
-  body('birthDate')
+  body('birth_date')
     .notEmpty()
     .withMessage('Doğum tarihi zorunludur'),
-  body('tcNo')
+  body('tc_no')
     .isLength({ min: 11, max: 11 })
     .withMessage('TC Kimlik No 11 haneli olmalıdır')
     .isNumeric()
     .withMessage('TC Kimlik No sadece rakamlardan oluşmalıdır'),
 
   // Eğitim Bilgileri
-  body('studentNumber')
+  body('student_number')
     .notEmpty()
     .withMessage('Öğrenci numarası zorunludur'),
   body('faculty')
@@ -44,12 +44,12 @@ const onboardingValidation = [
   body('department')
     .notEmpty()
     .withMessage('Bölüm zorunludur'),
-  body('graduationYear')
+  body('graduation_year')
     .isInt({ min: 1950, max: new Date().getFullYear() })
     .withMessage('Geçerli bir mezuniyet yılı giriniz'),
 
   // İletişim Bilgileri
-  body('mobileNumber')
+  body('mobile_number')
     .notEmpty()
     .withMessage('Cep telefonu zorunludur'),
   body('address.city')

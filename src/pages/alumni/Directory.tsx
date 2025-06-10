@@ -1,77 +1,298 @@
-import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useState, useEffect } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { supabase } from '../../lib/supabase';
+import { Alumni, CommunicationPreference } from '../../types/alumni';
+// @ts-ignore
+import { useAuth } from '../../hooks/useAuth.jsx';
+import { MapPin, Briefcase, GraduationCap, Mail, Phone, Users, Eye, EyeOff } from 'lucide-react';
 
-interface Alumni {
-  id: string;
-  name: string;
-  graduationYear: number;
-  department: string;
-  currentPosition: string;
-  company: string;
-  location: string;
-  avatar: string;
+interface AlumniWithPreferences extends Omit<Alumni, 'communication_preferences'> {
+  communication_preferences?: CommunicationPreference;
 }
-
-const mockAlumni: Alumni[] = [
-  {
-    id: '1',
-    name: 'Ahmet Yılmaz',
-    graduationYear: 2018,
-    department: 'Computer Engineering',
-    currentPosition: 'Senior Software Engineer',
-    company: 'Tech Innovators',
-    location: 'Istanbul, Turkey',
-    avatar: 'https://via.placeholder.com/150',
-  },
-  {
-    id: '2',
-    name: 'Ayşe Demir',
-    graduationYear: 2019,
-    department: 'Business Administration',
-    currentPosition: 'Marketing Manager',
-    company: 'Global Brands',
-    location: 'London, UK',
-    avatar: 'https://via.placeholder.com/150',
-  },
-  {
-    id: '3',
-    name: 'Mehmet Kaya',
-    graduationYear: 2020,
-    department: 'Industrial Engineering',
-    currentPosition: 'Project Manager',
-    company: 'Manufacturing Solutions',
-    location: 'Berlin, Germany',
-    avatar: 'https://via.placeholder.com/150',
-  },
-];
 
 const Directory: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedDepartment, setSelectedDepartment] = useState('all');
   const [selectedYear, setSelectedYear] = useState('all');
+  const [alumniList, setAlumniList] = useState<AlumniWithPreferences[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [departments, setDepartments] = useState<string[]>(['all']);
+  const [years, setYears] = useState<string[]>(['all']);
+  const [currentUserVisible, setCurrentUserVisible] = useState<boolean>(false);
+  const { user } = useAuth();
+  const navigate = useNavigate();
 
-  const departments = ['all', 'Computer Engineering', 'Business Administration', 'Industrial Engineering'];
-  const years = ['all', '2018', '2019', '2020', '2021', '2022', '2023'];
+  // Load alumni data
+  useEffect(() => {
+    loadAlumniData();
+  }, []);
 
-  const filteredAlumni = mockAlumni.filter((alumni) => {
-    const matchesSearch = alumni.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      alumni.company.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      alumni.currentPosition.toLowerCase().includes(searchTerm.toLowerCase());
+  const loadAlumniData = async () => {
+    try {
+      setLoading(true);
+      setError(null);
+
+      // Get current user's visibility status
+      if (user) {
+        const { data: currentUserData } = await supabase
+          .from('alumni')
+          .select('*')
+          .eq('user_id', user.id)
+          .single();
+
+        if (currentUserData) {
+          const { data: currentUserPrefs } = await supabase
+            .from('communication_preferences')
+            .select('*')
+            .eq('user_id', user.id)
+            .single();
+
+          // Set current user visibility based on preferences
+          setCurrentUserVisible(currentUserPrefs?.alumni_directory_visible === true);
+        }
+      }
+
+      // Fetch all alumni data first
+      const { data: alumniData, error: alumniError } = await supabase
+        .from('alumni')
+        .select('*')
+        .eq('membership_status', 'active')
+        .eq('admin_approval_status', 'approved');
+
+      if (alumniError) throw alumniError;
+
+      // Fetch all communication preferences
+      const { data: prefsData, error: prefsError } = await supabase
+        .from('communication_preferences')
+        .select('*');
+
+      if (prefsError) throw prefsError;
+
+      // Combine alumni data with preferences
+      const alumniWithPrefs = alumniData?.map(alumni => {
+        const prefs = prefsData?.find(p => p.user_id === alumni.user_id);
+        return {
+          ...alumni,
+          communication_preferences: prefs
+        };
+      }) || [];
+
+      console.log('🔍 Total alumni found:', alumniWithPrefs?.length || 0);
+      console.log('📋 Alumni data sample:', alumniWithPrefs?.slice(0, 2));
+
+      // Filter to only include alumni who have directory visibility enabled
+      // Only show alumni who explicitly opted in to directory visibility
+      const visibleAlumni = alumniWithPrefs?.filter(alumni => {
+        const prefs = alumni.communication_preferences;
+        // Require explicit opt-in: only show if alumni_directory_visible is true
+        const isVisible = prefs?.alumni_directory_visible === true;
+        
+        console.log(`👤 ${alumni.first_name} ${alumni.last_name}: visible=${isVisible}, has_prefs=${!!alumni.communication_preferences}, alumni_directory_visible=${prefs?.alumni_directory_visible}, member_id=${alumni.member_id || 'NO_MEMBER_ID'}`);
+        return isVisible;
+      }) || [];
+
+      console.log('✅ Visible alumni count:', visibleAlumni.length);
+
+      setAlumniList(visibleAlumni);
+
+      // Extract unique departments and years for filters
+      const uniqueDepartments = [...new Set(visibleAlumni
+        .map(a => a.department)
+        .filter(Boolean)
+      )];
+      setDepartments(['all', ...uniqueDepartments]);
+
+      const uniqueYears = [...new Set(visibleAlumni
+        .map(a => a.graduation_year?.toString())
+        .filter(Boolean)
+      )].sort();
+      setYears(['all', ...uniqueYears]);
+
+    } catch (err) {
+      console.error('Error loading alumni data:', err);
+      setError('Alumni verileri yüklenirken bir hata oluştu.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const filteredAlumni = alumniList.filter((alumni) => {
+    const matchesSearch = 
+      alumni.first_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      alumni.last_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      alumni.current_job?.company?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      alumni.current_job?.title?.toLowerCase().includes(searchTerm.toLowerCase());
+    
     const matchesDepartment = selectedDepartment === 'all' || alumni.department === selectedDepartment;
-    const matchesYear = selectedYear === 'all' || alumni.graduationYear.toString() === selectedYear;
+    const matchesYear = selectedYear === 'all' || alumni.graduation_year?.toString() === selectedYear;
 
     return matchesSearch && matchesDepartment && matchesYear;
   });
 
+  const toggleDirectoryVisibility = async () => {
+    if (!user) return;
+
+    try {
+      // Get current alumni record
+      const { data: alumniData } = await supabase
+        .from('alumni')
+        .select('id')
+        .eq('user_id', user.id)
+        .single();
+
+      if (!alumniData) return;
+
+      // Get current communication preferences
+      const { data: existingPrefs } = await supabase
+        .from('communication_preferences')
+        .select('*')
+        .eq('user_id', user.id)
+        .single();
+
+      const newVisibility = !currentUserVisible;
+
+      if (existingPrefs) {
+        // Update existing communication preferences
+        await supabase
+          .from('communication_preferences')
+          .update({ alumni_directory_visible: newVisibility })
+          .eq('user_id', user.id);
+      } else {
+        // Create new communication preferences record
+        await supabase
+          .from('communication_preferences')
+          .insert({
+            user_id: user.id,
+            alumni_id: alumniData.id,
+            alumni_directory_visible: newVisibility,
+            email_notifications: true,
+            sms_notifications: false,
+            newsletter_subscription: true,
+            event_notifications: true,
+            job_notifications: true,
+            contact_info_visible: true,
+            profile_public: true,
+            marketing_communications: false,
+            data_processing_consent: true,
+            terms_conditions_accepted: true,
+            privacy_policy_accepted: true,
+            consent_date: new Date().toISOString(),
+            updated_at: new Date().toISOString()
+          });
+      }
+
+      setCurrentUserVisible(newVisibility);
+      
+      // Reload alumni data to reflect changes
+      if (newVisibility) {
+        loadAlumniData();
+      }
+
+    } catch (error) {
+      console.error('Error updating directory visibility:', error);
+    }
+  };
+
+  // Show message if user hasn't opted in to directory visibility
+  if (!loading && !currentUserVisible) {
+    return (
+      <div className="max-w-4xl mx-auto py-12 px-4 sm:px-6 lg:px-8">
+        <div className="text-center">
+          <Users className="mx-auto h-16 w-16 text-gray-400" />
+          <h1 className="mt-4 text-3xl font-extrabold text-gray-900">
+            Alumni Kütüphanesi
+          </h1>
+          <div className="mt-4 p-6 bg-yellow-50 border border-yellow-200 rounded-lg">
+            <h3 className="text-lg font-medium text-yellow-800 mb-2">
+              Alumni Kütüphanesinde Görünür Ol
+            </h3>
+            <p className="text-yellow-700 mb-2">
+              Profilinizi alumni kütüphanesinde diğer mezunlara göstermek için izin vermeniz gerekiyor.
+            </p>
+            <p className="text-sm text-yellow-600">
+              💡 "Yayınlanmayı kabul et ki yayınlananları göresin" prensibi ile çalışır.
+            </p>
+          </div>
+          <div className="mt-8 flex justify-center space-x-4">
+            <button
+              onClick={() => navigate('/dashboard?tab=profile')}
+              className="inline-flex items-center px-6 py-3 border border-transparent text-base font-medium rounded-md text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500"
+            >
+              <Eye className="mr-2 h-5 w-5" />
+              Profil Tercihlerime Git
+            </button>
+            <button
+              onClick={toggleDirectoryVisibility}
+              className="inline-flex items-center px-6 py-3 border border-gray-300 text-base font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500"
+            >
+              <Eye className="mr-2 h-5 w-5" />
+              Hızlı Aktif Et
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (loading) {
+    return (
+      <div className="max-w-7xl mx-auto py-12 px-4 sm:px-6 lg:px-8">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600 mx-auto"></div>
+          <p className="mt-4 text-gray-500">Alumni kütüphanesi yükleniyor...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="max-w-7xl mx-auto py-12 px-4 sm:px-6 lg:px-8">
+        <div className="text-center">
+          <p className="text-red-600">{error}</p>
+          <button
+            onClick={loadAlumniData}
+            className="mt-4 px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700"
+          >
+            Tekrar Dene
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-7xl mx-auto py-12 px-4 sm:px-6 lg:px-8">
+      {/* Header */}
       <div className="text-center">
         <h1 className="text-4xl font-extrabold text-gray-900 sm:text-5xl sm:tracking-tight lg:text-6xl">
-          Alumni Directory
+          Alumni Kütüphanesi
         </h1>
         <p className="mt-5 max-w-xl mx-auto text-xl text-gray-500">
-          Connect with fellow BILGI graduates and expand your professional network.
+          BILGI mezunları ile bağlantı kurun ve profesyonel ağınızı genişletin.
         </p>
+        <div className="mt-4 flex items-center justify-center space-x-4">
+          <span className="text-sm text-gray-600">
+            {filteredAlumni.length} alumni görüntüleniyor
+          </span>
+          <button
+            onClick={toggleDirectoryVisibility}
+            className="inline-flex items-center text-sm text-indigo-600 hover:text-indigo-500"
+          >
+            {currentUserVisible ? (
+              <>
+                <EyeOff className="mr-1 h-4 w-4" />
+                Kütüphaneden Çık
+              </>
+            ) : (
+              <>
+                <Eye className="mr-1 h-4 w-4" />
+                Kütüphanede Görün
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
       {/* Search and filters */}
@@ -79,32 +300,32 @@ const Directory: React.FC = () => {
         <div className="flex-1">
           <input
             type="text"
-            placeholder="Search by name, company, or position..."
-            className="w-full px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            placeholder="İsim, şirket veya pozisyon ile ara..."
+            className="w-full px-4 py-3 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
           />
         </div>
         <div className="flex gap-4">
           <select
-            className="px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            className="px-4 py-3 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent min-w-[150px]"
             value={selectedDepartment}
             onChange={(e) => setSelectedDepartment(e.target.value)}
           >
             {departments.map((dept) => (
               <option key={dept} value={dept}>
-                {dept === 'all' ? 'All Departments' : dept}
+                {dept === 'all' ? 'Tüm Bölümler' : dept}
               </option>
             ))}
           </select>
           <select
-            className="px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            className="px-4 py-3 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent min-w-[120px]"
             value={selectedYear}
             onChange={(e) => setSelectedYear(e.target.value)}
           >
             {years.map((year) => (
               <option key={year} value={year}>
-                {year === 'all' ? 'All Years' : year}
+                {year === 'all' ? 'Tüm Yıllar' : year}
               </option>
             ))}
           </select>
@@ -116,49 +337,126 @@ const Directory: React.FC = () => {
         {filteredAlumni.map((alumni) => (
           <div
             key={alumni.id}
-            className="bg-white overflow-hidden shadow rounded-lg"
+            className="bg-white overflow-hidden shadow-lg rounded-lg hover:shadow-xl transition-shadow duration-300"
           >
             <div className="p-6">
+              {/* Profile Header */}
               <div className="flex items-center">
                 <div className="flex-shrink-0">
                   <img
-                    className="h-12 w-12 rounded-full"
-                    src={alumni.avatar}
-                    alt={alumni.name}
+                    className="h-16 w-16 rounded-full object-cover border-2 border-gray-200"
+                    src={alumni.profile_photo || `https://ui-avatars.com/api/?name=${encodeURIComponent(alumni.first_name + ' ' + alumni.last_name)}&background=6366f1&color=ffffff&size=128`}
+                    alt={`${alumni.first_name} ${alumni.last_name}`}
                   />
                 </div>
-                <div className="ml-4">
-                  <h3 className="text-lg font-medium text-gray-900">
-                    {alumni.name}
+                <div className="ml-4 flex-1">
+                  <h3 className="text-lg font-semibold text-gray-900">
+                    {alumni.first_name} {alumni.last_name}
                   </h3>
-                  <p className="text-sm text-gray-500">
-                    {alumni.graduationYear} • {alumni.department}
-                  </p>
+                  <div className="flex items-center text-sm text-gray-500 mt-1">
+                    <GraduationCap className="h-4 w-4 mr-1" />
+                    {alumni.graduation_year} • {alumni.department || 'Bölüm Belirtilmemiş'}
+                  </div>
                 </div>
               </div>
-              <div className="mt-4">
-                <p className="text-sm font-medium text-gray-900">
-                  {alumni.currentPosition}
-                </p>
-                <p className="text-sm text-gray-500">{alumni.company}</p>
-                <p className="text-sm text-gray-500">{alumni.location}</p>
-              </div>
-              <div className="mt-4">
+
+              {/* Current Job */}
+              {alumni.current_job && (
+                <div className="mt-4 space-y-2">
+                  <div className="flex items-center text-sm">
+                    <Briefcase className="h-4 w-4 mr-2 text-gray-400" />
+                    <span className="font-medium text-gray-900">
+                      {alumni.current_job.title || 'Pozisyon Belirtilmemiş'}
+                    </span>
+                  </div>
+                  {alumni.current_job.company && (
+                    <p className="text-sm text-gray-600 ml-6">
+                      {alumni.current_job.company}
+                    </p>
+                  )}
+                  {alumni.current_job.location && (
+                    <div className="flex items-center text-sm text-gray-500 ml-6">
+                      <MapPin className="h-3 w-3 mr-1" />
+                      {alumni.current_job.location}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Bio */}
+              {alumni.bio && (
+                <div className="mt-4">
+                  <p className="text-sm text-gray-600 line-clamp-3">
+                    {alumni.bio}
+                  </p>
+                </div>
+              )}
+
+              {/* Skills */}
+              {alumni.skills && alumni.skills.length > 0 && (
+                <div className="mt-4">
+                  <div className="flex flex-wrap gap-1">
+                    {alumni.skills.slice(0, 3).map((skill, index) => (
+                      <span
+                        key={index}
+                        className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-indigo-100 text-indigo-800"
+                      >
+                        {skill}
+                      </span>
+                    ))}
+                    {alumni.skills.length > 3 && (
+                      <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-600">
+                        +{alumni.skills.length - 3} daha
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Action Buttons */}
+              <div className="mt-6 flex gap-3">
                 <Link
-                  to={`/alumni/${alumni.id}`}
-                  className="text-sm font-medium text-indigo-600 hover:text-indigo-500"
+                  to={`/alumni/view/${alumni.member_id && alumni.member_id.trim() !== '' ? alumni.member_id : alumni.id}`}
+                  className="flex-1 text-center px-4 py-2 border border-indigo-600 text-indigo-600 rounded-md hover:bg-indigo-50 transition-colors duration-200 text-sm font-medium"
                 >
-                  View Profile
+                  Profili Görüntüle
                 </Link>
+                {alumni.communication_preferences?.contact_info_visible && (
+                  <div className="flex gap-2">
+                    {alumni.phone_number && (
+                      <a
+                        href={`tel:${alumni.phone_number}`}
+                        className="p-2 text-gray-400 hover:text-gray-600 transition-colors duration-200"
+                        title="Telefon"
+                      >
+                        <Phone className="h-4 w-4" />
+                      </a>
+                    )}
+                    <a
+                      href={`mailto:${user?.email}`}
+                      className="p-2 text-gray-400 hover:text-gray-600 transition-colors duration-200"
+                      title="E-posta"
+                    >
+                      <Mail className="h-4 w-4" />
+                    </a>
+                  </div>
+                )}
               </div>
             </div>
           </div>
         ))}
       </div>
 
-      {filteredAlumni.length === 0 && (
-        <div className="mt-8 text-center">
-          <p className="text-gray-500">No alumni found matching your criteria.</p>
+      {/* No results */}
+      {filteredAlumni.length === 0 && !loading && (
+        <div className="mt-8 text-center py-12">
+          <Users className="mx-auto h-12 w-12 text-gray-400" />
+          <h3 className="mt-4 text-lg font-medium text-gray-900">
+            Hiç alumni bulunamadı
+          </h3>
+          <p className="mt-2 text-gray-500">
+            Arama kriterlerinizi değiştirmeyi deneyin.
+          </p>
         </div>
       )}
     </div>

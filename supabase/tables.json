@@ -220,6 +220,53 @@
           "type": "text[]"
         },
         {
+          "name": "member_id",
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "onboarding_status",
+          "type": "text",
+          "notNull": true,
+          "default": "not_started",
+          "check": "onboarding_status IN ('not_started', 'in_progress', 'completed', 'pending_approval')"
+        },
+        {
+          "name": "onboarding_started_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "onboarding_completed_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "admin_approval_date",
+          "type": "timestamptz"
+        },
+        {
+          "name": "approved_by",
+          "type": "uuid",
+          "references": {
+            "table": "users",
+            "column": "id"
+          }
+        },
+        {
+          "name": "rejection_reason",
+          "type": "text"
+        },
+        {
+          "name": "profile_completion_percentage",
+          "type": "integer",
+          "default": 0
+        },
+        {
+          "name": "admin_approval_status",
+          "type": "text",
+          "default": "pending",
+          "check": "admin_approval_status IN ('pending', 'approved', 'rejected', 'under_review')"
+        },
+        {
           "name": "created_at",
           "type": "timestamptz",
           "notNull": true,
@@ -353,6 +400,750 @@
         },
         {
           "name": "created_at",
+          "type": "timestamptz",
+          "notNull": true,
+          "default": "now()"
+        }
+      ]
+    },
+    {
+      "name": "events",
+      "schema": "public",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "default": "gen_random_uuid()"
+        },
+        {
+          "name": "title",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "description",
+          "type": "text"
+        },
+        {
+          "name": "content",
+          "type": "text"
+        },
+        {
+          "name": "date",
+          "type": "timestamptz",
+          "notNull": true
+        },
+        {
+          "name": "end_date",
+          "type": "timestamptz"
+        },
+        {
+          "name": "location",
+          "type": "text"
+        },
+        {
+          "name": "venue",
+          "type": "text"
+        },
+        {
+          "name": "category",
+          "type": "text",
+          "default": "general",
+          "check": "category IN ('general', 'networking', 'career', 'academic', 'social', 'sports')"
+        },
+        {
+          "name": "type",
+          "type": "text",
+          "default": "public",
+          "check": "type IN ('public', 'private', 'members_only')"
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "default": "published",
+          "check": "status IN ('draft', 'published', 'cancelled')"
+        },
+        {
+          "name": "max_attendees",
+          "type": "integer"
+        },
+        {
+          "name": "registration_required",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "name": "registration_deadline",
+          "type": "timestamptz"
+        },
+        {
+          "name": "registration_url",
+          "type": "text"
+        },
+        {
+          "name": "image_url",
+          "type": "text"
+        },
+        {
+          "name": "created_by",
+          "type": "uuid",
+          "references": {
+            "table": "users",
+            "column": "id",
+            "onDelete": "SET NULL"
+          }
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "notNull": true,
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "notNull": true,
+          "default": "now()"
+        }
+      ]
+    },
+    {
+      "name": "event_registrations",
+      "schema": "public",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "default": "gen_random_uuid()"
+        },
+        {
+          "name": "event_id",
+          "type": "uuid",
+          "references": {
+            "table": "events",
+            "column": "id",
+            "onDelete": "CASCADE"
+          }
+        },
+        {
+          "name": "user_id",
+          "type": "uuid",
+          "references": {
+            "table": "users",
+            "column": "id",
+            "onDelete": "CASCADE"
+          }
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "default": "registered",
+          "check": "status IN ('registered', 'attended', 'cancelled')"
+        },
+        {
+          "name": "registered_at",
+          "type": "timestamptz",
+          "notNull": true,
+          "default": "now()"
+        },
+        {
+          "name": "notes",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "name": "news",
+      "schema": "public",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "default": "gen_random_uuid()"
+        },
+        {
+          "name": "title",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "slug",
+          "type": "text",
+          "unique": true,
+          "notNull": true
+        },
+        {
+          "name": "summary",
+          "type": "text"
+        },
+        {
+          "name": "content",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "author_id",
+          "type": "uuid",
+          "references": {
+            "table": "users",
+            "column": "id",
+            "onDelete": "SET NULL"
+          }
+        },
+        {
+          "name": "author_name",
+          "type": "text"
+        },
+        {
+          "name": "category",
+          "type": "text",
+          "default": "general",
+          "check": "category IN ('general', 'university', 'alumni', 'research', 'events', 'achievements')"
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "default": "draft",
+          "check": "status IN ('draft', 'published', 'archived')"
+        },
+        {
+          "name": "featured",
+          "type": "boolean",
+          "default": false
+        },
+        {
+          "name": "image_url",
+          "type": "text"
+        },
+        {
+          "name": "tags",
+          "type": "text[]"
+        },
+        {
+          "name": "published_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "views",
+          "type": "integer",
+          "default": 0
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "notNull": true,
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "notNull": true,
+          "default": "now()"
+        }
+      ]
+    },
+    {
+      "name": "job_postings",
+      "schema": "public",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "default": "gen_random_uuid()"
+        },
+        {
+          "name": "title",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "company",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "description",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "requirements",
+          "type": "text[]"
+        },
+        {
+          "name": "location",
+          "type": "text"
+        },
+        {
+          "name": "type",
+          "type": "text",
+          "default": "full-time",
+          "check": "type IN ('full-time', 'part-time', 'internship', 'remote', 'contract')"
+        },
+        {
+          "name": "experience_level",
+          "type": "text",
+          "default": "mid",
+          "check": "experience_level IN ('entry', 'mid', 'senior', 'executive')"
+        },
+        {
+          "name": "salary_min",
+          "type": "integer"
+        },
+        {
+          "name": "salary_max",
+          "type": "integer"
+        },
+        {
+          "name": "currency",
+          "type": "text",
+          "default": "TRY"
+        },
+        {
+          "name": "application_url",
+          "type": "text"
+        },
+        {
+          "name": "application_email",
+          "type": "text"
+        },
+        {
+          "name": "application_deadline",
+          "type": "timestamptz"
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "default": "active",
+          "check": "status IN ('active', 'closed', 'filled')"
+        },
+        {
+          "name": "featured",
+          "type": "boolean",
+          "default": false
+        },
+        {
+          "name": "company_logo",
+          "type": "text"
+        },
+        {
+          "name": "posted_by",
+          "type": "uuid",
+          "references": {
+            "table": "users",
+            "column": "id",
+            "onDelete": "SET NULL"
+          }
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "notNull": true,
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "notNull": true,
+          "default": "now()"
+        }
+      ]
+    },
+    {
+      "name": "job_applications",
+      "schema": "public",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "default": "gen_random_uuid()"
+        },
+        {
+          "name": "job_id",
+          "type": "uuid",
+          "references": {
+            "table": "job_postings",
+            "column": "id",
+            "onDelete": "CASCADE"
+          }
+        },
+        {
+          "name": "user_id",
+          "type": "uuid",
+          "references": {
+            "table": "users",
+            "column": "id",
+            "onDelete": "CASCADE"
+          }
+        },
+        {
+          "name": "cover_letter",
+          "type": "text"
+        },
+        {
+          "name": "resume_url",
+          "type": "text"
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "default": "pending",
+          "check": "status IN ('pending', 'reviewed', 'interview', 'accepted', 'rejected')"
+        },
+        {
+          "name": "applied_at",
+          "type": "timestamptz",
+          "notNull": true,
+          "default": "now()"
+        },
+        {
+          "name": "notes",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "name": "notifications",
+      "schema": "public",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "default": "gen_random_uuid()"
+        },
+        {
+          "name": "user_id",
+          "type": "uuid",
+          "notNull": true,
+          "references": {
+            "table": "users",
+            "column": "id",
+            "onDelete": "CASCADE"
+          }
+        },
+        {
+          "name": "alumni_id",
+          "type": "uuid",
+          "references": {
+            "table": "alumni",
+            "column": "id",
+            "onDelete": "CASCADE"
+          }
+        },
+        {
+          "name": "type",
+          "type": "text",
+          "notNull": true,
+          "default": "info"
+        },
+        {
+          "name": "title",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "message",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "action_url",
+          "type": "text"
+        },
+        {
+          "name": "action_text",
+          "type": "text"
+        },
+        {
+          "name": "is_read",
+          "type": "boolean",
+          "default": false
+        },
+        {
+          "name": "priority",
+          "type": "text",
+          "default": "normal"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "read_at",
+          "type": "timestamptz"
+        }
+      ]
+    },
+    {
+      "name": "onboarding_steps",
+      "schema": "public",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "default": "gen_random_uuid()"
+        },
+        {
+          "name": "alumni_id",
+          "type": "uuid",
+          "notNull": true,
+          "references": {
+            "table": "alumni",
+            "column": "id",
+            "onDelete": "CASCADE"
+          }
+        },
+        {
+          "name": "step_name",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "step_order",
+          "type": "integer",
+          "notNull": true
+        },
+        {
+          "name": "is_required",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "name": "is_completed",
+          "type": "boolean",
+          "default": false
+        },
+        {
+          "name": "completed_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "data",
+          "type": "jsonb"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()"
+        }
+      ]
+    },
+    {
+      "name": "application_documents",
+      "schema": "public",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "default": "gen_random_uuid()"
+        },
+        {
+          "name": "alumni_id",
+          "type": "uuid",
+          "notNull": true,
+          "references": {
+            "table": "alumni",
+            "column": "id",
+            "onDelete": "CASCADE"
+          }
+        },
+        {
+          "name": "document_type",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "document_name",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "file_path",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "file_size",
+          "type": "integer"
+        },
+        {
+          "name": "mime_type",
+          "type": "text"
+        },
+        {
+          "name": "upload_date",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "verification_status",
+          "type": "text",
+          "default": "pending",
+          "check": "verification_status IN ('pending', 'verified', 'rejected', 'requires_update')"
+        },
+        {
+          "name": "verified_by",
+          "type": "uuid",
+          "references": {
+            "table": "users",
+            "column": "id"
+          }
+        },
+        {
+          "name": "verified_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "rejection_reason",
+          "type": "text"
+        },
+        {
+          "name": "is_required",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "name": "metadata",
+          "type": "jsonb"
+        }
+      ]
+    },
+    {
+      "name": "communication_preferences",
+      "schema": "public",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "default": "gen_random_uuid()"
+        },
+        {
+          "name": "alumni_id",
+          "type": "uuid",
+          "unique": true,
+          "references": {
+            "table": "alumni",
+            "column": "id",
+            "onDelete": "CASCADE"
+          }
+        },
+        {
+          "name": "user_id",
+          "type": "uuid",
+          "references": {
+            "table": "users",
+            "column": "id",
+            "onDelete": "CASCADE"
+          }
+        },
+        {
+          "name": "alumni_directory_visible",
+          "type": "boolean",
+          "default": false
+        },
+        {
+          "name": "contact_info_visible",
+          "type": "boolean",
+          "default": false
+        },
+        {
+          "name": "email_notifications",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "name": "sms_notifications",
+          "type": "boolean",
+          "default": false
+        },
+        {
+          "name": "newsletter_subscription",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "name": "event_notifications",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "name": "job_notifications",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "name": "message_notifications",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "name": "profile_public",
+          "type": "boolean",
+          "default": false
+        },
+        {
+          "name": "marketing_communications",
+          "type": "boolean",
+          "default": false
+        },
+        {
+          "name": "data_processing_consent",
+          "type": "boolean",
+          "default": false
+        },
+        {
+          "name": "terms_conditions_accepted",
+          "type": "boolean",
+          "default": false
+        },
+        {
+          "name": "privacy_policy_accepted",
+          "type": "boolean",
+          "default": false
+        },
+        {
+          "name": "profile_search_visible",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "name": "mentor_requests_enabled",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "name": "job_recommendations",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "name": "consent_date",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "notNull": true,
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
           "type": "timestamptz",
           "notNull": true,
           "default": "now()"

@@ -112,6 +112,23 @@
           "columns": ["is_read"]
         }
       ]
+    },
+    {
+      "table": "communication_preferences",
+      "indexes": [
+        {
+          "name": "idx_communication_preferences_alumni_id",
+          "columns": ["alumni_id"]
+        },
+        {
+          "name": "idx_communication_preferences_user_id",
+          "columns": ["user_id"]
+        },
+        {
+          "name": "idx_communication_preferences_directory_visible",
+          "columns": ["alumni_directory_visible"]
+        }
+      ]
     }
   ]
 } 

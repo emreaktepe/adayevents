@@ -1,55 +1,63 @@
-const jwt = require('jsonwebtoken');
 const supabase = require('../config/database');
 
+// Simplified auth middleware - ONLY Supabase Auth
 const authMiddleware = async (req, res, next) => {
   try {
-    const token = req.headers.authorization?.split(' ')[1];
+    const authHeader = req.headers.authorization;
     
-    if (!token) {
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
       return res.status(401).json({ error: 'Token bulunamadı' });
     }
 
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const token = authHeader.split(' ')[1];
     
-    // Kullanıcının varlığını kontrol et
-    const { data: user } = await supabase
-      .from('users')
-      .select('id, email, role, is_verified')
-      .eq('id', decoded.userId)
-      .single();
-
-    if (!user) {
+    // Supabase JWT doğrulaması
+    const { data: { user }, error } = await supabase.auth.getUser(token);
+    
+    if (error || !user) {
       return res.status(401).json({ error: 'Geçersiz token' });
     }
 
-    // Email doğrulaması gerekiyorsa kontrol et
-    if (!user.is_verified) {
-      return res.status(403).json({ 
-        error: 'Lütfen önce email adresinizi doğrulayın' 
-      });
-    }
-
+    // User metadata'dan role al
+    const role = user.app_metadata?.role || 'alumni';
+    
+    // Request'e user bilgilerini ekle
     req.user = {
       userId: user.id,
       email: user.email,
-      role: user.role
+      role: role,
+      supabaseUser: user
     };
     
     next();
   } catch (error) {
-    return res.status(401).json({ error: 'Geçersiz token' });
+    console.error('Auth middleware error:', error);
+    return res.status(401).json({ error: 'Kimlik doğrulama hatası' });
   }
 };
 
 // Admin yetkisi kontrolü
 const adminMiddleware = (req, res, next) => {
-  if (req.user.role !== 'admin') {
+  if (!req.user || !['admin', 'moderator'].includes(req.user.role)) {
     return res.status(403).json({ error: 'Bu işlem için yetkiniz yok' });
   }
   next();
 };
 
+// Role kontrol middleware'i
+const roleMiddleware = (allowedRoles) => {
+  return (req, res, next) => {
+    if (!req.user || !allowedRoles.includes(req.user.role)) {
+      return res.status(403).json({ 
+        error: `Bu işlem için ${allowedRoles.join(' veya ')} yetkisi gerekli` 
+      });
+    }
+    next();
+  };
+};
+
 module.exports = {
   authMiddleware,
-  adminMiddleware
+  adminMiddleware,
+  roleMiddleware
 }; 

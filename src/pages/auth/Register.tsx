@@ -1,192 +1,183 @@
 import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
-import { useAuth } from '../../hooks/useAuth.js';
-import {
-  Box,
-  Button,
-  TextField,
-  Typography,
-  Paper,
-  Link as MuiLink,
-  Alert,
-  IconButton,
-  InputAdornment
-} from '@mui/material';
-import { Visibility, VisibilityOff } from '@mui/icons-material';
+import { Link, useNavigate } from 'react-router-dom';
+import { useAuth } from '../../hooks/useAuth.jsx';
+import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/Card';
+import Button from '../../components/ui/Button';
 
 const Register = () => {
-  const navigate = useNavigate();
-  const { register, login } = useAuth();
   const [formData, setFormData] = useState({
     email: '',
     password: '',
     confirmPassword: ''
   });
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [success, setSuccess] = useState(false);
-  const [confirmLoading, setConfirmLoading] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [showSuccess, setShowSuccess] = useState(false);
+  
+  const { register } = useAuth();
+  const navigate = useNavigate();
 
   const handleChange = (e: any) => {
-    const { name, value } = e.target;
-    setFormData(prev => ({ ...prev, [name]: value }));
+    setFormData({ ...formData, [e.target.name]: e.target.value });
   };
 
   const handleSubmit = async (e: any) => {
     e.preventDefault();
     setError('');
-    setSuccess(false);
+    setLoading(true);
 
+    // Validation
     if (formData.password !== formData.confirmPassword) {
       setError('Şifreler eşleşmiyor');
+      setLoading(false);
       return;
     }
 
-    setLoading(true);
+    if (formData.password.length < 6) {
+      setError('Şifre en az 6 karakter olmalıdır');
+      setLoading(false);
+      return;
+    }
 
     try {
       await register({
         email: formData.email,
-        password: formData.password
+        password: formData.password,
+        role: 'alumni'
       });
-      setSuccess(true);
-    } catch (err: unknown) {
-      let msg = 'Kayıt olurken bir hata oluştu';
-      if (typeof err === 'object' && err !== null) {
-        if ('message' in err && typeof err.message === 'string') msg = err.message;
-        // @ts-ignore
-        else if ('error_description' in err && typeof err.error_description === 'string') msg = err.error_description;
-        // @ts-ignore
-        else if ('data' in err && err.data && typeof err.data.message === 'string') msg = err.data.message;
-      }
-      if (msg.toLowerCase().includes('user already registered') || msg.toLowerCase().includes('already registered')) {
-        setError('Bu e-posta ile zaten bir hesap var.');
-      } else {
-        setError(msg);
-      }
+
+      setShowSuccess(true);
+      
+      // Redirect to email verification page after 3 seconds
+      setTimeout(() => {
+        navigate('/email-verification');
+      }, 3000);
+
+    } catch (error: any) {
+      console.error('Register error:', error);
+      setError(error.message || 'Kayıt sırasında bir hata oluştu');
     } finally {
       setLoading(false);
     }
   };
 
-  // Doğrulamayı tamamladım butonu
-  const handleConfirm = async () => {
-    setConfirmLoading(true);
-    setError('');
-    try {
-      await login({
-        email: formData.email,
-        password: formData.password
-      });
-      navigate('/dashboard', { replace: true });
-    } catch (err) {
-      setError('Hesabınız henüz doğrulanmamış veya giriş yapılamadı. Lütfen e-posta adresinizi doğruladığınızdan emin olun.');
-    } finally {
-      setConfirmLoading(false);
-    }
-  };
+  if (showSuccess) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
+        <Card className="w-full max-w-md">
+          <CardHeader>
+            <CardTitle className="text-center text-green-600">
+              Kayıt Başarılı!
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="text-center space-y-4">
+            <p>Email adresinize doğrulama linki gönderildi.</p>
+            <p className="text-sm text-gray-600">
+              Lütfen email adresinizi kontrol edin ve doğrulama linkine tıklayın.
+            </p>
+            <p className="text-sm text-gray-500">
+              3 saniye içinde email doğrulama sayfasına yönlendirileceksiniz...
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   return (
-    <Box sx={{ minHeight: '100vh', bgcolor: '#f9fafb', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-      <Paper elevation={3} sx={{ p: 4, width: 380, maxWidth: '90vw', borderRadius: 3 }}>
-        <Typography component="h1" variant="h5" align="center" fontWeight={700} mb={2}>
-          Kayıt Ol
-        </Typography>
-        {error && (
-          <Alert severity="error" sx={{ mb: 2, fontSize: 14, textAlign: 'center' }}>{error}</Alert>
-        )}
-        {success ? (
-          <>
-            <Alert severity="success" sx={{ mb: 2, fontSize: 14, textAlign: 'center' }}>
-              E-posta adresinize bir doğrulama maili gönderildi. Lütfen e-posta kutunuzu kontrol edin ve doğrulama işlemini tamamladıktan sonra aşağıdaki butona tıklayın.
-            </Alert>
-            <Button
-              fullWidth
-              variant="contained"
-              color="primary"
-              onClick={handleConfirm}
-              disabled={confirmLoading}
-              sx={{ mt: 2, borderRadius: 2, fontWeight: 600, fontSize: 16 }}
-            >
-              {confirmLoading ? 'Kontrol Ediliyor...' : 'Doğrulamayı Tamamladım'}
-            </Button>
-          </>
-        ) : (
-          <Box component="form" onSubmit={handleSubmit} noValidate sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-            <TextField
-              label="E-posta"
-              name="email"
-              type="email"
-              value={formData.email}
-              onChange={handleChange}
-              autoComplete="email"
-              fullWidth
-              required
-              size="medium"
-              sx={{ borderRadius: 2 }}
-            />
-            <TextField
-              label="Şifre"
-              name="password"
-              type={showPassword ? 'text' : 'password'}
-              value={formData.password}
-              onChange={handleChange}
-              autoComplete="new-password"
-              fullWidth
-              required
-              size="medium"
-              sx={{ borderRadius: 2 }}
-              InputProps={{
-                endAdornment: (
-                  <InputAdornment position="end">
-                    <IconButton onClick={() => setShowPassword((v) => !v)} edge="end" tabIndex={-1}>
-                      {showPassword ? <VisibilityOff /> : <Visibility />}
-                    </IconButton>
-                  </InputAdornment>
-                )
-              }}
-            />
-            <TextField
-              label="Şifre Tekrar"
-              name="confirmPassword"
-              type={showConfirmPassword ? 'text' : 'password'}
-              value={formData.confirmPassword}
-              onChange={handleChange}
-              autoComplete="new-password"
-              fullWidth
-              required
-              size="medium"
-              sx={{ borderRadius: 2 }}
-              InputProps={{
-                endAdornment: (
-                  <InputAdornment position="end">
-                    <IconButton onClick={() => setShowConfirmPassword((v) => !v)} edge="end" tabIndex={-1}>
-                      {showConfirmPassword ? <VisibilityOff /> : <Visibility />}
-                    </IconButton>
-                  </InputAdornment>
-                )
-              }}
-            />
+    <div className="min-h-screen flex items-center justify-center bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
+      <Card className="w-full max-w-md">
+        <CardHeader>
+          <CardTitle className="text-center">
+            <div className="flex flex-col items-center space-y-4">
+              <img 
+                src="/logo.jpg" 
+                alt="Bilgi Üniversitesi Logo" 
+                className="h-16 w-auto"
+              />
+              <h2 className="text-xl font-bold text-gray-900">
+                Mezun Kaydı
+              </h2>
+            </div>
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={handleSubmit} className="space-y-6">
+            {error && (
+              <div className="bg-red-50 border border-red-200 text-red-600 px-4 py-3 rounded">
+                {error}
+              </div>
+            )}
+
+            <div>
+              <label htmlFor="email" className="block text-sm font-medium text-gray-700">
+                Email Adresi
+              </label>
+              <input
+                id="email"
+                name="email"
+                type="email"
+                required
+                value={formData.email}
+                onChange={handleChange}
+                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-primary focus:border-primary"
+                placeholder="ornek@email.com"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="password" className="block text-sm font-medium text-gray-700">
+                Şifre
+              </label>
+              <input
+                id="password"
+                name="password"
+                type="password"
+                required
+                value={formData.password}
+                onChange={handleChange}
+                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-primary focus:border-primary"
+                placeholder="En az 6 karakter"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="confirmPassword" className="block text-sm font-medium text-gray-700">
+                Şifre Tekrar
+              </label>
+              <input
+                id="confirmPassword"
+                name="confirmPassword"
+                type="password"
+                required
+                value={formData.confirmPassword}
+                onChange={handleChange}
+                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-primary focus:border-primary"
+                placeholder="Şifrenizi tekrar girin"
+              />
+            </div>
+
             <Button
               type="submit"
               fullWidth
-              variant="contained"
-              sx={{ mt: 1, borderRadius: 2, fontWeight: 600, fontSize: 16 }}
+              isLoading={loading}
               disabled={loading}
             >
-              {loading ? 'Kayıt Yapılıyor...' : 'Kayıt Ol'}
+              {loading ? 'Kayıt Oluşturuluyor...' : 'Kayıt Ol'}
             </Button>
-          </Box>
-        )}
-        <Box sx={{ textAlign: 'center', mt: 2 }}>
-          <MuiLink component={Link} to="/login" variant="body2" sx={{ color: 'primary.main', fontWeight: 500 }}>
-            Zaten hesabınız var mı? Giriş yapın
-          </MuiLink>
-        </Box>
-      </Paper>
-    </Box>
+
+            <div className="text-center">
+              <p className="text-sm text-gray-600">
+                Zaten hesabınız var mı?{' '}
+                <Link to="/login" className="text-primary hover:text-primary-dark font-medium">
+                  Giriş Yapın
+                </Link>
+              </p>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+    </div>
   );
 };
 

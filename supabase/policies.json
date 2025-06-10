@@ -239,6 +239,26 @@
           "check": "auth.uid() = donor_id"
         }
       ]
+    },
+    {
+      "table": "communication_preferences",
+      "policies": [
+        {
+          "name": "Users can view their own communication preferences",
+          "operation": "SELECT",
+          "using": "EXISTS (SELECT 1 FROM public.alumni WHERE alumni.id = communication_preferences.alumni_id AND alumni.user_id = auth.uid())"
+        },
+        {
+          "name": "Users can update their own communication preferences",
+          "operation": "UPDATE",
+          "using": "EXISTS (SELECT 1 FROM public.alumni WHERE alumni.id = communication_preferences.alumni_id AND alumni.user_id = auth.uid())"
+        },
+        {
+          "name": "Users can insert their own communication preferences",
+          "operation": "INSERT",
+          "check": "EXISTS (SELECT 1 FROM public.alumni WHERE alumni.id = communication_preferences.alumni_id AND alumni.user_id = auth.uid())"
+        }
+      ]
     }
   ]
 } 

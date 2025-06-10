@@ -1,203 +1,186 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
+import { supabase } from '../../lib/supabase';
+import Loading from '../../components/ui/Loading';
+import { format, formatDistanceToNow } from 'date-fns';
+import { tr } from 'date-fns/locale';
+import { Calendar, Tag, User, Search, Newspaper, Star } from 'lucide-react';
 
 interface NewsArticle {
   id: string;
   title: string;
+  slug: string;
   summary: string;
   content: string;
-  author: string;
-  publishDate: string;
-  category: 'university' | 'alumni' | 'research' | 'events';
-  image: string;
+  author_name: string;
+  published_at: string;
+  category: string;
+  status: string;
+  featured: boolean;
+  image_url?: string;
+  tags: string[];
+  views: number;
 }
 
-const mockNews: NewsArticle[] = [
-  {
-    id: '1',
-    title: 'BILGI Ranks Among Top Universities in Turkey',
-    summary: 'Istanbul Bilgi University has been ranked among the top universities in Turkey according to the latest rankings.',
-    content: 'Istanbul Bilgi University has achieved a significant milestone by being ranked among the top universities in Turkey...',
-    author: 'BILGI Communications',
-    publishDate: '2024-02-15',
-    category: 'university',
-    image: 'https://via.placeholder.com/800x400',
-  },
-  {
-    id: '2',
-    title: 'Alumni Success Story: From BILGI to Silicon Valley',
-    summary: 'Meet our successful alumni who made it to Silicon Valley and learn about their journey.',
-    content: 'In this inspiring story, we follow the journey of our alumni who started their career at BILGI and now work in Silicon Valley...',
-    author: 'Alumni Relations',
-    publishDate: '2024-02-20',
-    category: 'alumni',
-    image: 'https://via.placeholder.com/800x400',
-  },
-  {
-    id: '3',
-    title: 'New Research Center for Artificial Intelligence',
-    summary: 'BILGI establishes a new research center focused on artificial intelligence and machine learning.',
-    content: 'Istanbul Bilgi University is proud to announce the establishment of a new research center dedicated to artificial intelligence...',
-    author: 'Research Office',
-    publishDate: '2024-02-25',
-    category: 'research',
-    image: 'https://via.placeholder.com/800x400',
-  },
-];
-
 const News: React.FC = () => {
+  const [news, setNews] = useState<NewsArticle[]>([]);
+  const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('all');
 
-  const categories = ['all', 'university', 'alumni', 'research', 'events'];
+  useEffect(() => {
+    fetchNews();
+  }, []);
 
-  const filteredNews = mockNews.filter((article) => {
-    const matchesSearch = article.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      article.summary.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesCategory = selectedCategory === 'all' || article.category === selectedCategory;
+  const fetchNews = async () => {
+    setLoading(true);
+    try {
+      const { data, error } = await supabase
+        .from('news')
+        .select('*')
+        .eq('status', 'published')
+        .order('featured', { ascending: false })
+        .order('published_at', { ascending: false });
 
-    return matchesSearch && matchesCategory;
-  });
+      if (error) throw error;
+      setNews(data || []);
+    } catch (error) {
+      console.error('Error fetching news:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const filteredNews = news.filter((article) =>
+    article.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    article.summary?.toLowerCase().includes(searchTerm.toLowerCase())
+  );
+
+  const featuredArticle = filteredNews.find(a => a.featured) || (filteredNews.length > 0 ? filteredNews[0] : null);
+  const otherNews = filteredNews.filter(a => a.id !== featuredArticle?.id);
+
+  if (loading) {
+    return <Loading />;
+  }
 
   return (
-    <div className="max-w-7xl mx-auto py-12 px-4 sm:px-6 lg:px-8">
-      <div className="text-center">
-        <h1 className="text-4xl font-extrabold text-gray-900 sm:text-5xl sm:tracking-tight lg:text-6xl">
-          News & Updates
-        </h1>
-        <p className="mt-5 max-w-xl mx-auto text-xl text-gray-500">
-          Stay informed about the latest news and developments from BILGI.
-        </p>
-      </div>
-
-      {/* Search and filters */}
-      <div className="mt-8 flex flex-col sm:flex-row gap-4">
-        <div className="flex-1">
-          <input
-            type="text"
-            placeholder="Search news..."
-            className="w-full px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-          />
+    <div className="bg-gray-50 font-sans">
+      <div className="max-w-7xl mx-auto py-12 px-4 sm:px-6 lg:px-8">
+        
+        {/* Header */}
+        <div className="text-center mb-12">
+          <Newspaper className="mx-auto h-12 w-12 text-blue-600" />
+          <h1 className="text-4xl md:text-5xl font-extrabold text-gray-900 tracking-tight mt-4">
+            Haberler ve Duyurular
+          </h1>
+          <p className="mt-3 max-w-2xl mx-auto text-lg text-gray-500">
+            Topluluğumuzdaki en son gelişmelerden ve önemli haberlerden anında haberdar olun.
+          </p>
         </div>
-        <div className="flex gap-4">
-          <select
-            className="px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            value={selectedCategory}
-            onChange={(e) => setSelectedCategory(e.target.value)}
-          >
-            {categories.map((category) => (
-              <option key={category} value={category}>
-                {category === 'all' ? 'All Categories' : category.charAt(0).toUpperCase() + category.slice(1)}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
 
-      {/* Featured article */}
-      {filteredNews.length > 0 && (
-        <div className="mt-8">
-          <div className="bg-white overflow-hidden shadow rounded-lg">
-            <div className="relative">
-              <img
-                className="w-full h-64 object-cover"
-                src={filteredNews[0].image}
-                alt={filteredNews[0].title}
-              />
-              <div className="absolute top-0 right-0 mt-2 mr-2">
-                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-indigo-100 text-indigo-800">
-                  {filteredNews[0].category.charAt(0).toUpperCase() + filteredNews[0].category.slice(1)}
-                </span>
-              </div>
-            </div>
-            <div className="p-6">
-              <h2 className="text-2xl font-bold text-gray-900">
-                {filteredNews[0].title}
-              </h2>
-              <p className="mt-2 text-gray-500">
-                {filteredNews[0].summary}
-              </p>
-              <div className="mt-4 flex items-center justify-between">
-                <div className="flex items-center text-sm text-gray-500">
-                  <span>{filteredNews[0].author}</span>
-                  <span className="mx-2">•</span>
-                  <span>
-                    {new Date(filteredNews[0].publishDate).toLocaleDateString('tr-TR', {
-                      year: 'numeric',
-                      month: 'long',
-                      day: 'numeric',
-                    })}
-                  </span>
-                </div>
-                <Link
-                  to={`/news/${filteredNews[0].id}`}
-                  className="text-sm font-medium text-indigo-600 hover:text-indigo-500"
-                >
-                  Read more
-                </Link>
-              </div>
-            </div>
+        {/* Search Bar */}
+        <div className="mb-12 max-w-lg mx-auto">
+          <div className="relative">
+            <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-gray-400" />
+            <input
+              type="text"
+              placeholder="Haberlerde ara..."
+              className="w-full pl-12 pr-4 py-3 border border-gray-300 rounded-full focus:outline-none focus:ring-2 focus:ring-blue-500 transition-shadow"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+            />
           </div>
         </div>
-      )}
 
-      {/* News grid */}
-      <div className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-        {filteredNews.slice(1).map((article) => (
-          <div
-            key={article.id}
-            className="bg-white overflow-hidden shadow rounded-lg"
-          >
-            <div className="relative">
-              <img
-                className="w-full h-48 object-cover"
-                src={article.image}
-                alt={article.title}
-              />
-              <div className="absolute top-0 right-0 mt-2 mr-2">
-                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-indigo-100 text-indigo-800">
-                  {article.category.charAt(0).toUpperCase() + article.category.slice(1)}
-                </span>
-              </div>
-            </div>
-            <div className="p-6">
-              <h3 className="text-lg font-medium text-gray-900">
-                {article.title}
-              </h3>
-              <p className="mt-2 text-sm text-gray-500">
-                {article.summary}
-              </p>
-              <div className="mt-4 flex items-center justify-between">
-                <div className="flex items-center text-sm text-gray-500">
-                  <span>{article.author}</span>
-                  <span className="mx-2">•</span>
-                  <span>
-                    {new Date(article.publishDate).toLocaleDateString('tr-TR', {
-                      year: 'numeric',
-                      month: 'long',
-                      day: 'numeric',
-                    })}
-                  </span>
+        {/* Featured Article */}
+        {featuredArticle && (
+          <div className="mb-16 group">
+            <Link to={`/news/${featuredArticle.slug || featuredArticle.id}`} className="block">
+              <div className="bg-white rounded-2xl shadow-lg hover:shadow-2xl transition-all duration-300 overflow-hidden lg:grid lg:grid-cols-2 lg:gap-4">
+                <div className="relative h-64 lg:h-auto">
+                  <img
+                    className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                    src={featuredArticle.image_url || 'https://via.placeholder.com/800x600.png?text=Haber+Görseli'}
+                    alt={featuredArticle.title}
+                  />
+                   <div className="absolute top-4 left-4 bg-blue-600 text-white px-3 py-1 rounded-full text-sm font-semibold flex items-center gap-2">
+                      <Star className="h-4 w-4" />
+                      <span>Öne Çıkan</span>
+                    </div>
                 </div>
-                <Link
-                  to={`/news/${article.id}`}
-                  className="text-sm font-medium text-indigo-600 hover:text-indigo-500"
-                >
-                  Read more
-                </Link>
+                <div className="p-8 md:p-12 flex flex-col justify-center">
+                  <p className="text-sm font-semibold text-blue-600 uppercase tracking-wider">{featuredArticle.category}</p>
+                  <h2 className="mt-2 text-3xl font-bold text-gray-900 leading-tight group-hover:text-blue-700 transition-colors">
+                    {featuredArticle.title}
+                  </h2>
+                  <p className="mt-4 text-gray-600 text-lg">
+                    {featuredArticle.summary}
+                  </p>
+                  <div className="mt-6 flex items-center gap-4 text-sm text-gray-500">
+                    <div className="flex items-center gap-2">
+                      <User className="h-4 w-4" />
+                      <span>{featuredArticle.author_name}</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Calendar className="h-4 w-4" />
+                      <time dateTime={featuredArticle.published_at}>
+                        {formatDistanceToNow(new Date(featuredArticle.published_at), { addSuffix: true, locale: tr })}
+                      </time>
+                    </div>
+                  </div>
+                </div>
               </div>
+            </Link>
+          </div>
+        )}
+
+        {/* News Grid */}
+        {otherNews.length > 0 && (
+          <div>
+            <h2 className="text-3xl font-bold text-gray-800 mb-8">Tüm Haberler</h2>
+            <div className="grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-3">
+              {otherNews.map((article) => (
+                <Link key={article.id} to={`/news/${article.slug || article.id}`} className="group block">
+                  <div className="bg-white rounded-2xl shadow-md hover:shadow-xl transition-all duration-300 overflow-hidden h-full flex flex-col">
+                    <div className="relative h-48">
+                      <img
+                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                        src={article.image_url || 'https://via.placeholder.com/400x300.png?text=Haber'}
+                        alt={article.title}
+                      />
+                    </div>
+                    <div className="p-6 flex-grow flex flex-col">
+                      <p className="text-xs font-semibold text-blue-600 uppercase tracking-wider">{article.category}</p>
+                      <h3 className="mt-2 text-xl font-bold text-gray-900 leading-tight group-hover:text-blue-700 transition-colors flex-grow">
+                        {article.title}
+                      </h3>
+                      <div className="mt-4 flex items-center gap-4 text-xs text-gray-500">
+                        <div className="flex items-center gap-1">
+                          <User className="h-3 w-3" />
+                          <span>{article.author_name}</span>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <Calendar className="h-3 w-3" />
+                          <time dateTime={article.published_at}>
+                            {format(new Date(article.published_at), 'dd MMMM yyyy', { locale: tr })}
+                          </time>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </Link>
+              ))}
             </div>
           </div>
-        ))}
-      </div>
+        )}
 
-      {filteredNews.length === 0 && (
-        <div className="mt-8 text-center">
-          <p className="text-gray-500">No news articles found matching your criteria.</p>
-        </div>
-      )}
+        {filteredNews.length === 0 && !loading && (
+          <div className="text-center py-16">
+            <Newspaper className="mx-auto h-12 w-12 text-gray-400" />
+            <h3 className="mt-4 text-lg font-medium text-gray-900">Hiç haber bulunamadı.</h3>
+            <p className="mt-1 text-sm text-gray-500">Aradığınız kriterlere uygun bir haber mevcut değil veya henüz hiç haber yayınlanmadı.</p>
+          </div>
+        )}
+      </div>
     </div>
   );
 };
