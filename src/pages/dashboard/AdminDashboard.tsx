@@ -116,7 +116,7 @@ interface SystemUser {
 }
 
 const AdminDashboard: React.FC = () => {
-  const { user } = useAuthStore();
+  const { user, isLoading: isAuthLoading } = useAuthStore();
   const [activeTab, setActiveTab] = useState('dashboard');
   const [pendingAlumni, setPendingAlumni] = useState<PendingAlumni[]>([]);
   const [systemUsers, setSystemUsers] = useState<SystemUser[]>([]);
@@ -143,11 +143,37 @@ const AdminDashboard: React.FC = () => {
   const [userSearchTerm, setUserSearchTerm] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [isBatchRejectModalOpen, setIsBatchRejectModalOpen] = useState(false);
   
   const [confirmAction, setConfirmAction] = useState<{
     type: 'approve' | 'reject' | null;
     alumni: PendingAlumni | null;
   }>({ type: null, alumni: null });
+
+  // Combined loading state
+  const [isDataLoading, setIsDataLoading] = useState(true);
+
+  // Initial data fetch effect
+  useEffect(() => {
+    if (!isAuthLoading && user) {
+      const loadAllData = async () => {
+        setIsDataLoading(true);
+        try {
+          await Promise.all([
+            fetchPendingAlumni(),
+            fetchStats(),
+            fetchSystemUsers()
+          ]);
+        } catch (e) {
+          setError('Failed to load initial admin data.');
+          console.error(e);
+        } finally {
+          setIsDataLoading(false);
+        }
+      };
+      loadAllData();
+    }
+  }, [user, isAuthLoading]);
 
   const fetchPendingAlumni = async () => {
     try {
@@ -201,7 +227,7 @@ const AdminDashboard: React.FC = () => {
             .from('users')
             .select('email')
             .eq('id', alumni.user_id)
-            .single();
+            .maybeSingle();
           
           if (userData?.email) {
             userEmail = userData.email;
@@ -242,7 +268,7 @@ const AdminDashboard: React.FC = () => {
               membership_status
             `)
             .eq('member_id', referenceMemberIds[0])
-            .single();
+            .maybeSingle();
           
           if (refData) {
             referenceAlumni = refData;
@@ -386,7 +412,7 @@ const AdminDashboard: React.FC = () => {
           .from('alumni')
           .select('id, first_name, last_name, member_id')
           .eq('user_id', userData.id)
-          .single();
+          .maybeSingle();
 
         usersWithAlumni.push({
           ...userData,
@@ -447,26 +473,77 @@ const AdminDashboard: React.FC = () => {
     }
   };
 
+  const createNotification = async (alumniId: string, type: string, title: string, message: string) => {
+    try {
+      const { data: alumni } = await supabase
+        .from('alumni')
+        .select('user_id')
+        .eq('id', alumniId)
+        .maybeSingle();
+
+      if (!alumni?.user_id) {
+        console.warn('⚠️ Alumni user_id not found for notification');
+        return;
+      }
+
+      const notificationData = {
+        user_id: alumni.user_id,
+        alumni_id: alumniId,
+        type: type,
+        title: title,
+        content: message,
+        is_read: false,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString()
+      };
+
+      const { error: notificationError } = await supabase
+        .from('notifications')
+        .insert(notificationData);
+
+      if (notificationError) {
+        console.error('❌ Error creating notification:', notificationError);
+        throw notificationError;
+      }
+
+      console.log('📢 Notification created successfully');
+    } catch (error: any) {
+      console.error('❌ Error creating notification:', error);
+      // Don't throw the error, just log it
+      // This way, even if notification fails, the approval/rejection process continues
+    }
+  };
+
   const approveAlumni = async (alumniId: string, membershipType: string = 'regular', adminNotes?: string) => {
     try {
       setActionLoading(alumniId);
       console.log('✅ Approving alumni:', alumniId);
 
-      const { data: alumni, error: updateError } = await supabase
+      // First update the alumni status
+      const { data: updatedAlumni, error: updateError } = await supabase
         .from('alumni')
         .update({
           admin_approval_status: 'approved',
           membership_status: 'active',
           membership_type: membershipType,
           admin_approval_date: new Date().toISOString(),
-          approved_by: user?.id
+          approved_by: user?.id,
         })
         .eq('id', alumniId)
-        .select()
-        .single();
+        .select();
 
       if (updateError) throw updateError;
 
+      if (!updatedAlumni || updatedAlumni.length === 0) {
+        setError(`Onaylanacak mezun bulunamadı (ID: ${alumniId}). Lütfen sayfayı yenileyip tekrar deneyin.`);
+        console.error(`Alumni with ID ${alumniId} not found for approval.`);
+        setActionLoading(null);
+        return;
+      }
+
+      const alumni = updatedAlumni[0];
+
+      // Then add admin notes if provided
       if (adminNotes) {
         await supabase
           .from('admin_notes')
@@ -475,24 +552,91 @@ const AdminDashboard: React.FC = () => {
             admin_id: user?.id,
             note_type: 'approval',
             note: adminNotes,
-            is_internal: false
+            is_internal: false,
+            created_at: new Date().toISOString()
           });
       }
 
-      await createNotification(
-        alumniId,
-        'approval',
-        'Üyelik Başvurunuz Onaylandı! 🎉',
-        `Tebrikler! Üyelik başvurunuz onaylanmıştır. Artık derneğimizin aktif bir üyesisiniz.`
-      );
+      // Finally create the notification
+      try {
+        if (alumni?.user_id) {
+          await supabase
+            .from('notifications')
+            .insert({
+              user_id: alumni.user_id,
+              alumni_id: alumniId,
+              type: 'approval',
+              title: 'Üyelik Başvurunuz Onaylandı! 🎉',
+              content: `Tebrikler! Üyelik başvurunuz onaylanmıştır. Artık derneğimizin aktif bir üyesisiniz.`,
+              is_read: false,
+              created_at: new Date().toISOString(),
+              updated_at: new Date().toISOString()
+            });
+        }
+      } catch (notificationError) {
+        console.error('❌ Error creating notification:', notificationError);
+        // Don't throw the error, just log it
+      }
 
       setSuccess(`${alumni.first_name} ${alumni.last_name} başarıyla onaylandı!`);
       await fetchPendingAlumni();
       await fetchStats();
       setModalData({ alumni: null, type: null });
+      setConfirmAction({ type: null, alumni: null });
     } catch (error: any) {
       console.error('❌ Error approving alumni:', error);
       setError(`Onaylama sırasında hata oluştu: ${error?.message || 'Bilinmeyen hata'}`);
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const handleQuickApprove = async (alumni: PendingAlumni) => {
+    try {
+      setActionLoading(alumni.id);
+      await approveAlumni(alumni.id, 'regular', 'Hızlı onaylama');
+    } catch (error) {
+      console.error('Error in quick approve:', error);
+    }
+  };
+
+  const handleBatchApprove = async () => {
+    try {
+      setActionLoading('batch');
+      for (const alumniId of selectedAlumni) {
+        await approveAlumni(alumniId, 'regular', 'Toplu onaylama');
+      }
+      const count = selectedAlumni.length;
+      setSelectedAlumni([]);
+      setSuccess(`${count} mezun toplu olarak onaylandı!`);
+    } catch (error: any) {
+      console.error('❌ Error in batch approval:', error);
+      setError(`Toplu onaylama sırasında hata oluştu: ${error?.message || 'Bilinmeyen hata'}`);
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const handleBatchReject = async () => {
+    if (!rejectReason) {
+      setError('Lütfen bir reddetme sebebi seçin.');
+      return;
+    }
+
+    try {
+      setActionLoading('batch-reject');
+      for (const alumniId of selectedAlumni) {
+        await rejectAlumni(alumniId, rejectReason, adminNotes || 'Toplu reddetme');
+      }
+      const count = selectedAlumni.length;
+      setSuccess(`${count} mezun toplu olarak reddedildi!`);
+      setSelectedAlumni([]);
+      setIsBatchRejectModalOpen(false);
+      setRejectReason('');
+      setAdminNotes('');
+    } catch (error: any) {
+      console.error('❌ Error in batch rejection:', error);
+      setError(`Toplu reddetme sırasında hata oluştu: ${error?.message || 'Bilinmeyen hata'}`);
     } finally {
       setActionLoading(null);
     }
@@ -503,7 +647,7 @@ const AdminDashboard: React.FC = () => {
       setActionLoading(alumniId);
       console.log('❌ Rejecting alumni:', alumniId, 'Reason:', reason);
 
-      const { data: alumni, error: updateError } = await supabase
+      const { data: updatedAlumni, error: updateError } = await supabase
         .from('alumni')
         .update({
           admin_approval_status: 'rejected',
@@ -512,10 +656,17 @@ const AdminDashboard: React.FC = () => {
           approved_by: user?.id
         })
         .eq('id', alumniId)
-        .select()
-        .single();
+        .select();
 
       if (updateError) throw updateError;
+      
+      if (!updatedAlumni || updatedAlumni.length === 0) {
+        setError(`Reddedilecek mezun bulunamadı (ID: ${alumniId}). Lütfen sayfayı yenileyip tekrar deneyin.`);
+        console.error(`Alumni with ID ${alumniId} not found for rejection.`);
+        setActionLoading(null);
+        return;
+      }
+      const alumni = updatedAlumni[0];
 
       const noteText = adminNotes || `Başvuru reddedildi. Sebep: ${reason}`;
       await supabase
@@ -545,55 +696,6 @@ const AdminDashboard: React.FC = () => {
       setError(`Reddetme sırasında hata oluştu: ${error?.message || 'Bilinmeyen hata'}`);
     } finally {
       setActionLoading(null);
-    }
-  };
-
-  const batchApprove = async () => {
-    try {
-      setActionLoading('batch');
-      console.log('🔄 Batch approving:', selectedAlumni.length, 'alumni');
-
-      for (const alumniId of selectedAlumni) {
-        await approveAlumni(alumniId, 'regular', 'Toplu onaylama');
-      }
-
-      setSelectedAlumni([]);
-      setSuccess(`${selectedAlumni.length} mezun toplu olarak onaylandı!`);
-    } catch (error: any) {
-      console.error('❌ Error in batch approval:', error);
-      setError(`Toplu onaylama sırasında hata oluştu: ${error?.message || 'Bilinmeyen hata'}`);
-    } finally {
-      setActionLoading(null);
-    }
-  };
-
-  const createNotification = async (alumniId: string, type: string, title: string, message: string) => {
-    try {
-      const { data: alumni } = await supabase
-        .from('alumni')
-        .select('user_id')
-        .eq('id', alumniId)
-        .single();
-
-      if (!alumni?.user_id) {
-        console.warn('⚠️ Alumni user_id not found for notification');
-        return;
-      }
-
-      await supabase
-        .from('notifications')
-        .insert({
-          user_id: alumni.user_id,
-          alumni_id: alumniId,
-          type: type,
-          title: title,
-          content: message,
-          is_read: false
-        });
-
-      console.log('📢 Notification created successfully');
-    } catch (error: any) {
-      console.error('❌ Error creating notification:', error);
     }
   };
 
@@ -721,7 +823,7 @@ const AdminDashboard: React.FC = () => {
               created_at
             `)
             .eq('member_id', refMemberId.trim())
-            .single();
+            .maybeSingle();
 
           if (refAlumni) {
             referenceAlumniData.push({
@@ -889,41 +991,6 @@ const AdminDashboard: React.FC = () => {
     }
   };
 
-  const handleDocumentDelete = async (doc: ApplicationDocument) => {
-    const confirmDelete = window.confirm(
-      `"${doc.document_name}" belgesini kalıcı olarak silmek istediğinizden emin misiniz?\n\nBu işlem geri alınamaz!`
-    );
-    
-    if (!confirmDelete) return;
-
-    try {
-      // First delete from storage if file exists
-      if (doc.file_path) {
-        const { error: storageError } = await supabase.storage
-          .from('graduation-documents')
-          .remove([doc.file_path]);
-        
-        if (storageError) {
-          console.warn('Storage deletion warning:', storageError);
-        }
-      }
-      
-      // Delete from database
-      const { error: dbError } = await supabase
-        .from('application_documents')
-        .delete()
-        .eq('id', doc.id);
-
-      if (dbError) throw dbError;
-
-      setSuccess('Belge başarıyla silindi.');
-      await fetchPendingAlumni(); // Refresh data
-    } catch (error: any) {
-      console.error('Error deleting document:', error);
-      setError(`Belge silinirken hata oluştu: ${error?.message || 'Bilinmeyen hata'}`);
-    }
-  };
-
   const exportToCSV = () => {
     const csvData = filteredAlumni.map(alumni => ({
       'Ad': alumni.first_name,
@@ -955,13 +1022,19 @@ const AdminDashboard: React.FC = () => {
   };
 
     const loadData = async () => {
-      setLoading(true);
+    setIsDataLoading(true);
+    try {
     await Promise.all([
       fetchPendingAlumni(),
       fetchStats(),
-      fetchSystemUsers(),
-    ]);
-      setLoading(false);
+        fetchSystemUsers()
+      ]);
+    } catch (e) {
+      console.error("Error reloading data", e);
+      setError("Veri yenilenirken bir hata oluştu.");
+    } finally {
+      setIsDataLoading(false);
+    }
     };
 
   useEffect(() => {
@@ -983,12 +1056,8 @@ const AdminDashboard: React.FC = () => {
   }, [error]);
 
   const renderContent = () => {
-  if (loading) {
-    return (
-        <div className="flex items-center justify-center h-full">
-          <Loading />
-      </div>
-    );
+    if (isDataLoading) {
+      return <Loading />;
   }
 
     switch (activeTab) {
@@ -1091,15 +1160,26 @@ const AdminDashboard: React.FC = () => {
 
                 <div className="flex gap-3">
                   {selectedAlumni.length > 0 && (
-                    <Button
-                      variant="primary"
-                      onClick={batchApprove}
-                      disabled={actionLoading === 'batch'}
-                      leftIcon={actionLoading === 'batch' ? <RefreshCw className="h-4 w-4 animate-spin" /> : <UserCheck className="h-4 w-4" />}
-                      className="bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-600 hover:to-green-700"
-                    >
-                      {selectedAlumni.length} kişiyi onayla
-                    </Button>
+                    <>
+                      <Button
+                        variant="primary"
+                        onClick={handleBatchApprove}
+                        disabled={actionLoading === 'batch'}
+                        leftIcon={actionLoading === 'batch' ? <RefreshCw className="h-4 w-4 animate-spin" /> : <UserCheck className="h-4 w-4" />}
+                        className="bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-600 hover:to-green-700"
+                      >
+                        {selectedAlumni.length} kişiyi onayla
+                      </Button>
+                      <Button
+                        variant="outline"
+                        onClick={() => setIsBatchRejectModalOpen(true)}
+                        disabled={actionLoading === 'batch-reject'}
+                        leftIcon={actionLoading === 'batch-reject' ? <RefreshCw className="h-4 w-4 animate-spin" /> : <UserX className="h-4 w-4" />}
+                        className="border-red-300 text-red-600 hover:bg-red-50"
+                      >
+                        {selectedAlumni.length} kişiyi reddet
+                      </Button>
+                    </>
                   )}
                   
                   <Button
@@ -1230,28 +1310,6 @@ const AdminDashboard: React.FC = () => {
                         Görüntüle
                       </Button>
                       
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        onClick={() => setConfirmAction({ type: 'approve', alumni })}
-                        disabled={actionLoading === alumni.id}
-                        leftIcon={actionLoading === alumni.id ? 
-                          <RefreshCw className="h-4 w-4 animate-spin" /> : 
-                          <Check className="h-4 w-4" />
-                        }
-                      >
-                        Onayla
-                      </Button>
-                      
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setConfirmAction({ type: 'reject', alumni })}
-                        disabled={actionLoading === alumni.id}
-                        leftIcon={<X className="h-4 w-4" />}
-                      >
-                        Reddet
-                      </Button>
                     </div>
                   </div>
                 </div>
@@ -1454,14 +1512,6 @@ const AdminDashboard: React.FC = () => {
                                     </Button>
                                   </>
                                 )}
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => handleDocumentDelete(doc)}
-                                  className="text-xs border-gray-300 text-gray-600 hover:bg-gray-50 hover:text-red-600"
-                                >
-                                  🗑️ Sil
-                                </Button>
                               </div>
                             </div>
                           ))}
@@ -1606,6 +1656,104 @@ const AdminDashboard: React.FC = () => {
                       className="border-red-300 text-red-600 hover:bg-red-50"
                     >
                       {actionLoading === modalData.alumni.id ? (
+                        <>
+                          <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
+                          Reddediliyor...
+                        </>
+                      ) : (
+                        <>
+                          ❌ Reddet
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {isBatchRejectModalOpen && (
+              <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+                <div className="bg-white/95 backdrop-blur-sm rounded-2xl shadow-2xl border border-white/50 p-8 max-w-lg w-full">
+                  <div className="flex justify-between items-center mb-6">
+                    <h3 className="text-xl font-semibold text-red-700">❌ Toplu Reddetme</h3>
+                    <Button
+                      variant="ghost"
+                      onClick={() => {
+                        setIsBatchRejectModalOpen(false);
+                        setRejectReason('');
+                        setAdminNotes('');
+                      }}
+                    >
+                      <X className="h-5 w-5" />
+                    </Button>
+                  </div>
+                  
+                  <div className="space-y-4">
+                    <div className="bg-red-50 border border-red-200 rounded-lg p-4">
+                      <p className="text-gray-800 font-medium">
+                        <strong>{selectedAlumni.length} mezunun</strong> başvurusunu reddetmek istiyorsunuz.
+                      </p>
+                      <p className="text-sm text-red-700 mt-1">Bu işlem geri alınamaz ve seçilen tüm mezunlara bildirim gönderilecektir.</p>
+                    </div>
+                    
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-2">
+                        🚫 Reddetme Sebebi *
+                      </label>
+                      <select
+                        value={rejectReason}
+                        onChange={(e) => setRejectReason(e.target.value)}
+                        className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500"
+                        required
+                      >
+                        <option value="">Reddetme sebebi seçin</option>
+                        <option value="Eksik belgeler">📄 Eksik belgeler</option>
+                        <option value="Geçersiz referans">👥 Geçersiz referans</option>
+                        <option value="Bilgi uyuşmazlığı">⚠️ Bilgi uyuşmazlığı</option>
+                        <option value="Mezuniyet doğrulanamadı">🎓 Mezuniyet doğrulanamadı</option>
+                        <option value="Belge doğrulama sorunu">📋 Belge doğrulama sorunu</option>
+                        <option value="Eksik referans bilgisi">🔍 Eksik referans bilgisi</option>
+                        <option value="Diğer">🔹 Diğer</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-2">
+                        📝 Admin Notu (İsteğe bağlı)
+                      </label>
+                      <textarea
+                        value={adminNotes}
+                        onChange={(e) => setAdminNotes(e.target.value)}
+                        placeholder="Reddetme ile ilgili detaylı açıklama, eksik bilgiler veya mezuna öneriler yazabilirsiniz..."
+                        className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500 resize-none"
+                        rows={4}
+                        maxLength={500}
+                      />
+                      <div className="text-xs text-gray-500 mt-1 text-right">
+                        {adminNotes.length}/500 karakter
+                      </div>
+                    </div>
+                  </div>
+                  
+                  <div className="flex justify-end space-x-3 mt-6 pt-4 border-t">
+                    <Button
+                      variant="outline"
+                      onClick={() => {
+                        setIsBatchRejectModalOpen(false);
+                        setRejectReason('');
+                        setAdminNotes('');
+                      }}
+                      className="border-gray-300"
+                    >
+                      ↩️ İptal
+                    </Button>
+                    <Button
+                      variant="outline"
+                      onClick={handleBatchReject}
+                      disabled={!rejectReason || actionLoading === 'batch-reject'}
+                      className="border-red-300 text-red-600 hover:bg-red-50"
+                    >
+                      {actionLoading === 'batch-reject' ? (
                         <>
                           <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
                           Reddediliyor...
@@ -1847,10 +1995,18 @@ const AdminDashboard: React.FC = () => {
         );
       case 'jobs':
         return <JobManagement />;
+      case 'system-users':
+        return renderSystemUsersTab();
+      case 'settings':
+        return <div>Settings content</div>;
       default:
         return <div>Lütfen bir sekme seçin.</div>;
     }
   };
+
+  if (isAuthLoading) {
+    return <Loading />;
+  }
 
   return (
     <div className="flex min-h-screen bg-gray-100 font-sans">
@@ -1871,184 +2027,32 @@ const AdminDashboard: React.FC = () => {
             <Briefcase className="h-5 w-5 mr-3" />
             <span>İş İlanları</span>
           </a>
+          <a onClick={() => setActiveTab('system-users')} className={`flex items-center px-6 py-3 text-gray-700 hover:bg-gray-200 cursor-pointer ${activeTab === 'system-users' ? 'bg-gray-200' : ''}`}>
+            <Users className="h-5 w-5 mr-3" />
+            <span>Sistem Kullanıcıları</span>
+          </a>
+          <a onClick={() => setActiveTab('settings')} className={`flex items-center px-6 py-3 text-gray-700 hover:bg-gray-200 cursor-pointer ${activeTab === 'settings' ? 'bg-gray-200' : ''}`}>
+            <Settings className="h-5 w-5 mr-3" />
+            <span>Ayarlar</span>
+          </a>
         </nav>
       </aside>
 
       <main className="flex-1 p-10 overflow-auto">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {renderContent()}
-
-        {/* Confirm Action Modal */}
-        {confirmAction.type && confirmAction.alumni && (
-          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-            <div className="bg-white/95 backdrop-blur-sm rounded-2xl shadow-2xl border border-white/50 p-8 max-w-md w-full">
-              <div className="flex justify-between items-center mb-4">
-                <h3 className="text-lg font-semibold">
-                  {confirmAction.type === 'approve' ? 'Mezunu Onayla' : 'Mezunu Reddet'}
-                </h3>
-                <Button
-                  variant="ghost"
-                  onClick={() => setConfirmAction({ type: null, alumni: null })}
-                >
-                  <X className="h-5 w-5" />
-                </Button>
               </div>
-              
-              <p className="text-gray-600 mb-4">
-                <strong>{confirmAction.alumni.first_name} {confirmAction.alumni.last_name}</strong> adlı mezunu {confirmAction.type === 'approve' ? 'onaylamak' : 'reddetmek'} istediğinizden emin misiniz?
-              </p>
-              
-              <div className="flex justify-end space-x-2">
-                <Button
-                  variant="outline"
-                  onClick={() => setConfirmAction({ type: null, alumni: null })}
-                >
-                  İptal
-                </Button>
-                <Button
-                  variant={confirmAction.type === 'approve' ? 'primary' : 'outline'}
-                  onClick={() => {
-                    if (confirmAction.type === 'approve') {
-                      approveAlumni(confirmAction.alumni!.id);
-                    } else if (confirmAction.type === 'reject') {
-                      // For reject, we need to open the reject modal instead
-                      setModalData({ alumni: confirmAction.alumni, type: 'reject' });
-                    }
-                    setConfirmAction({ type: null, alumni: null });
-                  }}
-                  disabled={actionLoading === confirmAction.alumni.id}
-                  className={confirmAction.type === 'reject' ? 'border-red-300 text-red-600 hover:bg-red-50' : ''}
-                >
-                  {confirmAction.type === 'approve' ? 'Onayla' : 'Red Sebebi Gir'}
-                </Button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Reference Modal */}
-        {showReferenceModal && (
-          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-            <div className="bg-white/95 backdrop-blur-sm rounded-2xl shadow-2xl border border-white/50 p-8 max-w-4xl w-full max-h-[90vh] overflow-y-auto">
-              <div className="flex justify-between items-center mb-6">
-                <h3 className="text-xl font-semibold text-blue-900">
-                  👥 {referenceAlumniName} - Referans Bilgileri
-                </h3>
-                <Button
-                  variant="ghost"
-                  onClick={() => {
-                    setShowReferenceModal(false);
-                    setSelectedReferences([]);
-                    setReferenceAlumniName('');
-                  }}
-                >
-                  <X className="h-5 w-5" />
-                </Button>
-              </div>
-
-              {selectedReferences.length === 0 ? (
-                <div className="text-center py-8">
-                  <div className="text-gray-400 mb-4">
-                    <Users className="h-12 w-12 mx-auto" />
-                  </div>
-                  <p className="text-gray-600">Referans bilgileri yükleniyor...</p>
-                </div>
-              ) : (
-                <div className="space-y-6">
-                  <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-6">
-                    <h4 className="text-lg font-medium text-blue-900 mb-2">
-                      📋 Toplam {selectedReferences.length} Referans Bulundu
-                    </h4>
-                    <p className="text-sm text-blue-700">
-                      Bu mezunun referans verdiği üyeler aşağıda listelenmektedir. Her referansın profilini inceleyebilirsiniz.
-                    </p>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    {selectedReferences.map((reference, index) => (
-                      <div key={reference.id} className="bg-white rounded-xl border border-gray-200 shadow-sm hover:shadow-md transition-shadow duration-200">
-                        <div className="p-6">
-                          <div className="flex items-start space-x-4">
-                            <div className="flex-shrink-0">
-                              {reference.profile_photo ? (
-                                <img
-                                  src={reference.profile_photo}
-                                  alt={`${reference.first_name} ${reference.last_name}`}
-                                  className="w-16 h-16 rounded-full object-cover border-2 border-gray-200"
-                                />
-                              ) : (
-                                <div className="w-16 h-16 rounded-full bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center text-white font-bold text-lg">
-                                  {reference.first_name.charAt(0)}{reference.last_name.charAt(0)}
-                                </div>
-                              )}
-                            </div>
-
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-center justify-between mb-2">
-                                <h5 className="text-lg font-semibold text-gray-900 truncate">
-                                  {reference.first_name} {reference.last_name}
-                                </h5>
-                                <Badge 
-                                  variant={reference.membership_status === 'active' ? 'success' : 'secondary'}
-                                  className="ml-2"
-                                >
-                                  {reference.membership_status === 'active' ? 'Aktif' : 'Pasif'}
-                                </Badge>
-                              </div>
-
-                              <div className="space-y-2 text-sm text-gray-600">
-                                <div className="flex items-center">
-                                  <span className="font-medium w-20">Üye ID:</span>
-                                  <span className="font-mono bg-gray-100 px-2 py-1 rounded text-xs">
-                                    {reference.member_id}
-                                  </span>
-                                </div>
-                                
-                                <div className="flex items-center">
-                                  <GraduationCap className="h-4 w-4 mr-2 text-blue-500" />
-                                  <span>{reference.department}</span>
-                                </div>
-                                
-                                <div className="flex items-center">
-                                  <Calendar className="h-4 w-4 mr-2 text-green-500" />
-                                  <span>Mezuniyet: {reference.graduation_year}</span>
-                                </div>
-
-                                {reference.current_job && (
-                                  <div className="flex items-center">
-                                    <Briefcase className="h-4 w-4 mr-2 text-purple-500" />
-                                    <span className="truncate">
-                                      {typeof reference.current_job === 'string' 
-                                        ? reference.current_job 
-                                        : reference.current_job.position || reference.current_job.company || 'Meslek bilgisi'
-                                      }
-                                    </span>
-                                  </div>
-                                )}
-                              </div>
-
-                              <div className="mt-4 flex space-x-2">
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => window.open(`/alumni/view/${reference.member_id}`, '_blank')}
-                                  leftIcon={<Eye className="h-4 w-4" />}
-                                  className="border-blue-200 text-blue-600 hover:bg-blue-50"
-                                >
-                                  Profili Görüntüle
-                                </Button>
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
       </main>
+              </div>
+  );
+};
+
+const renderSystemUsersTab = () => {
+  // This is a placeholder. You would replace this with the actual implementation
+  return (
+    <div>
+      <h2 className="text-xl font-bold mb-4">System Users Management</h2>
+      <p>This section is under construction.</p>
     </div>
   );
 };
