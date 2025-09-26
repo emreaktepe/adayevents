@@ -1,0 +1,891 @@
+import React, { useState, useEffect } from 'react';
+import { DuesService } from '../../services/duesService';
+import { UserDuesStatus, DuesStatistics, PaymentStatus, DuesPaymentFilters } from '../../types/dues';
+import { ExcelExportService } from '../../utils/excelExport';
+import { Card } from '../ui/Card';
+import Badge from '../ui/Badge';
+import Button from '../ui/Button';
+import { supabase } from '../../lib/supabase';
+import { 
+  CreditCard, 
+  Calendar, 
+  CheckCircle, 
+  Clock, 
+  XCircle, 
+  AlertCircle,
+  DollarSign,
+  FileText,
+  Download,
+  Filter,
+  Search,
+  Users,
+  TrendingUp,
+  RefreshCw,
+  Eye,
+  Edit,
+  Trash2,
+  Plus,
+  UserPlus
+} from 'lucide-react';
+
+const DuesManagement: React.FC = () => {
+  const [duesPayments, setDuesPayments] = useState<UserDuesStatus[]>([]);
+  const [statistics, setStatistics] = useState<DuesStatistics[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [actionLoading, setActionLoading] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+  
+  // Filters
+  const [filters, setFilters] = useState<DuesPaymentFilters>({});
+  const [searchTerm, setSearchTerm] = useState('');
+  const [selectedYear, setSelectedYear] = useState<number>(new Date().getFullYear());
+  const [selectedStatus, setSelectedStatus] = useState<PaymentStatus | 'all'>('all');
+  
+  // Modal states
+  const [selectedPayment, setSelectedPayment] = useState<UserDuesStatus | null>(null);
+  const [showUpdateModal, setShowUpdateModal] = useState(false);
+  const [rejectionReason, setRejectionReason] = useState('');
+  const [showAddPaymentModal, setShowAddPaymentModal] = useState(false);
+  const [showEditPaymentModal, setShowEditPaymentModal] = useState(false);
+  const [paymentForm, setPaymentForm] = useState({
+    user_email: '',
+    amount: '',
+    payment_date: new Date().toISOString().split('T')[0],
+    payment_method: 'bank_transfer',
+    reference_number: '',
+    notes: ''
+  });
+
+  useEffect(() => {
+    fetchData();
+  }, []);
+
+  useEffect(() => {
+    applyFilters();
+  }, [searchTerm, selectedYear, selectedStatus]);
+
+  const fetchData = async () => {
+    try {
+      setLoading(true);
+      const [payments, stats] = await Promise.all([
+        DuesService.getDuesPayments(),
+        DuesService.getDuesStatistics()
+      ]);
+      setDuesPayments(payments);
+      setStatistics(stats);
+    } catch (error: any) {
+      console.error('Error fetching dues data:', error);
+      setError('Aidat verileri yüklenirken hata oluştu.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const applyFilters = async () => {
+    try {
+      const filterParams: DuesPaymentFilters = {};
+      
+      if (selectedYear) {
+        filterParams.year = selectedYear;
+      }
+      
+      if (selectedStatus !== 'all') {
+        filterParams.status = selectedStatus;
+      }
+      
+      if (searchTerm.trim()) {
+        filterParams.searchTerm = searchTerm.trim();
+      }
+
+      const payments = await DuesService.getDuesPayments(filterParams);
+      setDuesPayments(payments);
+    } catch (error: any) {
+      console.error('Error applying filters:', error);
+      setError('Filtreleme sırasında hata oluştu.');
+    }
+  };
+
+  const handleUpdatePaymentStatus = async (paymentId: string, status: PaymentStatus, reason?: string) => {
+    try {
+      setActionLoading(paymentId);
+      await DuesService.updatePaymentStatus({
+        payment_id: paymentId,
+        status,
+        rejection_reason: reason
+      });
+      
+      setSuccess(`Ödeme durumu ${status === 'approved' ? 'onaylandı' : status === 'rejected' ? 'reddedildi' : 'güncellendi'}.`);
+      await fetchData();
+      setShowUpdateModal(false);
+      setSelectedPayment(null);
+      setRejectionReason('');
+    } catch (error: any) {
+      console.error('Error updating payment status:', error);
+      setError('Ödeme durumu güncellenirken hata oluştu.');
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const handleAddPayment = async () => {
+    try {
+      setActionLoading('add_payment');
+      
+      // Kullanıcıyı e-posta ile bul
+      const { data: userData, error: userError } = await supabase
+        .from('users')
+        .select('id')
+        .eq('email', paymentForm.user_email)
+        .single();
+
+      if (userError || !userData) {
+        throw new Error('Kullanıcı bulunamadı. E-posta adresini kontrol edin.');
+      }
+
+      // Aktif aidat dönemini bul
+      const periods = await DuesService.getDuesPeriods();
+      const activePeriod = periods.find(p => p.year === selectedYear && p.is_active);
+      
+      if (!activePeriod) {
+        throw new Error('Seçilen yıl için aktif aidat dönemi bulunamadı.');
+      }
+
+      // Önce aynı yıl ve kullanıcı için mevcut bir kayıt var mı kontrol et
+      const { data: existing } = await supabase
+        .from('dues_payments')
+        .select('id, status')
+        .eq('user_id', userData.id)
+        .eq('dues_period_id', activePeriod.id)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (existing && existing.status !== 'rejected') {
+        throw new Error('Bu kullanıcı için bu yıl zaten bir ödeme kaydı var. Lütfen mevcut kaydı güncelleyin.');
+      }
+
+      if (existing && existing.status === 'rejected') {
+        // Reddedilmişse yeni kayıt yerine kaydı güncelle ve tekrar incelemeye al
+        const { error: updErr } = await supabase
+          .from('dues_payments')
+          .update({
+            amount: parseFloat(paymentForm.amount),
+            payment_date: paymentForm.payment_date,
+            payment_method: paymentForm.payment_method,
+            reference_number: paymentForm.reference_number || null,
+            notes: paymentForm.notes || null,
+            status: 'pending'
+          })
+          .eq('id', existing.id);
+        if (updErr) throw updErr;
+      } else {
+        await DuesService.createPayment({
+          user_id: userData.id,
+          dues_period_id: activePeriod.id,
+          amount: parseFloat(paymentForm.amount),
+          payment_date: paymentForm.payment_date,
+          payment_method: paymentForm.payment_method as any,
+          reference_number: paymentForm.reference_number || null,
+          notes: paymentForm.notes || null
+        });
+      }
+
+      setSuccess('Ödeme başarıyla eklendi.');
+      setShowAddPaymentModal(false);
+      setPaymentForm({
+        user_email: '',
+        amount: '',
+        payment_date: new Date().toISOString().split('T')[0],
+        payment_method: 'bank_transfer',
+        reference_number: '',
+        notes: ''
+      });
+      await fetchData();
+    } catch (error: any) {
+      console.error('Error adding payment:', error);
+      setError(error.message || 'Ödeme eklenirken hata oluştu.');
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const handleEditPayment = async () => {
+    if (!selectedPayment?.payment_id) return;
+
+    try {
+      setActionLoading('edit_payment');
+      
+      const { error } = await supabase
+        .from('dues_payments')
+        .update({
+          amount: parseFloat(paymentForm.amount),
+          payment_date: paymentForm.payment_date,
+          payment_method: paymentForm.payment_method,
+          reference_number: paymentForm.reference_number || null,
+          notes: paymentForm.notes || null
+        })
+        .eq('id', selectedPayment.payment_id);
+
+      if (error) throw error;
+
+      setSuccess('Ödeme başarıyla güncellendi.');
+      setShowEditPaymentModal(false);
+      setSelectedPayment(null);
+      await fetchData();
+    } catch (error: any) {
+      console.error('Error editing payment:', error);
+      setError('Ödeme güncellenirken hata oluştu.');
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const openEditModal = (payment: UserDuesStatus) => {
+    setSelectedPayment(payment);
+    setPaymentForm({
+      user_email: payment.email,
+      amount: payment.amount?.toString() || '',
+      payment_date: payment.payment_date || new Date().toISOString().split('T')[0],
+      payment_method: payment.payment_method || 'bank_transfer',
+      reference_number: payment.reference_number || '',
+      notes: payment.notes || ''
+    });
+    setShowEditPaymentModal(true);
+  };
+
+  const handleExportData = async () => {
+    try {
+      const filterParams: DuesPaymentFilters = {};
+      
+      if (selectedYear) {
+        filterParams.year = selectedYear;
+      }
+      
+      if (selectedStatus !== 'all') {
+        filterParams.status = selectedStatus;
+      }
+      
+      if (searchTerm.trim()) {
+        filterParams.searchTerm = searchTerm.trim();
+      }
+
+      const exportData = await DuesService.getExportData(filterParams);
+      ExcelExportService.exportDuesPayments(exportData, selectedYear);
+      
+      setSuccess('Veriler başarıyla Excel dosyasına aktarıldı.');
+    } catch (error: any) {
+      console.error('Error exporting data:', error);
+      setError('Veri dışa aktarılırken hata oluştu.');
+    }
+  };
+
+  const getStatusColor = (status: string) => {
+    switch (status) {
+      case 'paid':
+        return 'bg-green-50 text-green-700 border-green-200';
+      case 'pending':
+        return 'bg-yellow-50 text-yellow-700 border-yellow-200';
+      case 'not_paid':
+        return 'bg-red-50 text-red-700 border-red-200';
+      case 'approved':
+        return 'bg-green-50 text-green-700 border-green-200';
+      case 'rejected':
+        return 'bg-red-50 text-red-700 border-red-200';
+      default:
+        return 'bg-gray-50 text-gray-700 border-gray-200';
+    }
+  };
+
+  const getStatusIcon = (status: string) => {
+    switch (status) {
+      case 'paid':
+      case 'approved':
+        return <CheckCircle className="w-4 h-4" />;
+      case 'pending':
+        return <Clock className="w-4 h-4" />;
+      case 'not_paid':
+      case 'rejected':
+        return <XCircle className="w-4 h-4" />;
+      default:
+        return <AlertCircle className="w-4 h-4" />;
+    }
+  };
+
+  const getStatusText = (status: string) => {
+    switch (status) {
+      case 'paid':
+        return 'Ödendi';
+      case 'pending':
+        return 'Beklemede';
+      case 'not_paid':
+        return 'Ödenmedi';
+      case 'approved':
+        return 'Onaylandı';
+      case 'rejected':
+        return 'Reddedildi';
+      default:
+        return 'Bilinmeyen';
+    }
+  };
+
+  const formatDate = (dateString: string | null) => {
+    if (!dateString) return 'Belirtilmemiş';
+    return new Date(dateString).toLocaleDateString('tr-TR');
+  };
+
+  const formatCurrency = (amount: number) => {
+    return new Intl.NumberFormat('tr-TR', {
+      style: 'currency',
+      currency: 'TRY'
+    }).format(amount);
+  };
+
+  // Generate years for filter dropdown
+  const currentYear = new Date().getFullYear();
+  const years = Array.from({ length: 5 }, (_, i) => currentYear - i + 1);
+
+  if (loading) {
+    return (
+      <div className="p-6">
+        <div className="animate-pulse space-y-4">
+          <div className="h-8 bg-gray-200 rounded w-1/4"></div>
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+            {[...Array(4)].map((_, i) => (
+              <div key={i} className="h-24 bg-gray-200 rounded"></div>
+            ))}
+          </div>
+          <div className="h-96 bg-gray-200 rounded"></div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="p-6 space-y-6">
+      {/* Header */}
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">Aidat Yönetimi</h1>
+          <p className="text-gray-600">Mezun aidat ödemelerini yönetin ve takip edin</p>
+        </div>
+        <div className="flex items-center gap-3">
+          <Button
+            onClick={() => setShowAddPaymentModal(true)}
+            leftIcon={<Plus className="w-4 h-4" />}
+            className="bg-green-600 text-white hover:bg-green-700"
+          >
+            Manuel Ödeme Ekle
+          </Button>
+          <Button
+            onClick={fetchData}
+            variant="outline"
+            leftIcon={<RefreshCw className="w-4 h-4" />}
+          >
+            Yenile
+          </Button>
+          <Button
+            onClick={handleExportData}
+            variant="outline"
+            leftIcon={<Download className="w-4 h-4" />}
+          >
+            Dışa Aktar
+          </Button>
+        </div>
+      </div>
+
+      {/* Error/Success Messages */}
+      {error && (
+        <div className="bg-red-50 border border-red-200 rounded-lg p-4">
+          <div className="flex items-center gap-2">
+            <XCircle className="w-5 h-5 text-red-500" />
+            <span className="text-red-700">{error}</span>
+          </div>
+        </div>
+      )}
+
+      {success && (
+        <div className="bg-green-50 border border-green-200 rounded-lg p-4">
+          <div className="flex items-center gap-2">
+            <CheckCircle className="w-5 h-5 text-green-500" />
+            <span className="text-green-700">{success}</span>
+          </div>
+        </div>
+      )}
+
+      {/* Statistics Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        {statistics.slice(0, 1).map((stat) => (
+          <React.Fragment key={stat.dues_period_id}>
+            <Card className="p-4">
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-blue-50 rounded-lg">
+                  <Users className="w-5 h-5 text-blue-600" />
+                </div>
+                <div>
+                  <p className="text-sm text-gray-600">Toplam Kullanıcı</p>
+                  <p className="text-2xl font-bold text-gray-900">{stat.total_users}</p>
+                </div>
+              </div>
+            </Card>
+            
+            <Card className="p-4">
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-green-50 rounded-lg">
+                  <CheckCircle className="w-5 h-5 text-green-600" />
+                </div>
+                <div>
+                  <p className="text-sm text-gray-600">Ödeme Yapan</p>
+                  <p className="text-2xl font-bold text-gray-900">{stat.paid_users}</p>
+                </div>
+              </div>
+            </Card>
+            
+            <Card className="p-4">
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-yellow-50 rounded-lg">
+                  <Clock className="w-5 h-5 text-yellow-600" />
+                </div>
+                <div>
+                  <p className="text-sm text-gray-600">Beklemede</p>
+                  <p className="text-2xl font-bold text-gray-900">{stat.pending_users}</p>
+                </div>
+              </div>
+            </Card>
+            
+            <Card className="p-4">
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-purple-50 rounded-lg">
+                  <TrendingUp className="w-5 h-5 text-purple-600" />
+                </div>
+                <div>
+                  <p className="text-sm text-gray-600">Ödeme Oranı</p>
+                  <p className="text-2xl font-bold text-gray-900">%{stat.payment_percentage.toFixed(1)}</p>
+                </div>
+              </div>
+            </Card>
+          </React.Fragment>
+        ))}
+      </div>
+
+      {/* Filters */}
+      <Card className="p-4">
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="flex items-center gap-2">
+            <Filter className="w-4 h-4 text-gray-400" />
+            <span className="text-sm font-medium text-gray-700">Filtreler:</span>
+          </div>
+          
+          <div className="flex items-center gap-2">
+            <label className="text-sm text-gray-600">Yıl:</label>
+            <select
+              value={selectedYear}
+              onChange={(e) => setSelectedYear(parseInt(e.target.value))}
+              className="border border-gray-300 rounded-md px-3 py-1 text-sm"
+            >
+              <option value="">Tüm Yıllar</option>
+              {years.map(year => (
+                <option key={year} value={year}>{year}</option>
+              ))}
+            </select>
+          </div>
+          
+          <div className="flex items-center gap-2">
+            <label className="text-sm text-gray-600">Durum:</label>
+            <select
+              value={selectedStatus}
+              onChange={(e) => setSelectedStatus(e.target.value as PaymentStatus | 'all')}
+              className="border border-gray-300 rounded-md px-3 py-1 text-sm"
+            >
+              <option value="all">Tüm Durumlar</option>
+              <option value="pending">Beklemede</option>
+              <option value="approved">Onaylandı</option>
+              <option value="rejected">Reddedildi</option>
+            </select>
+          </div>
+          
+          <div className="flex items-center gap-2 flex-1 max-w-md">
+            <Search className="w-4 h-4 text-gray-400" />
+            <input
+              type="text"
+              placeholder="Ad, soyad, email veya öğrenci no ile ara..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="flex-1 border border-gray-300 rounded-md px-3 py-1 text-sm"
+            />
+          </div>
+        </div>
+      </Card>
+
+      {/* Payments List */}
+      <Card>
+        <div className="p-4 border-b border-gray-200">
+          <h2 className="text-lg font-semibold text-gray-900">
+            Aidat Ödemeleri ({duesPayments.length})
+          </h2>
+        </div>
+        
+        <div className="divide-y divide-gray-200">
+          {duesPayments.length === 0 ? (
+            <div className="p-8 text-center">
+              <CreditCard className="w-12 h-12 mx-auto text-gray-400 mb-4" />
+              <h3 className="text-lg font-medium text-gray-900 mb-2">Ödeme Kaydı Bulunamadı</h3>
+              <p className="text-gray-600">Seçili filtrelere uygun ödeme kaydı bulunmamaktadır.</p>
+            </div>
+          ) : (
+            duesPayments.map((payment) => (
+              <div key={`${payment.user_id}-${payment.dues_period_id}`} className="p-4">
+                <div className="flex items-start justify-between">
+                  <div className="flex-1">
+                    <div className="flex items-center gap-3 mb-2">
+                      <h3 className="text-lg font-semibold text-gray-900">
+                        {payment.first_name} {payment.last_name}
+                      </h3>
+                      <div className={`flex items-center gap-2 px-2 py-1 rounded-full border text-xs ${getStatusColor(payment.payment_status)}`}>
+                        {getStatusIcon(payment.payment_status)}
+                        <span className="font-medium">
+                          {getStatusText(payment.payment_status)}
+                        </span>
+                      </div>
+                    </div>
+                    
+                    <div className="grid md:grid-cols-3 gap-4 text-sm text-gray-600">
+                      <div>
+                        <p><span className="font-medium">Email:</span> {payment.email}</p>
+                        <p><span className="font-medium">Öğrenci No:</span> {payment.student_number || 'Belirtilmemiş'}</p>
+                      </div>
+                      <div>
+                        <p><span className="font-medium">Aidat Yılı:</span> {payment.dues_year}</p>
+                        <p><span className="font-medium">Tutar:</span> {formatCurrency(payment.dues_amount)}</p>
+                      </div>
+                      <div>
+                        <p><span className="font-medium">Ödeme Tarihi:</span> {formatDate(payment.payment_date)}</p>
+                        {payment.reference_number && (
+                          <p><span className="font-medium">Referans:</span> {payment.reference_number}</p>
+                        )}
+                      </div>
+                    </div>
+
+                    {payment.payment_notes && (
+                      <div className="mt-2 p-2 bg-gray-50 rounded text-sm">
+                        <span className="font-medium text-gray-700">Not:</span> {payment.payment_notes}
+                      </div>
+                    )}
+
+                    {payment.rejection_reason && (
+                      <div className="mt-2 p-2 bg-red-50 rounded text-sm">
+                        <span className="font-medium text-red-700">Red Sebebi:</span> {payment.rejection_reason}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Action Buttons */}
+                  <div className="flex items-center gap-2 ml-4">
+                    {/* Edit Button - Always visible */}
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => openEditModal(payment)}
+                      disabled={actionLoading === payment.payment_id}
+                      leftIcon={<Edit className="w-4 h-4" />}
+                      className="text-blue-600 border-blue-200 hover:bg-blue-50"
+                    >
+                      Düzenle
+                    </Button>
+
+                    {/* Status-specific buttons */}
+                    {payment.payment_status === 'pending' && (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => handleUpdatePaymentStatus(payment.payment_id!, 'approved')}
+                          disabled={actionLoading === payment.payment_id}
+                          leftIcon={actionLoading === payment.payment_id ? 
+                            <RefreshCw className="w-4 h-4 animate-spin" /> : 
+                            <CheckCircle className="w-4 h-4" />
+                          }
+                          className="text-green-600 border-green-200 hover:bg-green-50"
+                        >
+                          Onayla
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            setSelectedPayment(payment);
+                            setShowUpdateModal(true);
+                          }}
+                          disabled={actionLoading === payment.payment_id}
+                          leftIcon={<XCircle className="w-4 h-4" />}
+                          className="text-red-600 border-red-200 hover:bg-red-50"
+                        >
+                          Reddet
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </Card>
+
+      {/* Add Payment Modal */}
+      {showAddPaymentModal && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-lg p-6 w-full max-w-lg">
+            <h3 className="text-lg font-semibold text-gray-900 mb-4">Manuel Ödeme Ekle</h3>
+            <div className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Kullanıcı E-posta
+                </label>
+                <input
+                  type="email"
+                  value={paymentForm.user_email}
+                  onChange={(e) => setPaymentForm({...paymentForm, user_email: e.target.value})}
+                  placeholder="kullanici@email.com"
+                  className="w-full border border-gray-300 rounded-md p-2"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Tutar (TL)
+                  </label>
+                  <input
+                    type="number"
+                    value={paymentForm.amount}
+                    onChange={(e) => setPaymentForm({...paymentForm, amount: e.target.value})}
+                    placeholder="500"
+                    className="w-full border border-gray-300 rounded-md p-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Ödeme Tarihi
+                  </label>
+                  <input
+                    type="date"
+                    value={paymentForm.payment_date}
+                    onChange={(e) => setPaymentForm({...paymentForm, payment_date: e.target.value})}
+                    className="w-full border border-gray-300 rounded-md p-2"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Ödeme Yöntemi
+                </label>
+                <select
+                  value={paymentForm.payment_method}
+                  onChange={(e) => setPaymentForm({...paymentForm, payment_method: e.target.value})}
+                  className="w-full border border-gray-300 rounded-md p-2"
+                >
+                  <option value="bank_transfer">Banka Havalesi</option>
+                  <option value="credit_card">Kredi Kartı</option>
+                  <option value="cash">Nakit</option>
+                  <option value="check">Çek</option>
+                  <option value="other">Diğer</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Referans Numarası
+                </label>
+                <input
+                  type="text"
+                  value={paymentForm.reference_number}
+                  onChange={(e) => setPaymentForm({...paymentForm, reference_number: e.target.value})}
+                  placeholder="İşlem referans numarası"
+                  className="w-full border border-gray-300 rounded-md p-2"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Notlar
+                </label>
+                <textarea
+                  value={paymentForm.notes}
+                  onChange={(e) => setPaymentForm({...paymentForm, notes: e.target.value})}
+                  placeholder="Ek notlar..."
+                  className="w-full border border-gray-300 rounded-md p-2 h-20 resize-none"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-3 mt-6">
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setShowAddPaymentModal(false);
+                  setPaymentForm({
+                    user_email: '',
+                    amount: '',
+                    payment_date: new Date().toISOString().split('T')[0],
+                    payment_method: 'bank_transfer',
+                    reference_number: '',
+                    notes: ''
+                  });
+                }}
+              >
+                İptal
+              </Button>
+              <Button
+                onClick={handleAddPayment}
+                disabled={!paymentForm.user_email || !paymentForm.amount || actionLoading === 'add_payment'}
+                leftIcon={actionLoading === 'add_payment' ? 
+                  <RefreshCw className="w-4 h-4 animate-spin" /> : 
+                  <Plus className="w-4 h-4" />
+                }
+                className="bg-green-600 text-white hover:bg-green-700"
+              >
+                Ödeme Ekle
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Payment Modal */}
+      {showEditPaymentModal && selectedPayment && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-lg p-6 w-full max-w-lg">
+            <h3 className="text-lg font-semibold text-gray-900 mb-4">
+              Ödeme Düzenle - {selectedPayment.first_name} {selectedPayment.last_name}
+            </h3>
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Tutar (TL)
+                  </label>
+                  <input
+                    type="number"
+                    value={paymentForm.amount}
+                    onChange={(e) => setPaymentForm({...paymentForm, amount: e.target.value})}
+                    className="w-full border border-gray-300 rounded-md p-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Ödeme Tarihi
+                  </label>
+                  <input
+                    type="date"
+                    value={paymentForm.payment_date}
+                    onChange={(e) => setPaymentForm({...paymentForm, payment_date: e.target.value})}
+                    className="w-full border border-gray-300 rounded-md p-2"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Ödeme Yöntemi
+                </label>
+                <select
+                  value={paymentForm.payment_method}
+                  onChange={(e) => setPaymentForm({...paymentForm, payment_method: e.target.value})}
+                  className="w-full border border-gray-300 rounded-md p-2"
+                >
+                  <option value="bank_transfer">Banka Havalesi</option>
+                  <option value="credit_card">Kredi Kartı</option>
+                  <option value="cash">Nakit</option>
+                  <option value="check">Çek</option>
+                  <option value="other">Diğer</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Referans Numarası
+                </label>
+                <input
+                  type="text"
+                  value={paymentForm.reference_number}
+                  onChange={(e) => setPaymentForm({...paymentForm, reference_number: e.target.value})}
+                  className="w-full border border-gray-300 rounded-md p-2"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Notlar
+                </label>
+                <textarea
+                  value={paymentForm.notes}
+                  onChange={(e) => setPaymentForm({...paymentForm, notes: e.target.value})}
+                  className="w-full border border-gray-300 rounded-md p-2 h-20 resize-none"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-3 mt-6">
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setShowEditPaymentModal(false);
+                  setSelectedPayment(null);
+                }}
+              >
+                İptal
+              </Button>
+              <Button
+                onClick={handleEditPayment}
+                disabled={!paymentForm.amount || actionLoading === 'edit_payment'}
+                leftIcon={actionLoading === 'edit_payment' ? 
+                  <RefreshCw className="w-4 h-4 animate-spin" /> : 
+                  <Edit className="w-4 h-4" />
+                }
+                className="bg-blue-600 text-white hover:bg-blue-700"
+              >
+                Güncelle
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Rejection Modal */}
+      {showUpdateModal && selectedPayment && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-lg p-6 w-full max-w-md">
+            <h3 className="text-lg font-semibold text-gray-900 mb-4">Ödemeyi Reddet</h3>
+            <p className="text-gray-600 mb-4">
+              {selectedPayment.first_name} {selectedPayment.last_name} kullanıcısının ödemesini neden reddediyorsunuz?
+            </p>
+            <textarea
+              value={rejectionReason}
+              onChange={(e) => setRejectionReason(e.target.value)}
+              placeholder="Red sebebini açıklayın..."
+              className="w-full border border-gray-300 rounded-md p-3 text-sm h-24 resize-none"
+            />
+            <div className="flex justify-end gap-3 mt-4">
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setShowUpdateModal(false);
+                  setSelectedPayment(null);
+                  setRejectionReason('');
+                }}
+              >
+                İptal
+              </Button>
+              <Button
+                onClick={() => handleUpdatePaymentStatus(selectedPayment.payment_id!, 'rejected', rejectionReason)}
+                disabled={!rejectionReason.trim() || actionLoading === selectedPayment.payment_id}
+                leftIcon={actionLoading === selectedPayment.payment_id ? 
+                  <RefreshCw className="w-4 h-4 animate-spin" /> : 
+                  <XCircle className="w-4 h-4" />
+                }
+                className="bg-red-600 text-white hover:bg-red-700"
+              >
+                Reddet
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default DuesManagement;

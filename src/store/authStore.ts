@@ -108,8 +108,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         set({ user: newUser, userRole: 'alumni' });
       }
 
-      console.log('🔍 AuthStore - Role loaded from public.users:', role);
-
       // Get alumni profile if exists
       await get().refreshProfile();
 
@@ -148,3 +146,4 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
   }
 }));
+

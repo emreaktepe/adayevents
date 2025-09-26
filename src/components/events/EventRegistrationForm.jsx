@@ -469,4 +469,4 @@ const EventDetailModal = ({ event, isRegistered, onClose, onRegister }) => {
 const EventRegistrationForm = EventDetailModal;
 
 export default EventDetailModal;
-export { EventRegistrationForm }; 
+export { EventRegistrationForm };

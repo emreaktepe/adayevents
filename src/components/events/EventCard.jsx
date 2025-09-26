@@ -134,7 +134,7 @@ const EventCard = ({ event, isRegistered, onRegister, onViewDetails, onUnregiste
   return (
     <div className="bg-white rounded-lg shadow-md overflow-hidden hover:shadow-lg transition-shadow duration-300">
       {/* Event Image */}
-      <div className="relative h-48 bg-gradient-to-r from-blue-400 to-purple-500">
+      <div className="relative h-64 bg-gradient-to-r from-blue-400 to-purple-500">
         {event.image_url ? (
           <img
             src={event.image_url}
@@ -326,4 +326,4 @@ const EventCard = ({ event, isRegistered, onRegister, onViewDetails, onUnregiste
   );
 };
 
-export default EventCard; 
+export default EventCard;

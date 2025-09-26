@@ -28,22 +28,18 @@ const ReapplicationFlow: React.FC<ReapplicationFlowProps> = ({
   const [loading, setLoading] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
 
-  console.log('ReapplicationFlow render:', { showConfirm, rejectionReason });
-
   // Allow immediate reapplication (no waiting period)
   const canReapply = () => {
     return true; // Always allow reapplication
   };
 
   const resetApplicationStatus = () => {
-    console.log('Yeniden başvur butonuna tıklandı');
     navigate('/onboarding');
   };
 
   const goToProfileEdit = () => {
     navigate('/profile');
   };
-
 
   if (showConfirm) {
     return (
@@ -149,3 +145,4 @@ const ReapplicationFlow: React.FC<ReapplicationFlowProps> = ({
 };
 
 export default ReapplicationFlow;
+

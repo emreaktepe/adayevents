@@ -552,4 +552,4 @@ const JobPostingsManagement: React.FC<JobPostingsManagementProps> = ({ userId })
   );
 };
 
-export default JobPostingsManagement; 
+export default JobPostingsManagement;

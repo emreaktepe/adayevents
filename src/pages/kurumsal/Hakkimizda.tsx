@@ -119,4 +119,4 @@ const Hakkimizda: React.FC = () => {
   );
 };
 
-export default Hakkimizda; 
+export default Hakkimizda;

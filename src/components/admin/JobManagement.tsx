@@ -100,7 +100,7 @@ const JobManagement: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   // Debug logging
-  console.log('🔍 JobManagement Debug:', {
+  console.log('JobManagement Debug:', {
     user: user?.email,
     loading,
     jobPostingsCount: jobPostings.length,
@@ -109,7 +109,6 @@ const JobManagement: React.FC = () => {
   });
 
   useEffect(() => {
-    console.log('🔍 JobManagement useEffect triggered, user:', user?.email);
     if (user) {
       fetchJobPostings();
       fetchApplications();
@@ -119,15 +118,12 @@ const JobManagement: React.FC = () => {
 
   const fetchJobPostings = async () => {
     try {
-      console.log('🔍 Fetching job postings...');
       setError(null);
       
       const { data, error } = await supabase
         .from('job_postings')
         .select('*')
         .order('created_at', { ascending: false });
-
-      console.log('🔍 Job postings query result:', { data: data?.length, error });
 
       if (error) {
         console.error('❌ Job postings error:', error);
@@ -179,7 +175,6 @@ const JobManagement: React.FC = () => {
         };
       }));
       
-      console.log('🔍 Enriched job postings:', enrichedData.length);
       setJobPostings(enrichedData);
     } catch (error) {
       console.error('❌ Error fetching job postings:', error);
@@ -191,14 +186,11 @@ const JobManagement: React.FC = () => {
 
   const fetchApplications = async () => {
     try {
-      console.log('🔍 Fetching job applications...');
       
       const { data, error } = await supabase
         .from('job_applications')
         .select('*')
         .order('applied_at', { ascending: false });
-
-      console.log('🔍 Job applications query result:', { data: data?.length, error });
 
       if (error) {
         console.error('❌ Job applications error:', error);
@@ -270,7 +262,6 @@ const JobManagement: React.FC = () => {
         };
       }));
       
-      console.log('🔍 Enriched applications:', enrichedData.length);
       setApplications(enrichedData);
     } catch (error) {
       console.error('❌ Error fetching applications:', error);
@@ -279,7 +270,6 @@ const JobManagement: React.FC = () => {
 
   const fetchStats = async () => {
     try {
-      console.log('🔍 Fetching job stats...');
       
       const { count: totalJobs } = await supabase
         .from('job_postings')
@@ -318,7 +308,6 @@ const JobManagement: React.FC = () => {
         pending_applications: pendingApplications || 0
       };
 
-      console.log('🔍 Job stats result:', statsData);
       setStats(statsData);
     } catch (error) {
       console.error('❌ Error fetching stats:', error);
@@ -783,3 +772,4 @@ const JobManagement: React.FC = () => {
 };
 
 export default JobManagement; 
+

@@ -120,4 +120,4 @@ const EmailVerification: React.FC = () => {
   );
 };
 
-export default EmailVerification; 
+export default EmailVerification;

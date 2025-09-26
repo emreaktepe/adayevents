@@ -1,22 +1,21 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../../lib/supabase';
 import { useAuthStore } from '../../store/authStore.ts';
-import { Card } from '../../components/ui/Card';
 import Badge from '../../components/ui/Badge';
 import Button from '../../components/ui/Button';
-import ReferenceModal from '../../components/ui/ReferenceModal';
 import AdminNotesHistory from '../../components/admin/AdminNotesHistory';
 import JobManagement from '../../components/admin/JobManagement';
+import DuesManagement from '../../components/admin/DuesManagement';
+import DuesPeriodsManagement from '../../components/admin/DuesPeriodsManagement';
 import Loading from '../../components/ui/Loading';
+import EnhancedUserManagement from '../../components/admin/EnhancedUserManagement';
 import { 
   Users, 
   Clock, 
   CheckCircle, 
   AlertCircle, 
   Eye, 
-  Check, 
   X, 
-  FileText,
   Mail,
   Phone,
   Calendar,
@@ -28,17 +27,13 @@ import {
   Download,
   RefreshCw,
   Settings,
-  Shield,
   Activity,
   Star,
   TrendingUp,
-  UserPlus,
   Search,
-  SortAsc,
-  MoreVertical,
-  Edit,
-  Trash2,
-  Briefcase
+  Briefcase,
+  CreditCard,
+  Calendar as CalendarIcon
 } from 'lucide-react';
 
 interface PendingAlumni {
@@ -99,56 +94,29 @@ interface ApprovalModalData {
   type: 'approve' | 'reject' | 'view' | null;
 }
 
-interface SystemUser {
-  id: string;
-  email: string;
-  role: 'admin' | 'moderator' | 'alumni' | 'student';
-  is_active: boolean;
-  is_verified: boolean;
-  last_login: string | null;
-  created_at: string;
-  alumni?: {
-    id: string;
-    first_name: string;
-    last_name: string;
-    member_id: string;
-  };
-}
 
 const AdminDashboard: React.FC = () => {
   const { user, isLoading: isAuthLoading } = useAuthStore();
   const [activeTab, setActiveTab] = useState('dashboard');
   const [pendingAlumni, setPendingAlumni] = useState<PendingAlumni[]>([]);
-  const [systemUsers, setSystemUsers] = useState<SystemUser[]>([]);
   const [stats, setStats] = useState<Stats>({
     total_alumni: 0,
     pending_approval: 0,
     approved_today: 0,
     rejected_today: 0,
   });
-  const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [selectedAlumni, setSelectedAlumni] = useState<string[]>([]);
-  const [selectedUsers, setSelectedUsers] = useState<string[]>([]);
-  const [showReferenceModal, setShowReferenceModal] = useState(false);
-  const [selectedReferences, setSelectedReferences] = useState<ReferenceAlumni[]>([]);
-  const [referenceAlumniName, setReferenceAlumniName] = useState('');
   const [modalData, setModalData] = useState<ApprovalModalData>({ alumni: null, type: null });
   const [referenceModalData, setReferenceModalData] = useState<ReferenceAlumni | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [adminNotes, setAdminNotes] = useState('');
   const [filter, setFilter] = useState('all');
-  const [userFilter, setUserFilter] = useState('all');
   const [searchTerm, setSearchTerm] = useState('');
-  const [userSearchTerm, setUserSearchTerm] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [isBatchRejectModalOpen, setIsBatchRejectModalOpen] = useState(false);
   
-  const [confirmAction, setConfirmAction] = useState<{
-    type: 'approve' | 'reject' | null;
-    alumni: PendingAlumni | null;
-  }>({ type: null, alumni: null });
 
   // Combined loading state
   const [isDataLoading, setIsDataLoading] = useState(true);
@@ -161,8 +129,7 @@ const AdminDashboard: React.FC = () => {
         try {
           await Promise.all([
             fetchPendingAlumni(),
-            fetchStats(),
-            fetchSystemUsers()
+            fetchStats()
           ]);
         } catch (e) {
           setError('Failed to load initial admin data.');
@@ -276,7 +243,7 @@ const AdminDashboard: React.FC = () => {
         }
 
         // Fetch real application documents from database
-        const { data: documentsData, error: documentsError } = await supabase
+        const { data: documentsData } = await supabase
           .from('application_documents')
           .select(`
             id,
@@ -386,92 +353,6 @@ const AdminDashboard: React.FC = () => {
     }
   };
 
-  const fetchSystemUsers = async () => {
-    try {
-      console.log('👥 Fetching system users...');
-      
-      const { data: usersData, error: usersError } = await supabase
-        .from('users')
-        .select(`
-          id,
-          email,
-          role,
-          is_active,
-          is_verified,
-          last_login,
-          created_at
-        `)
-        .order('created_at', { ascending: false });
-
-      if (usersError) throw usersError;
-
-      const usersWithAlumni: SystemUser[] = [];
-      
-      for (const userData of usersData || []) {
-        const { data: alumniData } = await supabase
-          .from('alumni')
-          .select('id, first_name, last_name, member_id')
-          .eq('user_id', userData.id)
-          .maybeSingle();
-
-        usersWithAlumni.push({
-          ...userData,
-          alumni: alumniData || undefined
-        });
-      }
-      
-      setSystemUsers(usersWithAlumni);
-    } catch (error: any) {
-      console.error('💥 Error fetching users:', {
-        message: error?.message,
-        details: error?.details,
-        hint: error?.hint,
-        code: error?.code,
-        stack: error?.stack
-      });
-      setError(`Kullanıcılar yüklenirken hata oluştu: ${error?.message || 'Bilinmeyen hata'}`);
-    }
-  };
-
-  const updateUserRole = async (userId: string, newRole: string) => {
-    try {
-      setActionLoading(userId);
-      const { error } = await supabase
-        .from('users')
-        .update({ role: newRole })
-        .eq('id', userId);
-
-      if (error) throw error;
-
-      setSuccess(`Kullanıcı rolü ${newRole} olarak güncellendi!`);
-      await fetchSystemUsers();
-    } catch (error: any) {
-      console.error('❌ Error updating user role:', error);
-      setError(`Rol güncellenirken hata oluştu: ${error?.message || 'Bilinmeyen hata'}`);
-    } finally {
-      setActionLoading(null);
-    }
-  };
-
-  const toggleUserStatus = async (userId: string, currentStatus: boolean) => {
-    try {
-      setActionLoading(userId);
-      const { error } = await supabase
-        .from('users')
-        .update({ is_active: !currentStatus })
-        .eq('id', userId);
-
-      if (error) throw error;
-
-      setSuccess(`Kullanıcı ${!currentStatus ? 'aktif' : 'pasif'} hale getirildi!`);
-      await fetchSystemUsers();
-    } catch (error: any) {
-      console.error('❌ Error updating user status:', error);
-      setError(`Kullanıcı durumu güncellenirken hata oluştu: ${error?.message || 'Bilinmeyen hata'}`);
-    } finally {
-      setActionLoading(null);
-    }
-  };
 
   const createNotification = async (alumniId: string, type: string, title: string, message: string) => {
     try {
@@ -582,7 +463,6 @@ const AdminDashboard: React.FC = () => {
       await fetchPendingAlumni();
       await fetchStats();
       setModalData({ alumni: null, type: null });
-      setConfirmAction({ type: null, alumni: null });
     } catch (error: any) {
       console.error('❌ Error approving alumni:', error);
       setError(`Onaylama sırasında hata oluştu: ${error?.message || 'Bilinmeyen hata'}`);
@@ -591,14 +471,6 @@ const AdminDashboard: React.FC = () => {
     }
   };
 
-  const handleQuickApprove = async (alumni: PendingAlumni) => {
-    try {
-      setActionLoading(alumni.id);
-      await approveAlumni(alumni.id, 'regular', 'Hızlı onaylama');
-    } catch (error) {
-      console.error('Error in quick approve:', error);
-    }
-  };
 
   const handleBatchApprove = async () => {
     try {
@@ -699,31 +571,11 @@ const AdminDashboard: React.FC = () => {
     }
   };
 
-  const handleCheckboxChange = (id: string, type: 'alumni' | 'users') => {
+  const handleCheckboxChange = (id: string, type: 'alumni') => {
     if (type === 'alumni') {
       setSelectedAlumni(prev => 
         prev.includes(id) ? prev.filter(i => i !== id) : [...prev, id]
       );
-    } else {
-      setSelectedUsers(prev => 
-        prev.includes(id) ? prev.filter(i => i !== id) : [...prev, id]
-      );
-    }
-  };
-
-  const handleHeaderCheckboxChange = (type: 'alumni' | 'users') => {
-    if (type === 'alumni') {
-      if (selectedAlumni.length === filteredAlumni.length) {
-        setSelectedAlumni([]);
-      } else {
-        setSelectedAlumni(filteredAlumni.map(a => a.id));
-      }
-    } else {
-      if (selectedUsers.length === filteredUsers.length) {
-        setSelectedUsers([]);
-      } else {
-        setSelectedUsers(filteredUsers.map(u => u.id));
-      }
     }
   };
 
@@ -744,36 +596,7 @@ const AdminDashboard: React.FC = () => {
     );
   });
 
-  const filteredUsers = systemUsers.filter(user => {
-    const search = userSearchTerm.toLowerCase();
-    return (
-      user.email.toLowerCase().includes(search) ||
-      user.role.toLowerCase().includes(search) ||
-      user.alumni?.first_name.toLowerCase().includes(search) ||
-      user.alumni?.last_name.toLowerCase().includes(search) ||
-      user.alumni?.member_id?.toLowerCase().includes(search)
-    );
-  });
 
-  const getRoleColor = (role: string) => {
-    switch (role) {
-      case 'admin': return 'bg-red-100 text-red-800';
-      case 'moderator': return 'bg-purple-100 text-purple-800';
-      case 'alumni': return 'bg-blue-100 text-blue-800';
-      case 'student': return 'bg-green-100 text-green-800';
-      default: return 'bg-gray-100 text-gray-800';
-    }
-  };
-
-  const getRoleIcon = (role: string) => {
-    switch (role) {
-      case 'admin': return <Shield className="h-4 w-4" />;
-      case 'moderator': return <Settings className="h-4 w-4" />;
-      case 'alumni': return <GraduationCap className="h-4 w-4" />;
-      case 'student': return <Users className="h-4 w-4" />;
-      default: return <Users className="h-4 w-4" />;
-    }
-  };
 
   const handleViewReferences = async (alumni: PendingAlumni) => {
     try {
@@ -850,9 +673,7 @@ const AdminDashboard: React.FC = () => {
       }
 
       console.log('📋 Toplam referans bulundu:', referenceAlumniData.length);
-      setSelectedReferences(referenceAlumniData);
-      setReferenceAlumniName(`${alumni.first_name} ${alumni.last_name}`);
-      setShowReferenceModal(true);
+      // TODO: Handle reference modal display
 
     } catch (error) {
       console.error('Referans bilgileri alınırken hata:', error);
@@ -1026,8 +847,7 @@ const AdminDashboard: React.FC = () => {
     try {
     await Promise.all([
       fetchPendingAlumni(),
-      fetchStats(),
-        fetchSystemUsers()
+      fetchStats()
       ]);
     } catch (e) {
       console.error("Error reloading data", e);
@@ -1148,7 +968,7 @@ const AdminDashboard: React.FC = () => {
                     <Filter className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-5 w-5" />
                     <select
                       value={filter}
-                      onChange={(e) => setFilter(e.target.value)}
+                      onChange={() => {}}
                       className="pl-10 pr-8 py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white/80 backdrop-blur-sm"
                     >
                       <option value="all">Tüm başvurular</option>
@@ -1835,166 +1655,13 @@ const AdminDashboard: React.FC = () => {
           </>
         );
       case 'users':
-        return (
-          <>
-            <div className="bg-white/60 backdrop-blur-sm p-6 rounded-xl border border-white/50 shadow-lg mb-6">
-              <div className="flex flex-col lg:flex-row gap-4 items-center justify-between">
-                <div className="flex flex-col sm:flex-row gap-4 items-center flex-1">
-                  <div className="relative flex-1 max-w-md">
-                    <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-5 w-5" />
-                    <input
-                      type="text"
-                      placeholder="Kullanıcı ara (email, ad, üye ID)..."
-                      value={userSearchTerm}
-                      onChange={(e) => setUserSearchTerm(e.target.value)}
-                      className="pl-10 pr-4 py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-purple-500 focus:border-purple-500 w-full bg-white/80 backdrop-blur-sm"
-                    />
-                  </div>
-                  
-                  <div className="relative">
-                    <Filter className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-5 w-5" />
-                    <select
-                      value={userFilter}
-                      onChange={(e) => setUserFilter(e.target.value)}
-                      className="pl-10 pr-8 py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-purple-500 focus:border-purple-500 bg-white/80 backdrop-blur-sm"
-                    >
-                      <option value="all">Tüm kullanıcılar</option>
-                      <option value="admins">Adminler</option>
-                      <option value="moderators">Moderatörler</option>
-                      <option value="alumni">Mezunlar</option>
-                      <option value="students">Öğrenciler</option>
-                      <option value="active">Aktif</option>
-                      <option value="inactive">Pasif</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="flex gap-3">
-                  <Button
-                    variant="outline"
-                    onClick={fetchSystemUsers}
-                    leftIcon={<RefreshCw className="h-4 w-4" />}
-                    className="border-gray-200 hover:bg-gray-50"
-                  >
-                    Yenile
-                  </Button>
-                </div>
-              </div>
-            </div>
-
-            <div className="bg-white/60 backdrop-blur-sm rounded-xl border border-white/50 shadow-lg overflow-hidden">
-              <div className="p-6 border-b border-gray-200">
-                <h2 className="text-xl font-bold text-gray-900 flex items-center">
-                  <Users className="h-6 w-6 mr-2 text-purple-600" />
-                  Sistem Kullanıcıları ({filteredUsers.length})
-                </h2>
-              </div>
-
-              {filteredUsers.length === 0 ? (
-                <div className="p-12 text-center text-gray-500">
-                  <Users className="h-12 w-12 mx-auto mb-4 text-gray-300" />
-                  <p className="text-lg">Kullanıcı bulunmuyor</p>
-                  <p className="text-sm">Filtreleme kriterlerinizi değiştirmeyi deneyin.</p>
-                </div>
-              ) : (
-                <div className="divide-y divide-gray-200">
-                  {filteredUsers.map((user) => (
-                    <div key={user.id} className="p-6 hover:bg-gray-50/50 transition-colors duration-200">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center space-x-4">
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center space-x-3 mb-2">
-                              <h3 className="text-lg font-medium text-gray-900">
-                                {user.alumni ? `${user.alumni.first_name} ${user.alumni.last_name}` : user.email}
-                              </h3>
-                              <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${getRoleColor(user.role)}`}>
-                                {getRoleIcon(user.role)}
-                                <span className="ml-1">{user.role.toUpperCase()}</span>
-                              </span>
-                              <Badge variant={user.is_active ? 'success' : 'secondary'}>
-                                {user.is_active ? 'Aktif' : 'Pasif'}
-                              </Badge>
-                              {user.is_verified && (
-                                <Badge variant="outline">
-                                  <CheckCircle className="h-3 w-3 mr-1" />
-                                  Doğrulanmış
-                                </Badge>
-                              )}
-                            </div>
-                            
-                            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm text-gray-600">
-                              <div className="flex items-center">
-                                <Mail className="h-4 w-4 mr-2" />
-                                {user.email}
-                              </div>
-                              {user.alumni && (
-                                <div className="flex items-center">
-                                  <GraduationCap className="h-4 w-4 mr-2" />
-                                  {user.alumni.member_id}
-                                </div>
-                              )}
-                              <div className="flex items-center">
-                                <Calendar className="h-4 w-4 mr-2" />
-                                Kayıt: {new Date(user.created_at).toLocaleDateString('tr-TR')}
-                              </div>
-                              {user.last_login && (
-                                <div className="flex items-center">
-                                  <Activity className="h-4 w-4 mr-2" />
-                                  Son giriş: {new Date(user.last_login).toLocaleDateString('tr-TR')}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center space-x-2">
-                          {user.alumni && (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => window.open(`/alumni/view/${user.alumni?.member_id}`, '_blank')}
-                              leftIcon={<Eye className="h-4 w-4" />}
-                              className="border-blue-200 text-blue-600 hover:bg-blue-50"
-                            >
-                              Alumni Profili
-                            </Button>
-                          )}
-                          
-                          <select
-                            value={user.role}
-                            onChange={(e) => updateUserRole(user.id, e.target.value)}
-                            disabled={actionLoading === user.id}
-                            className="px-3 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-purple-500 focus:border-purple-500"
-                          >
-                            <option value="admin">Admin</option>
-                            <option value="moderator">Moderatör</option>
-                            <option value="alumni">Mezun</option>
-                            <option value="student">Öğrenci</option>
-                          </select>
-                          
-                          <Button
-                            variant={user.is_active ? "outline" : "primary"}
-                            size="sm"
-                            onClick={() => toggleUserStatus(user.id, user.is_active)}
-                            disabled={actionLoading === user.id}
-                            leftIcon={actionLoading === user.id ? 
-                              <RefreshCw className="h-4 w-4 animate-spin" /> : 
-                              user.is_active ? <UserX className="h-4 w-4" /> : <UserCheck className="h-4 w-4" />
-                            }
-                          >
-                            {user.is_active ? 'Pasif Yap' : 'Aktif Yap'}
-                          </Button>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </>
-        );
+        return <EnhancedUserManagement />;
       case 'jobs':
         return <JobManagement />;
+      case 'dues':
+        return <DuesManagement />;
+      case 'dues-periods':
+        return <DuesPeriodsManagement />;
       case 'system-users':
         return renderSystemUsersTab();
       case 'settings':
@@ -2026,6 +1693,14 @@ const AdminDashboard: React.FC = () => {
           <a onClick={() => setActiveTab('jobs')} className={`flex items-center px-6 py-3 text-gray-700 hover:bg-gray-200 cursor-pointer ${activeTab === 'jobs' ? 'bg-gray-200' : ''}`}>
             <Briefcase className="h-5 w-5 mr-3" />
             <span>İş İlanları</span>
+          </a>
+          <a onClick={() => setActiveTab('dues')} className={`flex items-center px-6 py-3 text-gray-700 hover:bg-gray-200 cursor-pointer ${activeTab === 'dues' ? 'bg-gray-200' : ''}`}>
+            <CreditCard className="h-5 w-5 mr-3" />
+            <span>Aidat Yönetimi</span>
+          </a>
+          <a onClick={() => setActiveTab('dues-periods')} className={`flex items-center px-6 py-3 text-gray-700 hover:bg-gray-200 cursor-pointer ${activeTab === 'dues-periods' ? 'bg-gray-200' : ''}`}>
+            <CalendarIcon className="h-5 w-5 mr-3" />
+            <span>Aidat Dönemleri</span>
           </a>
           <a onClick={() => setActiveTab('system-users')} className={`flex items-center px-6 py-3 text-gray-700 hover:bg-gray-200 cursor-pointer ${activeTab === 'system-users' ? 'bg-gray-200' : ''}`}>
             <Users className="h-5 w-5 mr-3" />

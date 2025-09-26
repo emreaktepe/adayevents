@@ -45,4 +45,4 @@ const DashboardStats = ({ stats }) => {
   );
 };
 
-export default DashboardStats; 
+export default DashboardStats;

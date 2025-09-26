@@ -77,7 +77,9 @@ const DiscussionDetail: React.FC = () => {
   const loadReplies = async () => {
     if (!id) return;
     try {
+      console.log('Loading replies for discussion ID:', id);
       const data = await forumService.getReplies(id);
+      console.log('Loaded replies:', data);
       setReplies(data);
     } catch (error) {
       console.error('Error loading replies:', error);
@@ -104,7 +106,7 @@ const DiscussionDetail: React.FC = () => {
     try {
       setSubmitting(true);
       await forumService.createReply({
-        forum_id: id,
+        discussion_id: id,
         content: newReply.trim()
       });
       setNewReply('');
@@ -490,23 +492,25 @@ const DiscussionDetail: React.FC = () => {
                       }}
                       className="focus:outline-none focus:ring-2 focus:ring-indigo-500 rounded-full"
                     >
-                      {reply.author_avatar ? (
+                      {reply.author?.profile_photo ? (
                         <img
                           className="h-8 w-8 rounded-full hover:opacity-80 transition-opacity"
-                          src={reply.author_avatar}
-                          alt={reply.author_name || 'User'}
+                          src={reply.author.profile_photo}
+                          alt={reply.author?.first_name || 'User'}
                         />
                       ) : (
                         <div className="h-8 w-8 rounded-full bg-indigo-100 flex items-center justify-center hover:bg-indigo-200 transition-colors">
                           <span className="text-sm font-medium text-indigo-700">
-                            {(reply.author_name || 'A').charAt(0).toUpperCase()}
+                            {(reply.author?.first_name || 'A').charAt(0).toUpperCase()}
                           </span>
                         </div>
                       )}
                     </button>
                     <div className="ml-3">
                       <div className="flex items-center space-x-2">
-                        <p className="text-sm font-medium text-gray-900">{reply.author_name || 'Anonim'}</p>
+                        <p className="text-sm font-medium text-gray-900">
+                          {reply.author ? `${reply.author.first_name} ${reply.author.last_name}` : 'Anonim'}
+                        </p>
                         {/* is_answer property commented out since not in interface */}
                         {/* {reply.is_answer && (
                           <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-green-100 text-green-800">
@@ -784,4 +788,4 @@ const DiscussionDetail: React.FC = () => {
   );
 };
 
-export default DiscussionDetail; 
+export default DiscussionDetail;

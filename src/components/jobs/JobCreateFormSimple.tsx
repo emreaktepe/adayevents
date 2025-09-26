@@ -76,8 +76,6 @@ const JobCreateFormSimple: React.FC<JobCreateFormSimpleProps> = ({ onSuccess, on
         view_count: 0
       };
 
-      console.log('Sending job data:', jobData);
-
       const { data, error } = await supabase
         .from('job_postings')
         .insert([jobData])
@@ -89,7 +87,6 @@ const JobCreateFormSimple: React.FC<JobCreateFormSimpleProps> = ({ onSuccess, on
         throw error;
       }
 
-      console.log('Job posting created successfully:', data);
       alert('İş ilanınız başarıyla oluşturuldu! Admin onayından sonra yayınlanacaktır.');
       onSuccess();
     } catch (error: any) {
@@ -392,3 +389,4 @@ const JobCreateFormSimple: React.FC<JobCreateFormSimpleProps> = ({ onSuccess, on
 };
 
 export default JobCreateFormSimple; 
+

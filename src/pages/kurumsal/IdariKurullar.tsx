@@ -102,4 +102,4 @@ const IdariKurullar: React.FC = () => {
   );
 };
 
-export default IdariKurullar; 
+export default IdariKurullar;

@@ -26,4 +26,4 @@ const Loading: React.FC<LoadingProps> = ({ fullScreen = false }) => {
   );
 };
 
-export default Loading; 
+export default Loading;

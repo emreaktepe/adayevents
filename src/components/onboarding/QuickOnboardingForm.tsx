@@ -133,7 +133,6 @@ const QuickOnboardingForm: React.FC = () => {
           .single();
 
         if (existingAlumni && existingAlumni.admin_approval_status === 'rejected') {
-          console.log('Loading existing profile for reapplication:', existingAlumni);
           setFormData({
             firstName: existingAlumni.first_name || '',
             lastName: existingAlumni.last_name || '',
@@ -217,15 +216,12 @@ const QuickOnboardingForm: React.FC = () => {
     const uploadedDocuments = [];
 
     try {
-      console.log('📂 Belgeler yükleniyor...', { alumniId, userId });
 
       // Mezuniyet belgesi yükleme
       if (formData.diplomaDocument) {
         const diplomaFileName = `${memberId}_diploma_${Date.now()}.${formData.diplomaDocument.name.split('.').pop()}`;
         const diplomaPath = `${memberId}/mezuniyetbelgeleri/${diplomaFileName}`;
-        
-        console.log('🎓 Mezuniyet belgesi yükleniyor:', diplomaPath);
-        
+
         const { data: diplomaUpload, error: diplomaError } = await supabase.storage
           .from('graduation-documents')
           .upload(diplomaPath, formData.diplomaDocument, {
@@ -236,8 +232,6 @@ const QuickOnboardingForm: React.FC = () => {
           console.error('❌ Mezuniyet belgesi yükleme hatası:', diplomaError);
           throw new Error(`Mezuniyet belgesi yükleme hatası: ${diplomaError.message}`);
         }
-
-        console.log('✅ Mezuniyet belgesi yüklendi:', diplomaUpload);
 
         // application_documents tablosuna kaydet
         const { data: diplomaDoc, error: diplomaDocError } = await supabase
@@ -268,16 +262,13 @@ const QuickOnboardingForm: React.FC = () => {
         }
         
         uploadedDocuments.push(diplomaDoc);
-        console.log('✅ Mezuniyet belgesi kaydedildi:', diplomaDoc);
       }
 
       // Üyelik formu yükleme
       if (formData.membershipForm) {
         const formFileName = `${memberId}_membership_form_${Date.now()}.${formData.membershipForm.name.split('.').pop()}`;
         const formPath = `${memberId}/form/${formFileName}`;
-        
-        console.log('📋 Üyelik formu yükleniyor:', formPath);
-        
+
         const { data: formUpload, error: formError } = await supabase.storage
           .from('graduation-documents')
           .upload(formPath, formData.membershipForm, {
@@ -288,8 +279,6 @@ const QuickOnboardingForm: React.FC = () => {
           console.error('❌ Üyelik formu yükleme hatası:', formError);
           throw new Error(`Üyelik formu yükleme hatası: ${formError.message}`);
         }
-
-        console.log('✅ Üyelik formu yüklendi:', formUpload);
 
         // application_documents tablosuna kaydet
         const { data: formDoc, error: formDocError } = await supabase
@@ -320,10 +309,8 @@ const QuickOnboardingForm: React.FC = () => {
         }
         
         uploadedDocuments.push(formDoc);
-        console.log('✅ Üyelik formu kaydedildi:', formDoc);
       }
 
-      console.log('🎉 Tüm belgeler başarıyla yüklendi:', uploadedDocuments);
       return uploadedDocuments;
       
     } catch (error) {
@@ -333,7 +320,6 @@ const QuickOnboardingForm: React.FC = () => {
       for (const doc of uploadedDocuments) {
         try {
           if (doc.file_path) {
-            console.log('🧹 Temizleniyor:', doc.file_path);
             await supabase.storage
               .from('graduation-documents')
               .remove([doc.file_path]);
@@ -401,7 +387,6 @@ const QuickOnboardingForm: React.FC = () => {
         .single();
 
       if (existingProfile) {
-        console.log('Updating existing profile for reapplication...');
         
         // Determine new approval status
         let newApprovalStatus = existingProfile.admin_approval_status;
@@ -445,12 +430,9 @@ const QuickOnboardingForm: React.FC = () => {
           throw new Error(`Profil güncellenemedi: ${updateError.message}`);
         }
 
-        console.log('Profile updated successfully:', updatedProfile);
-        
         // Mevcut profil güncellendikten sonra belgeleri yükle
         try {
           const uploadedDocs = await uploadDocuments(updatedProfile.id, user.id, updatedProfile.member_id);
-          console.log('📎 Belgeler yüklendi:', uploadedDocs);
           alert(`Yeniden başvurunuz başarıyla güncellendi! ${uploadedDocs.length} belge yüklendi. Başvurunuz yöneticiler tarafından değerlendirilecektir.`);
         } catch (uploadError) {
           console.error('Belge yükleme hatası:', uploadError);
@@ -460,7 +442,6 @@ const QuickOnboardingForm: React.FC = () => {
         navigate('/pending-approval');
         
       } else {
-        console.log('Creating new profile using safe database function...');
         
         // Use the safe database function to create profile
         const profileData = {
@@ -506,12 +487,9 @@ const QuickOnboardingForm: React.FC = () => {
           throw new Error('Profil oluşturuldu ancak bilgiler alınamadı');
         }
 
-        console.log('Profile created successfully:', newProfile);
-        
         // Yeni profil oluşturulduktan sonra belgeleri yükle
         try {
           const uploadedDocs = await uploadDocuments(newProfile.id, user.id, newProfile.member_id);
-          console.log('📎 Belgeler yüklendi:', uploadedDocs);
           alert(`Üyelik başvurunuz başarıyla tamamlandı! ${uploadedDocs.length} belge yüklendi. Başvurunuz yöneticiler tarafından değerlendirilecektir.`);
         } catch (uploadError) {
           console.error('Belge yükleme hatası:', uploadError);
@@ -875,3 +853,4 @@ const QuickOnboardingForm: React.FC = () => {
 };
 
 export default QuickOnboardingForm; 
+

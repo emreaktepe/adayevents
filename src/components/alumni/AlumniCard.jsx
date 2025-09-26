@@ -76,4 +76,4 @@ const AlumniCard = ({ alumni }) => {
   );
 };
 
-export default AlumniCard; 
+export default AlumniCard;

@@ -35,19 +35,49 @@ const NewsDetail: React.FC = () => {
     if (!slug) return;
     setLoading(true);
     try {
-      const { data, error } = await supabase
+      console.log('🔍 Fetching article with slug:', slug);
+      
+      // Önce slug ile ara
+      let { data, error } = await supabase
         .from('news')
         .select('*')
-        .or(`slug.eq.${slug},id.eq.${slug}`)
+        .eq('slug', slug)
         .single();
 
-      if (error) throw error;
+      // Eğer slug ile bulunamazsa ve slug UUID formatındaysa, id ile ara
+      if (error && error.code === 'PGRST116') {
+        console.log('📝 Article not found by slug, trying by ID...');
+        const { data: dataById, error: errorById } = await supabase
+          .from('news')
+          .select('*')
+          .eq('id', slug)
+          .single();
+        
+        if (!errorById) {
+          data = dataById;
+          error = null;
+        }
+      }
+
+      if (error) {
+        console.error('❌ Error fetching article:', error);
+        throw error;
+      }
       
       setArticle(data);
       
       // Increment views
       if (data) {
-        await supabase.rpc('increment_news_views', { news_id: data.id });
+        try {
+          await supabase.rpc('increment_news_views', { news_id: data.id });
+        } catch (rpcError) {
+          // RPC function doesn't exist, use direct update
+          console.log('RPC function not found, using direct update');
+          await supabase
+            .from('news')
+            .update({ views: (data.views || 0) + 1 })
+            .eq('id', data.id);
+        }
       }
 
     } catch (error) {
@@ -142,4 +172,4 @@ const NewsDetail: React.FC = () => {
   );
 };
 
-export default NewsDetail; 
+export default NewsDetail;

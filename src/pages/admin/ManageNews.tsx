@@ -147,4 +147,4 @@ const ManageNews: React.FC = () => {
   );
 };
 
-export default ManageNews; 
+export default ManageNews;

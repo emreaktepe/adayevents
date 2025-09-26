@@ -181,11 +181,6 @@ const Events = () => {
   };
 
   const handleEventRegistration = async (eventId, formData = {}) => {
-    if (!user) {
-      alert('Etkinliğe kaydolmak için giriş yapmanız gerekiyor.');
-      return;
-    }
-
     try {
       console.log('=== DEBUG EVENT REGISTRATION ===');
       console.log('user object:', user);
@@ -195,25 +190,29 @@ const Events = () => {
       console.log('supabase auth user:', authUser);
       console.log('supabase auth user.id:', authUser?.id);
       
-      // Check if already registered
-      const { data: existingRegistration } = await supabase
-        .from('event_registrations')
-        .select('id')
-        .eq('event_id', eventId)
-        .eq('user_id', authUser?.id || user.id)
-        .single();
+      // Check if already registered (only for logged-in users)
+      if (authUser) {
+        const { data: existingRegistration } = await supabase
+          .from('event_registrations')
+          .select('id')
+          .eq('event_id', eventId)
+          .eq('user_id', authUser.id)
+          .maybeSingle();
 
-      if (existingRegistration) {
-        alert('Bu etkinliğe zaten kayıtlısınız.');
-        return;
+        if (existingRegistration) {
+          alert('Bu etkinliğe zaten kayıtlısınız.');
+          return;
+        }
       }
 
       // Prepare registration data
-      const registrationData = {
+      const registrationData: any = {
         event_id: eventId,
-        user_id: authUser?.id || user.id,
         notes: formData.additional_notes || null
       };
+      if (authUser?.id) {
+        registrationData.user_id = authUser.id;
+      }
 
       // Add guest registration fields if user is not logged in
       if (!authUser && formData.name) {

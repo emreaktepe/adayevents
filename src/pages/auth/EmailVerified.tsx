@@ -25,10 +25,7 @@ const EmailVerified: React.FC = () => {
 
       // Get current user
       const { data: { user }, error: userError } = await supabase.auth.getUser();
-      
-      console.log('EmailVerified: Current user:', user);
-      console.log('EmailVerified: User error:', userError);
-      
+
       if (userError) {
         throw new Error('Kullanıcı bilgileri alınamadı.');
       }
@@ -38,12 +35,10 @@ const EmailVerified: React.FC = () => {
       }
 
       setUserEmail(user.email || '');
-      console.log('EmailVerified: User email confirmed at:', user.email_confirmed_at);
 
       // Check if email is already confirmed
       if (user.email_confirmed_at) {
         setSuccess(true);
-        console.log('EmailVerified: Email is confirmed, updating user verification status...');
         
         // Update user verification status in our users table
         const { error: updateError } = await supabase
@@ -54,16 +49,13 @@ const EmailVerified: React.FC = () => {
         if (updateError) {
           console.error('EmailVerified: User verification update error:', updateError);
         } else {
-          console.log('EmailVerified: User verification status updated successfully');
         }
 
         // Auto redirect after 3 seconds
-        console.log('EmailVerified: Setting up auto-redirect in 3 seconds...');
         setTimeout(() => {
           handleRedirection();
         }, 3000);
       } else {
-        console.log('EmailVerified: Email not confirmed yet, checking if user needs to verify');
         // Email henüz doğrulanmamış - kullanıcıya yardımcı ol
         setError('E-posta adresiniz henüz doğrulanmamış. Lütfen e-posta kutunuzu kontrol edin ve doğrulama linkine tıklayın.');
       }
@@ -78,16 +70,12 @@ const EmailVerified: React.FC = () => {
   const handleRedirection = async () => {
     try {
       setRedirecting(true);
-      console.log('EmailVerified: Starting redirection process...');
       
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) {
-        console.log('EmailVerified: No user found, redirecting to login');
         navigate('/login');
         return;
       }
-
-      console.log('EmailVerified: User found:', user.email);
 
       // Get user role
       const { data: userData, error: roleError } = await supabase
@@ -98,52 +86,38 @@ const EmailVerified: React.FC = () => {
 
       if (roleError) {
         console.error('EmailVerified: Role check error:', roleError);
-        console.log('EmailVerified: Defaulting to onboarding due to role error');
         navigate('/onboarding');
         return;
       }
 
-      console.log('EmailVerified: User data:', userData);
-
       // Admin redirect
       if (userData?.role === 'admin') {
-        console.log('EmailVerified: Admin user, redirecting to admin panel');
         navigate('/admin');
         return;
       }
 
       // For all users (including alumni), check if they have completed onboarding
-      console.log('EmailVerified: Checking alumni profile for user...');
       
       const { data: alumniData, error: alumniError } = await supabase
         .from('alumni')
         .select('id, onboarding_status, admin_approval_status')
         .eq('user_id', user.id)
         .single();
-      
-      console.log('EmailVerified: Alumni data:', alumniData);
-      console.log('EmailVerified: Alumni error:', alumniError);
-      
+
       if (!alumniData || alumniData.onboarding_status !== 'completed') {
         // No alumni profile or onboarding not completed
-        console.log('EmailVerified: No alumni profile or onboarding not completed, redirecting to onboarding');
         navigate('/onboarding');
       } else if (alumniData.admin_approval_status === 'pending') {
-        console.log('EmailVerified: Alumni pending approval, redirecting to pending-approval');
         navigate('/pending-approval');
       } else if (alumniData.admin_approval_status === 'approved') {
-        console.log('EmailVerified: Alumni approved, redirecting to dashboard');
         navigate('/dashboard');
       } else if (alumniData.admin_approval_status === 'rejected') {
-        console.log('EmailVerified: Alumni rejected, redirecting to membership-rejected');
         navigate('/membership-rejected');
       } else {
-        console.log('EmailVerified: Unknown alumni status, defaulting to onboarding');
         navigate('/onboarding');
       }
     } catch (error) {
       console.error('EmailVerified: Redirection error:', error);
-      console.log('EmailVerified: Error occurred, defaulting to onboarding');
       navigate('/onboarding');
     }
   };
@@ -331,3 +305,4 @@ const EmailVerified: React.FC = () => {
 };
 
 export default EmailVerified;
+

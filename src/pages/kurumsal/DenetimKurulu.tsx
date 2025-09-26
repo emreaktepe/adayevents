@@ -96,4 +96,4 @@ const DenetimKurulu: React.FC = () => {
   );
 };
 
-export default DenetimKurulu; 
+export default DenetimKurulu;

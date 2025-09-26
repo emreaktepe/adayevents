@@ -18,15 +18,20 @@ import {
   Shield,
   User,
   Download,
-  Newspaper
+  Newspaper,
+  Headphones,
+  Image
 } from 'lucide-react';
-import { supabase } from '../../lib/supabaseClient';
-import { useAuth } from '../../hooks/useAuth';
+import { supabase } from '../../lib/supabase';
+import { useAuth } from '../../hooks/useAuth.jsx';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../components/ui/Card';
 import Badge from '../../components/ui/Badge';
 import Button from '../../components/ui/Button';
 import JobManagement from '../../components/admin/JobManagement';
 import ManageNews from '../admin/ManageNews';
+import PodcastManagement from '../../components/admin/PodcastManagement';
+import { podcastService, SimplePodcast } from '../../services/podcastService';
+import { heroService, HeroSlide } from '../../services/heroService';
 
 interface ModerationStats {
   pending_applications: number;
@@ -78,7 +83,7 @@ interface EventFormData {
 
 const ModerationDashboard = () => {
   const { user } = useAuth() as any;
-  const [activeTab, setActiveTab] = useState<'overview' | 'content' | 'reports' | 'activity' | 'events' | 'jobs' | 'news'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'content' | 'reports' | 'activity' | 'events' | 'jobs' | 'news' | 'podcasts' | 'hero'>('overview');
   const [stats, setStats] = useState<ModerationStats | null>(null);
   const [pendingContent, setPendingContent] = useState<ContentItem[]>([]);
   const [reports, setReports] = useState<Report[]>([]);
@@ -91,10 +96,53 @@ const ModerationDashboard = () => {
 
   const [editingEvent, setEditingEvent] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [podcasts, setPodcasts] = useState<SimplePodcast[]>([]);
+  const [podcastsLoading, setPodcastsLoading] = useState(false);
+  const [heroSlides, setHeroSlides] = useState<HeroSlide[]>([]);
+  const [newSlideUrl, setNewSlideUrl] = useState('');
+  const [newSlideLink, setNewSlideLink] = useState('');
 
   useEffect(() => {
     loadModerationData();
+    loadPodcasts();
+    loadHeroSlides();
   }, []);
+
+  const loadPodcasts = async () => {
+    setPodcastsLoading(true);
+    try {
+      const data = await podcastService.getAllPodcasts();
+      setPodcasts(data);
+    } catch (error) {
+      console.error('Error loading podcasts:', error);
+    } finally {
+      setPodcastsLoading(false);
+    }
+  };
+
+  const loadHeroSlides = async () => {
+    try {
+      const slides = await heroService.getAllSlides();
+      setHeroSlides(slides);
+    } catch (e) {
+      // no-op
+    }
+  };
+
+  const moveSlide = async (index: number, direction: 'up' | 'down') => {
+    const targetIndex = direction === 'up' ? index - 1 : index + 1;
+    if (targetIndex < 0 || targetIndex >= heroSlides.length) return;
+
+    const a = heroSlides[index];
+    const b = heroSlides[targetIndex];
+
+    // swap sort orders
+    await Promise.all([
+      heroService.updateSlide(a.id, { sortOrder: b.sortOrder }),
+      heroService.updateSlide(b.id, { sortOrder: a.sortOrder })
+    ]);
+    await loadHeroSlides();
+  };
 
   const loadModerationData = async () => {
     setLoading(true);
@@ -407,11 +455,9 @@ const ModerationDashboard = () => {
             .single();
 
           if (alumniError) {
-            console.log('Alumni query error for user:', registration.user_id, alumniError);
           }
           
           if (!alumniData) {
-            console.log('No alumni found for user:', registration.user_id);
             
             // Debug: Check if any alumni record exists for this user
             const { data: debugAlumni, error: debugError } = await supabase
@@ -419,7 +465,7 @@ const ModerationDashboard = () => {
               .select('id, member_id, admin_approval_status')
               .eq('user_id', registration.user_id);
             
-            console.log('Debug alumni search:', {
+            console.log('Debug Alumni Search:', {
               user_id: registration.user_id,
               found_records: debugAlumni?.length || 0,
               member_ids: debugAlumni?.map(a => a.member_id),
@@ -428,7 +474,7 @@ const ModerationDashboard = () => {
             });
           }
 
-          console.log('Registration data:', {
+          console.log('Registration Processing:', {
             user_id: registration.user_id,
             registration_fields: Object.keys(registration),
             registration_name: registration.name,
@@ -636,8 +682,6 @@ const ModerationDashboard = () => {
         status: 'published'
       };
 
-      console.log('Creating event with payload:', eventPayload);
-      console.log('Type field value:', eventData.type, 'Length:', eventData.type.length);
 
       const { data, error } = await supabase
         .from('events')
@@ -660,23 +704,47 @@ const ModerationDashboard = () => {
 
   const handleUpdateEvent = async (eventId: string, eventData: EventFormData) => {
     try {
+      console.log('🔄 Updating event:', eventId, 'with data:', eventData);
+      
+      // Önce mevcut kullanıcının yetkisini kontrol et
+      const { data: { user } } = await supabase.auth.getUser();
+      console.log('👤 Current user:', user?.id);
+      
+      // Kullanıcının admin/moderator olup olmadığını kontrol et
+      const { data: userRole } = await supabase
+        .from('users')
+        .select('role')
+        .eq('id', user?.id)
+        .single();
+      
+      console.log('🔑 User role:', userRole?.role);
+      
       const { data, error } = await supabase
         .from('events')
         .update(eventData)
         .eq('id', eventId)
-        .select()
-        .single();
+        .select();
 
-      if (error) throw error;
+      if (error) {
+        console.error('❌ Supabase error:', error);
+        throw error;
+      }
       
-      setEvents(prev => prev.map(event => 
-        event.id === eventId ? data : event
-      ));
-      setEditingEvent(null);
-      setShowEventForm(false);
+      console.log('✅ Update result:', data);
+      
+      if (data && data.length > 0) {
+        setEvents(prev => prev.map(event => 
+          event.id === eventId ? data[0] : event
+        ));
+        setEditingEvent(null);
+        setShowEventForm(false);
+        alert('Etkinlik başarıyla güncellendi!');
+      } else {
+        throw new Error('Güncellenecek etkinlik bulunamadı veya yetkiniz yok.');
+      }
     } catch (error: any) {
-      console.error('Error updating event:', error);
-      alert('Etkinlik güncellenirken hata oluştu.');
+      console.error('❌ Error updating event:', error);
+      alert('Etkinlik güncellenirken hata oluştu: ' + error.message);
     }
   };
 
@@ -726,16 +794,7 @@ const ModerationDashboard = () => {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
-            <Shield className="w-6 h-6" />
-            Moderasyon Dashboard
-          </h1>
-          <p className="text-gray-600 mt-1">İçerik moderasyonu ve topluluk yönetimi</p>
-        </div>
-      </div>
+      {/* Header removed for cleaner UI; tabs already convey context */}
 
       {/* Stats Cards */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
@@ -805,6 +864,8 @@ const ModerationDashboard = () => {
             { id: 'reports', label: 'Şikayetler', icon: Flag },
             { id: 'events', label: 'Etkinlik Yönetimi', icon: Calendar },
             { id: 'jobs', label: 'İş İlanları', icon: Briefcase },
+            { id: 'podcasts', label: 'Podcast Yönetimi', icon: Headphones },
+            { id: 'hero', label: 'Hero Görselleri', icon: Image },
             { id: 'activity', label: 'Aktiviteler', icon: TrendingUp },
             { id: 'news', label: 'Haberler', icon: Newspaper }
           ].map(({ id, label, icon: Icon }) => (
@@ -1274,6 +1335,185 @@ const ModerationDashboard = () => {
         )}
 
         {activeTab === 'news' && <ManageNews />}
+
+        {activeTab === 'hero' && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Image className="w-5 h-5" />
+                Ana Sayfa Hero Görselleri
+              </CardTitle>
+              <CardDescription>Aşağıdan URL ekleyerek 4-5 görseli sırayla gösterebilirsiniz.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-2 mb-4">
+                <input
+                  type="url"
+                  placeholder="Görsel URL'si"
+                  value={newSlideUrl}
+                  onChange={(e) => setNewSlideUrl(e.target.value)}
+                  className="px-3 py-2 border rounded-md"
+                />
+                <input
+                  type="url"
+                  placeholder="Detay linki (opsiyonel)"
+                  value={newSlideLink}
+                  onChange={(e) => setNewSlideLink(e.target.value)}
+                  className="px-3 py-2 border rounded-md"
+                />
+                <textarea
+                  placeholder="Embed HTML (opsiyonel)"
+                  id="new-embed"
+                  className="px-3 py-2 border rounded-md"
+                  rows={1}
+                />
+                <button
+                  onClick={async () => {
+                    if (!newSlideUrl) return;
+                    const embed = (document.getElementById('new-embed') as HTMLTextAreaElement | null)?.value || undefined;
+                    await heroService.createSlide({ imageUrl: newSlideUrl, linkUrl: newSlideLink || undefined, embedHtml: embed, showCard: false, status: 'active', sortOrder: heroSlides.length });
+                    setNewSlideUrl('');
+                    setNewSlideLink('');
+                    if (document.getElementById('new-embed')) (document.getElementById('new-embed') as HTMLTextAreaElement).value = '';
+                    loadHeroSlides();
+                  }}
+                  className="px-4 py-2 bg-blue-600 text-white rounded-md"
+                >
+                  Ekle
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                {heroSlides.map((slide, idx) => (
+                  <div key={slide.id} className="flex items-center gap-3 p-3 border rounded-md">
+                    <img src={slide.imageUrl} alt="slide" className="h-14 w-24 object-cover rounded" />
+                    <div className="flex-1">
+                      <input
+                        type="url"
+                        defaultValue={slide.imageUrl}
+                        onBlur={async (e) => {
+                          const val = e.target.value.trim();
+                          if (val && val !== slide.imageUrl) {
+                            await heroService.updateSlide(slide.id, { imageUrl: val });
+                            loadHeroSlides();
+                          }
+                        }}
+                        className="w-full px-2 py-1 border rounded-md text-sm"
+                      />
+                      <div className="flex items-center gap-2 text-xs text-gray-500">
+                        <span>Sıra: {slide.sortOrder}</span>
+                        {slide.linkUrl && (
+                          <a href={slide.linkUrl} target="_blank" rel="noreferrer" className="text-blue-600 underline">Linki aç</a>
+                        )}
+                      </div>
+                    </div>
+                    <input
+                      type="url"
+                      placeholder="Detay linki"
+                      defaultValue={slide.linkUrl || ''}
+                      onBlur={async (e) => {
+                        await heroService.updateSlide(slide.id, { linkUrl: e.target.value || undefined });
+                      }}
+                      className="px-2 py-1 border rounded-md text-sm w-56"
+                    />
+                    <button
+                      onClick={() => {
+                        const existing = prompt('Embed HTML kodunu girin (boş bırakmak için iptal):', slide.embedHtml || '');
+                        if (existing !== null) {
+                          heroService.updateSlide(slide.id, { embedHtml: existing || undefined }).then(loadHeroSlides);
+                        }
+                      }}
+                      className="px-3 py-1 text-sm rounded-md border"
+                    >
+                      Embed
+                    </button>
+                    <button
+                      title="Yukarı taşı"
+                      disabled={idx === 0}
+                      onClick={() => moveSlide(idx, 'up')}
+                      className="px-3 py-1 text-sm rounded-md border disabled:opacity-50"
+                    >
+                      ↑
+                    </button>
+                    <button
+                      title="Aşağı taşı"
+                      disabled={idx === heroSlides.length - 1}
+                      onClick={() => moveSlide(idx, 'down')}
+                      className="px-3 py-1 text-sm rounded-md border disabled:opacity-50"
+                    >
+                      ↓
+                    </button>
+                    <label className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        defaultChecked={slide.showCard}
+                        onChange={async (e) => {
+                          await heroService.updateSlide(slide.id, { showCard: e.target.checked });
+                          loadHeroSlides();
+                        }}
+                      />
+                      Kart Göster
+                    </label>
+                    <button
+                      onClick={async () => {
+                        await heroService.updateSlide(slide.id, { status: slide.status === 'active' ? 'inactive' : 'active' });
+                        loadHeroSlides();
+                      }}
+                      className="px-3 py-1 text-sm rounded-md border"
+                    >
+                      {slide.status === 'active' ? 'Pasifleştir' : 'Aktifleştir'}
+                    </button>
+                    <button
+                      onClick={async () => {
+                        await heroService.deleteSlide(slide.id);
+                        loadHeroSlides();
+                      }}
+                      className="px-3 py-1 text-sm rounded-md border text-red-600"
+                    >
+                      Sil
+                    </button>
+                  </div>
+                ))}
+                {heroSlides.length === 0 && (
+                  <p className="text-sm text-gray-500">Henüz görsel eklenmedi.</p>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {activeTab === 'podcasts' && (
+          <PodcastManagement 
+            podcasts={podcasts}
+            onCreatePodcast={async (podcast) => {
+              try {
+                const newPodcast = await podcastService.createPodcast(podcast);
+                setPodcasts(prev => [newPodcast, ...prev]);
+              } catch (error) {
+                console.error('Error creating podcast:', error);
+                // TODO: Show error message to user
+              }
+            }}
+            onUpdatePodcast={async (id, podcast) => {
+              try {
+                const updatedPodcast = await podcastService.updatePodcast(id, podcast);
+                setPodcasts(prev => prev.map(p => p.id === id ? updatedPodcast : p));
+              } catch (error) {
+                console.error('Error updating podcast:', error);
+                // TODO: Show error message to user
+              }
+            }}
+            onDeletePodcast={async (id) => {
+              try {
+                await podcastService.deletePodcast(id);
+                setPodcasts(prev => prev.filter(p => p.id !== id));
+              } catch (error) {
+                console.error('Error deleting podcast:', error);
+                // TODO: Show error message to user
+              }
+            }}
+          />
+        )}
       </div>
 
       {/* Event Form Modal */}

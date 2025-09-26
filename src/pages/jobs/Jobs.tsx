@@ -53,7 +53,6 @@ const Jobs: React.FC = () => {
   const fetchJobs = async () => {
     setLoading(true);
     try {
-      console.log('Starting to fetch jobs...');
       
       let query = supabase
         .from('job_postings')
@@ -95,7 +94,6 @@ const Jobs: React.FC = () => {
         throw error;
       }
       
-      console.log('Jobs fetched successfully:', data?.length || 0, 'jobs found');
       setJobs(data || []);
     } catch (error: any) {
       console.error('Error fetching jobs:', error);
@@ -494,3 +492,4 @@ const Jobs: React.FC = () => {
 };
 
 export default Jobs; 
+

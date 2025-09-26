@@ -289,4 +289,4 @@ export interface ProfileCompletionStatus {
   totalFields: number;
   completedFields: number;
   percentage: number;
-} 
+}

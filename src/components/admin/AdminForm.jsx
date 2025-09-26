@@ -174,4 +174,4 @@ const AdminForm = ({
   );
 };
 
-export default AdminForm; 
+export default AdminForm;

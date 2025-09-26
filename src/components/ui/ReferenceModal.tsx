@@ -214,4 +214,4 @@ const ReferenceModal: React.FC<ReferenceModalProps> = ({
   );
 };
 
-export default ReferenceModal; 
+export default ReferenceModal;

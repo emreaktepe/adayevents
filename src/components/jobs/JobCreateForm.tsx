@@ -96,11 +96,6 @@ const JobCreateForm: React.FC<JobCreateFormProps> = ({ onSuccess, onCancel }) =>
         }
       }
 
-      console.log('Form tags input:', formData.tags);
-      console.log('PostgreSQL formatted tags:', tagsValue);
-      console.log('Form benefits input:', formData.benefits);
-      console.log('PostgreSQL formatted benefits:', benefitsValue);
-
       // Prepare data for insertion
       const jobData = {
         title: formData.title,
@@ -127,8 +122,6 @@ const JobCreateForm: React.FC<JobCreateFormProps> = ({ onSuccess, onCancel }) =>
         created_at: new Date().toISOString()
       };
 
-      console.log('Job data being sent:', jobData);
-
       // Try insertion with tags and benefits
       let { data, error } = await supabase
         .from('job_postings')
@@ -138,7 +131,6 @@ const JobCreateForm: React.FC<JobCreateFormProps> = ({ onSuccess, onCancel }) =>
 
       // If array format causes issues, retry with simpler format
       if (error && error.message?.includes('malformed array literal')) {
-        console.log('Array format failed, retrying with text format...');
         
         const jobDataSimple = {
           ...jobData,
@@ -156,7 +148,6 @@ const JobCreateForm: React.FC<JobCreateFormProps> = ({ onSuccess, onCancel }) =>
         error = result.error;
         
         if (!error) {
-          console.log('Job created successfully with simple text format.');
         }
       }
 
@@ -165,7 +156,6 @@ const JobCreateForm: React.FC<JobCreateFormProps> = ({ onSuccess, onCancel }) =>
         throw error;
       }
 
-      console.log('Job posting created successfully:', data);
       alert('İş ilanınız başarıyla oluşturuldu! Admin onayından sonra yayınlanacaktır.');
       onSuccess();
     } catch (error: any) {
@@ -505,3 +495,4 @@ const JobCreateForm: React.FC<JobCreateFormProps> = ({ onSuccess, onCancel }) =>
 };
 
 export default JobCreateForm; 
+

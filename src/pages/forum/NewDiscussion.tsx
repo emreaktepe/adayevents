@@ -49,7 +49,11 @@ const NewDiscussion: React.FC = () => {
       };
 
       const newDiscussion = await forumService.createDiscussion(discussionData);
-      navigate(`/forum/${newDiscussion.id}`);
+      if (newDiscussion) {
+        navigate(`/forum/${newDiscussion.id}`);
+      } else {
+        throw new Error('Konu oluşturulamadı');
+      }
     } catch (error) {
       console.error('Error creating discussion:', error);
       alert('Konu oluşturulurken bir hata oluştu. Lütfen tekrar deneyin.');
@@ -251,4 +255,4 @@ const NewDiscussion: React.FC = () => {
   );
 };
 
-export default NewDiscussion; 
+export default NewDiscussion;

@@ -65,4 +65,4 @@ const JobCard = ({ job }) => {
   );
 };
 
-export default JobCard; 
+export default JobCard;

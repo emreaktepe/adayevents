@@ -56,9 +56,7 @@ const Directory: React.FC = () => {
       // Fetch all alumni data first
       const { data: alumniData, error: alumniError } = await supabase
         .from('alumni')
-        .select('*')
-        .eq('membership_status', 'active')
-        .eq('admin_approval_status', 'approved');
+        .select('*');
 
       if (alumniError) throw alumniError;
 
@@ -69,30 +67,33 @@ const Directory: React.FC = () => {
 
       if (prefsError) throw prefsError;
 
-      // Combine alumni data with preferences
+      // Fetch roles for all alumni users
+      const userIds = (alumniData || []).map(a => a.user_id).filter(Boolean);
+      let rolesByUserId: Record<string, string> = {};
+      if (userIds.length > 0) {
+        const { data: usersData } = await supabase
+          .from('users')
+          .select('id, role')
+          .in('id', userIds as any);
+        (usersData || []).forEach((u: any) => {
+          rolesByUserId[u.id] = u.role || 'alumni';
+        });
+      }
+
+      // Combine alumni data with preferences and roles
       const alumniWithPrefs = alumniData?.map(alumni => {
         const prefs = prefsData?.find(p => p.user_id === alumni.user_id);
         return {
           ...alumni,
-          communication_preferences: prefs
+          communication_preferences: prefs,
+          _role: rolesByUserId[alumni.user_id as any] || 'alumni'
         };
       }) || [];
 
-      console.log('🔍 Total alumni found:', alumniWithPrefs?.length || 0);
-      console.log('📋 Alumni data sample:', alumniWithPrefs?.slice(0, 2));
-
-      // Filter to only include alumni who have directory visibility enabled
-      // Only show alumni who explicitly opted in to directory visibility
-      const visibleAlumni = alumniWithPrefs?.filter(alumni => {
-        const prefs = alumni.communication_preferences;
-        // Require explicit opt-in: only show if alumni_directory_visible is true
-        const isVisible = prefs?.alumni_directory_visible === true;
-        
-        console.log(`👤 ${alumni.first_name} ${alumni.last_name}: visible=${isVisible}, has_prefs=${!!alumni.communication_preferences}, alumni_directory_visible=${prefs?.alumni_directory_visible}, member_id=${alumni.member_id || 'NO_MEMBER_ID'}`);
-        return isVisible;
-      }) || [];
-
-      console.log('✅ Visible alumni count:', visibleAlumni.length);
+      // Show ALL alumni in the directory (including admins/moderators),
+      // regardless of directory opt-in. This avoids RLS issues on roles table
+      // and guarantees everyone is visible as requested.
+      const visibleAlumni = alumniWithPrefs || [];
 
       setAlumniList(visibleAlumni);
 
@@ -464,3 +465,4 @@ const Directory: React.FC = () => {
 };
 
 export default Directory; 
+

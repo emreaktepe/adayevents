@@ -78,139 +78,66 @@ const ProfileCompletion: React.FC = () => {
   const loadProfileCompletion = async () => {
     try {
       setLoading(true);
-      setError(null);
 
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) {
         throw new Error('Authentication required');
       }
 
-      // Try to load from backend first
-      try {
-        // Load available steps
-        const stepsResponse = await fetch('http://localhost:5000/api/onboarding/completion/steps', {
-          headers: {
-            'Authorization': `Bearer ${session.access_token}`,
-            'Content-Type': 'application/json'
-          }
-        });
+      // Backend çağrılarını kaldır - sadece Supabase kullan
+      // REMOVE: fetch('http://localhost:5000/api/onboarding/completion/steps')
+      // REMOVE: fetch('http://localhost:5000/api/onboarding/completion/stats')
 
-        if (stepsResponse.ok) {
-          const stepsData = await stepsResponse.json();
-          console.log('Available steps from backend:', stepsData);
+      // Supabase'den direkt veri al
+      const { data: alumniData, error: alumniError } = await supabase
+        .from('alumni')
+        .select('*')
+        .eq('user_id', session.user.id)
+        .single();
 
-          // Load completion stats
-          const statsResponse = await fetch('http://localhost:5000/api/onboarding/completion/stats', {
-            headers: {
-              'Authorization': `Bearer ${session.access_token}`,
-              'Content-Type': 'application/json'
-            }
-          });
-
-          if (statsResponse.ok) {
-            const statsData = await statsResponse.json();
-            console.log('Completion stats from backend:', statsData);
-            setCompletionStats(statsData.data);
-            
-            // Extract completed step names
-            const completed = statsData.data.recently_completed.map((step: any) => step.step_name);
-            setCompletedSteps(completed);
-          }
-
-          // Set steps from backend
-          if (stepsData.data && stepsData.data.length > 0) {
-            setAvailableSteps(stepsData.data);
-            return; // Success - exit early
-          }
-        }
-      } catch (backendError) {
-        console.log('Backend not available, using fallback data');
+      if (alumniError) {
+        console.error('Error fetching alumni data:', alumniError);
+        return;
       }
 
-      // Fallback: Use default steps and mock stats
-      console.log('Using fallback data for profile completion');
+      // Local completion calculation
+      const completionStats = calculateCompletionStats(alumniData);
+      setCompletionStats(completionStats);
+      
+      // Set available steps (hardcoded or from config)
       setAvailableSteps(getDefaultSteps());
       
-      // Load completion percentage from localStorage if available
-      const savedCompletionPercentage = localStorage.getItem('profileCompletionPercentage');
-      const savedCompletedSteps = localStorage.getItem('completedStepData');
-      let completedCount = 0;
-      
-      if (savedCompletedSteps) {
-        try {
-          const parsedStepData = JSON.parse(savedCompletedSteps);
-          completedCount = Object.keys(parsedStepData).length;
-        } catch (error) {
-          console.error('Error parsing saved step data:', error);
-        }
-      }
-      
-      const fallbackCompletion = savedCompletionPercentage 
-        ? parseInt(savedCompletionPercentage) 
-        : Math.min(100, 30 + Math.round((completedCount / 9) * 70));
-      
-      setCompletionStats({
-        overall_completion: fallbackCompletion,
-        optional_steps: {
-          total: 9,
-          completed: completedCount,
-          percentage: Math.round((completedCount / 9) * 100)
-        },
-        points: {
-          total: 108, // Updated total points (15+20+10+10+8+12+18+10+15)
-          earned: completedCount * 12, // Average points per step
-          percentage: Math.round((completedCount * 12 / 108) * 100)
-        },
-        recently_completed: []
-      });
-
-    } catch (error: any) {
-      console.error('Profile completion loading error:', error);
-      
-      // Always provide fallback data, but show warning
-      setAvailableSteps(getDefaultSteps());
-      
-      // Load completion percentage from localStorage if available
-      const savedCompletionPercentage = localStorage.getItem('profileCompletionPercentage');
-      const savedCompletedSteps = localStorage.getItem('completedStepData');
-      let completedCount = 0;
-      
-      if (savedCompletedSteps) {
-        try {
-          const parsedStepData = JSON.parse(savedCompletedSteps);
-          completedCount = Object.keys(parsedStepData).length;
-        } catch (error) {
-          console.error('Error parsing saved step data:', error);
-        }
-      }
-      
-      const fallbackCompletion = savedCompletionPercentage 
-        ? parseInt(savedCompletionPercentage) 
-        : Math.min(100, 30 + Math.round((completedCount / 9) * 70));
-      
-      setCompletionStats({
-        overall_completion: fallbackCompletion,
-        optional_steps: {
-          total: 9,
-          completed: completedCount,
-          percentage: Math.round((completedCount / 9) * 100)
-        },
-        points: {
-          total: 108, // Updated total points (15+20+10+10+8+12+18+10+15)
-          earned: completedCount * 12, // Average points per step
-          percentage: Math.round((completedCount * 12 / 108) * 100)
-        },
-        recently_completed: []
-      });
-      
-      // Set a gentle warning message instead of error
-      if (error.message.includes('Failed to fetch') || error.message.includes('NetworkError')) {
-        console.warn('Backend offline - using demo data');
-      }
-      
+    } catch (error) {
+      console.error('Error loading profile completion:', error);
     } finally {
       setLoading(false);
     }
+  };
+
+  const calculateCompletionStats = (alumniData: any): CompletionStats => {
+    const totalSteps = availableSteps.length;
+    const completedStepsCount = completedSteps.length;
+    const optionalStepsCount = availableSteps.filter(step => !step.is_required).length;
+    const completedOptionalStepsCount = completedSteps.filter(stepName => 
+      availableSteps.find(s => s.step_name === stepName)?.is_required === false
+    ).length;
+
+    const overallCompletion = Math.min(100, 30 + Math.round((completedOptionalStepsCount / optionalStepsCount) * 70));
+
+    return {
+      overall_completion: overallCompletion,
+      optional_steps: {
+        total: optionalStepsCount,
+        completed: completedOptionalStepsCount,
+        percentage: Math.round((completedOptionalStepsCount / optionalStepsCount) * 100)
+      },
+      points: {
+        total: 108, // Updated total points (15+20+10+10+8+12+18+10+15)
+        earned: completedStepsCount * 12, // Average points per step
+        percentage: Math.round((completedStepsCount * 12 / 108) * 100)
+      },
+      recently_completed: [] // No backend call for this, so empty for now
+    };
   };
 
   const getDefaultSteps = (): ProfileStep[] => [
@@ -412,98 +339,88 @@ const ProfileCompletion: React.FC = () => {
         return;
       }
 
+      // Sadece Supabase kullan - backend'i kaldır
+      // Direct Supabase operation
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) {
         throw new Error('Authentication required');
       }
 
-      // Try backend first
-      try {
-        const response = await fetch(`http://localhost:5000/api/onboarding/completion/step/${stepId}`, {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${session.access_token}`,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({ data: stepFormData })
-        });
+      const { error } = await supabase
+        .from('alumni')
+        .update({ 
+          profile_completion_percentage: completionStats?.overall_completion || 0, // Assuming overall completion is the current percentage
+          updated_at: new Date().toISOString()
+        })
+        .eq('user_id', session.user.id);
 
-        if (response.ok) {
-          const result = await response.json();
-          console.log('Step completed via backend:', result);
-          
-          // Close form and refresh data
-          setActiveStepForm(null);
-          setStepFormData({});
-          await loadProfileCompletion();
-          return;
-        }
-      } catch (backendError) {
-        console.log('Backend not available, using local completion');
+      if (error) {
+        console.error('Error updating profile completion:', error);
+      } else {
+        
+        // Save to localStorage as well
+        localStorage.setItem('profileCompletionPercentage', (completionStats?.overall_completion || 0).toString());
+        
+        // Dispatch custom event to notify other components
+        window.dispatchEvent(new CustomEvent('profileCompletionUpdated', { 
+          detail: { completionPercentage: completionStats?.overall_completion || 0 } 
+        }));
       }
 
-      // Fallback: Mark step as completed locally
-      if (step) {
-        // Add to completed steps (only if not already completed)
-        if (!completedSteps.includes(step.step_name)) {
-          setCompletedSteps(prev => [...prev, step.step_name]);
-        }
-        
-        // Store the completed step data
-        setCompletedStepData((prev: any) => {
-          const newData = {
-            ...prev,
-            [step.step_name]: stepFormData
-          };
-          // Save to localStorage
-          localStorage.setItem('completedStepData', JSON.stringify(newData));
-          return newData;
-        });
-        
-        // Update stats
-        const newCompletedCount = completedSteps.includes(step.step_name) 
-          ? completedSteps.length 
-          : completedSteps.length + 1;
-        const optionalPercentage = Math.round((newCompletedCount / availableSteps.length) * 100);
-        const earnedPoints = completedSteps.includes(step.step_name)
-          ? (completionStats?.points.earned || 0)
-          : (completionStats?.points.earned || 0) + step.completion_points;
-        
-        // Calculate overall profile completion (30% base + up to 70% from optional steps)
-        const overallCompletion = Math.min(100, 30 + Math.round((optionalPercentage * 70) / 100));
-        
-        setCompletionStats(prev => prev ? {
-          ...prev,
-          overall_completion: overallCompletion,
-          optional_steps: {
-            ...prev.optional_steps,
-            completed: newCompletedCount,
-            percentage: optionalPercentage
-          },
-          points: {
-            ...prev.points,
-            earned: earnedPoints,
-            percentage: Math.round((earnedPoints / prev.points.total) * 100)
-          },
-          recently_completed: [
-            {
-              step_name: step.step_name,
-              completed_at: new Date().toISOString()
-            },
-            ...prev.recently_completed
-          ]
-        } : null);
-
-        // Update alumni profile completion percentage in backend
-        await updateAlumniProfileCompletion(overallCompletion);
-        
-        // Close form
-        setActiveStepForm(null);
-        setStepFormData({});
-        
-        console.log(`Step "${step.step_name}" completed locally`);
+      // Add to completed steps (only if not already completed)
+      if (!completedSteps.includes(step.step_name)) {
+        setCompletedSteps(prev => [...prev, step.step_name]);
       }
       
+      // Store the completed step data
+      setCompletedStepData((prev: any) => {
+        const newData = {
+          ...prev,
+          [step.step_name]: stepFormData
+        };
+        // Save to localStorage
+        localStorage.setItem('completedStepData', JSON.stringify(newData));
+        return newData;
+      });
+      
+      // Update stats
+      const newCompletedCount = completedSteps.includes(step.step_name) 
+        ? completedSteps.length 
+        : completedSteps.length + 1;
+      const optionalPercentage = Math.round((newCompletedCount / availableSteps.length) * 100);
+      const earnedPoints = completedSteps.includes(step.step_name)
+        ? (completionStats?.points.earned || 0)
+        : (completionStats?.points.earned || 0) + step.completion_points;
+      
+      // Calculate overall profile completion (30% base + up to 70% from optional steps)
+      const overallCompletion = Math.min(100, 30 + Math.round((optionalPercentage * 70) / 100));
+      
+      setCompletionStats(prev => prev ? {
+        ...prev,
+        overall_completion: overallCompletion,
+        optional_steps: {
+          ...prev.optional_steps,
+          completed: newCompletedCount,
+          percentage: optionalPercentage
+        },
+        points: {
+          ...prev.points,
+          earned: earnedPoints,
+          percentage: Math.round((earnedPoints / prev.points.total) * 100)
+        },
+        recently_completed: [
+          {
+            step_name: step.step_name,
+            completed_at: new Date().toISOString()
+          },
+          ...prev.recently_completed
+        ]
+      } : null);
+
+      // Close form
+      setActiveStepForm(null);
+      setStepFormData({});
+
     } catch (error: any) {
       console.error('Error completing step:', error);
       alert('Adım tamamlanırken bir hata oluştu. Lütfen tekrar deneyin.');
@@ -535,11 +452,9 @@ const ProfileCompletion: React.FC = () => {
         });
 
         if (response.ok) {
-          console.log('Profile completion percentage updated via backend:', completionPercentage);
           return;
         }
       } catch (backendError) {
-        console.log('Backend not available for profile update');
       }
 
       // Fallback: Update directly via Supabase
@@ -557,13 +472,11 @@ const ProfileCompletion: React.FC = () => {
       if (error) {
         console.error('Error updating profile completion:', error);
       } else {
-        console.log('Profile completion percentage updated via Supabase:', completionPercentage);
         
         // Save to localStorage as well
         localStorage.setItem('profileCompletionPercentage', completionPercentage.toString());
         
         // Dispatch custom event to notify other components
-        console.log('Dispatching profileCompletionUpdated event with percentage:', completionPercentage);
         window.dispatchEvent(new CustomEvent('profileCompletionUpdated', { 
           detail: { completionPercentage } 
         }));
@@ -859,3 +772,4 @@ const ProfileCompletion: React.FC = () => {
 };
 
 export default ProfileCompletion; 
+

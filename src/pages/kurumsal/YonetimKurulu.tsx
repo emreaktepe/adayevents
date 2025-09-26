@@ -174,4 +174,4 @@ const YonetimKurulu: React.FC = () => {
   );
 };
 
-export default YonetimKurulu; 
+export default YonetimKurulu;

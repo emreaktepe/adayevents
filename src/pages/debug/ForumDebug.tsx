@@ -110,4 +110,4 @@ const ForumDebug: React.FC = () => {
   );
 };
 
-export default ForumDebug; 
+export default ForumDebug;

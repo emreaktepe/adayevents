@@ -140,4 +140,4 @@ const ArticleView = ({ article }) => {
   );
 };
 
-export default ArticleView; 
+export default ArticleView;

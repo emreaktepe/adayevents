@@ -14,4 +14,4 @@ const Overview = () => (
   </Paper>
 );
 
-export default Overview; 
+export default Overview;

@@ -510,4 +510,4 @@ const Forum: React.FC = () => {
   );
 };
 
-export default Forum; 
+export default Forum;

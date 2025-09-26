@@ -121,15 +121,10 @@ const CVManagement: React.FC = () => {
       throw error;
     }
 
-    console.log('File uploaded successfully:', data);
-    console.log('Original file size:', file.size, 'bytes');
-    
     // Verify upload by checking file exists
     const { data: checkData, error: checkError } = await supabase.storage
       .from('cv') // Change this to your actual bucket name
       .list('', { search: fileName });
-    
-    console.log('File verification:', checkData, checkError);
 
     return fileName;
   };
@@ -426,3 +421,4 @@ const CVManagement: React.FC = () => {
 };
 
 export default CVManagement; 
+

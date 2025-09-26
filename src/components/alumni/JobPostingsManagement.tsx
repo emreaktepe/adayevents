@@ -355,7 +355,6 @@ const JobPostingsManagement: React.FC<JobPostingsManagementProps> = ({ userId })
           {activeTab === 'jobs' && (
             <div className="space-y-6">
 
-
               {/* Search and Filter */}
               <div className="flex flex-col sm:flex-row gap-4">
                 <div className="flex-1">
@@ -587,7 +586,6 @@ const JobPostingsManagement: React.FC<JobPostingsManagementProps> = ({ userId })
                                 <span className="text-xs text-gray-500 font-mono">({application.cv_file_path})</span>
                                 <button
                                   onClick={() => {
-                                    console.log('Trying to preview CV:', application.cv_file_path);
                                     previewCV(application.cv_file_path!);
                                   }}
                                   className="text-blue-600 hover:text-blue-800 underline"
@@ -597,7 +595,6 @@ const JobPostingsManagement: React.FC<JobPostingsManagementProps> = ({ userId })
                                 </button>
                                 <button
                                   onClick={() => {
-                                    console.log('Trying to download CV:', application.cv_file_path);
                                     downloadCV(application.cv_file_path!, application.contact_email.split('@')[0]);
                                   }}
                                   className="ml-2 text-green-600 hover:text-green-800"
@@ -654,3 +651,4 @@ const JobPostingsManagement: React.FC<JobPostingsManagementProps> = ({ userId })
 };
 
 export default JobPostingsManagement; 
+

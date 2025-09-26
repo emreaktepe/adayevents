@@ -4,10 +4,13 @@ import { useAuth } from '../../hooks/useAuth.jsx';
 import { supabase } from '../../lib/supabase';
 import { Box, Card, CardContent, Typography, Avatar, Button, TextField, Grid, Alert, CircularProgress, Chip } from '@mui/material';
 import { Edit as EditIcon, Save as SaveIcon, Cancel as CancelIcon, Logout as LogoutIcon } from '@mui/icons-material';
+import { useDuesStatus } from '../../hooks/useDuesStatus';
+import PaymentWarning from '../../components/dues/PaymentWarning';
 
 const AlumniProfile: React.FC = () => {
   const { profile, user, isLoading, setProfile } = useAuthStore();
   const { logout } = useAuth();
+  const { duesInfo, refreshDuesStatus } = useDuesStatus();
   const [isEditing, setIsEditing] = useState(false);
   const [editData, setEditData] = useState<any>(null);
   const [saving, setSaving] = useState(false);
@@ -115,8 +118,32 @@ const AlumniProfile: React.FC = () => {
     return value;
   };
 
+  // Parse reference member ids (JSON array or comma separated string)
+  const getReferenceIds = (): string[] => {
+    const raw: any = (profile as any)?.reference_member_ids;
+    if (!raw) return [];
+    try {
+      if (Array.isArray(raw)) return raw as string[];
+      const parsed = JSON.parse(raw as string);
+      if (Array.isArray(parsed)) return parsed as string[];
+    } catch (e) {
+      // ignore
+    }
+    if (typeof raw === 'string') {
+      return raw.split(',').map((s: string) => s.trim()).filter(Boolean);
+    }
+    return [];
+  };
+
   return (
     <Box maxWidth="800px" mx="auto" p={3}>
+      {/* Payment Warning */}
+      {(duesInfo.hasOverduePayment || !duesInfo.isActive) && (
+        <Box mb={3}>
+          <PaymentWarning duesInfo={duesInfo} onPaymentConfirmed={refreshDuesStatus} />
+        </Box>
+      )}
+
       {/* Success/Error Messages */}
       {success && <Alert severity="success" sx={{ mb: 2 }}>{success}</Alert>}
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
@@ -323,6 +350,37 @@ const AlumniProfile: React.FC = () => {
                     ) : '-'}
                   </Typography>
                 </Box>
+              )}
+            </CardContent>
+          </Card>
+        </Grid>
+
+        {/* Referanslar */}
+        <Grid item xs={12}>
+          <Card>
+            <CardContent>
+              <Typography variant="h6" gutterBottom>Referanslar</Typography>
+              {getReferenceIds().length > 0 ? (
+                <Box display="flex" flexWrap="wrap" gap={1}>
+                  {getReferenceIds().map((refId: string, idx: number) => (
+                    <Chip
+                      key={idx}
+                      label={`#${refId}`}
+                      component="a"
+                      clickable
+                      href={`/alumni/view/${refId}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      sx={{ textDecoration: 'none' }}
+                      color="primary"
+                      variant="outlined"
+                    />
+                  ))}
+                </Box>
+              ) : (
+                <Typography variant="body2" color="text.secondary">
+                  Henüz referans bilgisi eklenmemiş.
+                </Typography>
               )}
             </CardContent>
           </Card>

@@ -82,6 +82,17 @@ export interface Database {
           bio: string | null
           skills: string[] | null
           interests: string[] | null
+          member_id: string | null
+          onboarding_status: 'not_started' | 'in_progress' | 'completed' | 'pending_approval'
+          onboarding_started_at: string | null
+          onboarding_completed_at: string | null
+          admin_approval_date: string | null
+          approved_by: string | null
+          rejection_reason: string | null
+          profile_completion_percentage: number
+          admin_approval_status: 'pending' | 'approved' | 'rejected' | 'under_review'
+          tc_no: string | null
+          diploma_number: string | null
           created_at: string
           updated_at: string
         }
@@ -116,6 +127,17 @@ export interface Database {
           bio?: string | null
           skills?: string[] | null
           interests?: string[] | null
+          member_id?: string | null
+          onboarding_status?: 'not_started' | 'in_progress' | 'completed' | 'pending_approval'
+          onboarding_started_at?: string | null
+          onboarding_completed_at?: string | null
+          admin_approval_date?: string | null
+          approved_by?: string | null
+          rejection_reason?: string | null
+          profile_completion_percentage?: number
+          admin_approval_status?: 'pending' | 'approved' | 'rejected' | 'under_review'
+          tc_no?: string | null
+          diploma_number?: string | null
           created_at?: string
           updated_at?: string
         }
@@ -150,13 +172,155 @@ export interface Database {
           bio?: string | null
           skills?: string[] | null
           interests?: string[] | null
+          member_id?: string | null
+          onboarding_status?: 'not_started' | 'in_progress' | 'completed' | 'pending_approval'
+          onboarding_started_at?: string | null
+          onboarding_completed_at?: string | null
+          admin_approval_date?: string | null
+          approved_by?: string | null
+          rejection_reason?: string | null
+          profile_completion_percentage?: number
+          admin_approval_status?: 'pending' | 'approved' | 'rejected' | 'under_review'
+          tc_no?: string | null
+          diploma_number?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+      }
+      dues_periods: {
+        Row: {
+          id: string
+          year: number
+          amount: number
+          description: string | null
+          start_date: string
+          end_date: string
+          is_active: boolean
+          created_by: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          year: number
+          amount: number
+          description?: string | null
+          start_date: string
+          end_date: string
+          is_active?: boolean
+          created_by?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          year?: number
+          amount?: number
+          description?: string | null
+          start_date?: string
+          end_date?: string
+          is_active?: boolean
+          created_by?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+      }
+      dues_payments: {
+        Row: {
+          id: string
+          user_id: string
+          dues_period_id: string
+          amount: number
+          payment_date: string
+          payment_method: 'bank_transfer' | 'credit_card' | 'cash' | 'check' | 'other' | null
+          reference_number: string | null
+          notes: string | null
+          status: 'pending' | 'approved' | 'rejected' | 'cancelled'
+          approved_by: string | null
+          approved_at: string | null
+          rejection_reason: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          user_id: string
+          dues_period_id: string
+          amount: number
+          payment_date: string
+          payment_method?: 'bank_transfer' | 'credit_card' | 'cash' | 'check' | 'other' | null
+          reference_number?: string | null
+          notes?: string | null
+          status?: 'pending' | 'approved' | 'rejected' | 'cancelled'
+          approved_by?: string | null
+          approved_at?: string | null
+          rejection_reason?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          dues_period_id?: string
+          amount?: number
+          payment_date?: string
+          payment_method?: 'bank_transfer' | 'credit_card' | 'cash' | 'check' | 'other' | null
+          reference_number?: string | null
+          notes?: string | null
+          status?: 'pending' | 'approved' | 'rejected' | 'cancelled'
+          approved_by?: string | null
+          approved_at?: string | null
+          rejection_reason?: string | null
           created_at?: string
           updated_at?: string
         }
       }
     }
     Views: {
-      [_ in never]: never
+      user_dues_status: {
+        Row: {
+          user_id: string
+          email: string
+          role: 'admin' | 'moderator' | 'alumni' | 'student'
+          is_active: boolean
+          first_name: string | null
+          last_name: string | null
+          student_number: string | null
+          graduation_year: number | null
+          dues_period_id: string
+          dues_year: number
+          dues_amount: number
+          period_start_date: string
+          period_end_date: string
+          payment_id: string | null
+          paid_amount: number | null
+          payment_date: string | null
+          payment_method: string | null
+          reference_number: string | null
+          payment_status: string
+          payment_notes: string | null
+          approved_by_email: string | null
+          approved_at: string | null
+          rejection_reason: string | null
+          overall_status: string
+        }
+      }
+      dues_statistics: {
+        Row: {
+          dues_period_id: string
+          year: number
+          period_amount: number
+          start_date: string
+          end_date: string
+          total_users: number
+          paid_users: number
+          pending_users: number
+          rejected_users: number
+          not_paid_users: number
+          total_collected: number
+          payment_percentage: number
+        }
+      }
     }
     Functions: {
       [_ in never]: never

@@ -123,4 +123,4 @@ const Komiteler: React.FC = () => {
   );
 };
 
-export default Komiteler; 
+export default Komiteler;

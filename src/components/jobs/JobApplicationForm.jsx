@@ -43,11 +43,8 @@ const JobApplicationForm = ({ job, onSubmit, onCancel }) => {
       }
 
       if (!alumniData?.member_id) {
-        console.log('No member_id found for user');
         return;
       }
-
-      console.log('Looking for CV with member_id:', alumniData.member_id);
 
       // Check for existing CV files with this member_id (root level, not temp)
       const { data: files, error: storageError } = await supabase.storage
@@ -55,8 +52,6 @@ const JobApplicationForm = ({ job, onSubmit, onCancel }) => {
         .list('', {
           search: `${alumniData.member_id}_cv`
         });
-
-      console.log('CV search result:', files, storageError);
 
       if (storageError) {
         console.error('Error checking existing CV:', storageError);
@@ -69,21 +64,16 @@ const JobApplicationForm = ({ job, onSubmit, onCancel }) => {
           file.name.startsWith(`${alumniData.member_id}_cv.`) && 
           (file.name.endsWith('.pdf') || file.name.endsWith('.doc') || file.name.endsWith('.docx'))
         );
-        
-        console.log('Found CV file:', cvFile);
-        
+
         if (cvFile) {
           setExistingCV({
             ...alumniData,
             cv_file_name: cvFile.name
           });
           setUseExistingCV(true); // Default to using existing CV if available
-          console.log('Set existing CV:', cvFile.name);
         } else {
-          console.log('No matching CV file found');
         }
       } else {
-        console.log('No files found in CV bucket');
       }
     } catch (error) {
       console.error('Error fetching existing CV:', error);
@@ -130,7 +120,6 @@ const JobApplicationForm = ({ job, onSubmit, onCancel }) => {
       const fileName = `${alumniData.member_id}_cv.${fileExt}`;
       const filePath = fileName; // Root'a kaydet, temp klasörüne değil
 
-      console.log('Uploading CV:', fileName);
       setUploadProgress(20);
 
       // Check if CV already exists and remove it
@@ -166,8 +155,6 @@ const JobApplicationForm = ({ job, onSubmit, onCancel }) => {
         throw error;
       }
 
-      console.log('CV uploaded successfully:', data);
-      console.log('CV saved as:', fileName);
       return filePath;
     } catch (error) {
       console.error('CV upload failed:', error);
@@ -499,3 +486,4 @@ const JobApplicationForm = ({ job, onSubmit, onCancel }) => {
 };
 
 export default JobApplicationForm; 
+

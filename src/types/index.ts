@@ -116,6 +116,7 @@ export type Event = {
   title: string;
   description: string;
   type: EventType;
+  category?: string;
   startDate: Date;
   endDate: Date;
   location: EventLocation;
@@ -203,4 +204,38 @@ export type Achievement = {
   verification_status: string;
   is_featured: boolean;
   created_at: string;
+};
+
+export type PodcastCategory = 'career' | 'technology' | 'business' | 'education' | 'lifestyle' | 'interview';
+export type PodcastStatus = 'draft' | 'published' | 'archived';
+
+export type PodcastHost = {
+  name: string;
+  bio?: string;
+  avatar?: string;
+  linkedin?: string;
+  twitter?: string;
+};
+
+export type Podcast = {
+  id: string;
+  title: string;
+  slug: string;
+  description: string;
+  category: PodcastCategory;
+  hosts: PodcastHost[];
+  guests?: string[];
+  duration: number; // in minutes
+  audioUrl: string;
+  coverImage?: string;
+  transcript?: string;
+  tags?: string[];
+  season?: number;
+  episode: number;
+  publishedAt?: Date;
+  status: PodcastStatus;
+  viewCount: number;
+  downloadCount: number;
+  createdAt: Date;
+  updatedAt: Date;
 };

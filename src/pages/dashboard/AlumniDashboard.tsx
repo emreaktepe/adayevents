@@ -11,6 +11,9 @@ import StudentDashboard from './StudentDashboard';
 import ProfileEdit from '../../components/alumni/ProfileEdit';
 import JobPostingsManagement from '../../components/jobs/JobPostingsManagement';
 import CVManagement from '../../components/alumni/CVManagement';
+import DuesStatus from '../../components/alumni/DuesStatus';
+import PaymentWarning from '../../components/dues/PaymentWarning';
+import { useDuesStatus } from '../../hooks/useDuesStatus.tsx';
 import { Alumni, OnboardingStep, ApplicationDocument, Achievement, ProfileFormData } from '../../types/alumni';
 
 import { 
@@ -36,7 +39,8 @@ import {
   Settings,
   BarChart3,
   MessageSquare,
-  Briefcase
+  Briefcase,
+  CreditCard
 } from 'lucide-react';
 
 interface DashboardData {
@@ -202,36 +206,23 @@ const UniversalDashboard = () => {
 
   return (
     <div className="space-y-6">
-      {/* Dashboard Header */}
-      <div className="bg-white shadow-sm border-b">
-        <div className="px-6 py-4">
-          <h1 className="text-2xl font-bold text-gray-900">
-            Dashboard
-          </h1>
-          <p className="text-gray-600">
-            {userRole === 'admin' && 'Tam yönetici erişimi - Tüm sistem bileşenlerine erişim'}
-            {userRole === 'moderator' && 'Moderasyon ve mezun yönetimi erişimi'}
-            {userRole === 'alumni' && 'Kişisel mezun profili ve topluluk erişimi'}
-            {userRole === 'student' && 'Öğrenci erişimi'}
-          </p>
-        </div>
-      </div>
+      {/* Header removed for cleaner UI; navigation tabs provide context */}
 
       {/* Role-based Tab Navigation */}
       {availableTabs.length > 1 && (
-        <div className="bg-white shadow-sm">
+        <div className="bg-white border-b border-gray-200">
           <div className="px-6">
-            <nav className="flex space-x-8">
+            <nav className="flex flex-wrap gap-2 py-3">
               {availableTabs.map((tab) => {
                 const Icon = tab.icon;
                 return (
                   <button
                     key={tab.id}
                     onClick={() => setActiveTab(tab.id)}
-                    className={`flex items-center gap-2 py-4 px-2 border-b-2 font-medium text-sm transition-colors ${
+                    className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
                       activeTab === tab.id
-                        ? 'border-blue-500 text-blue-600'
-                        : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+                        ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                        : 'text-gray-600 hover:bg-gray-50 border border-transparent'
                     }`}
                   >
                     <Icon className="w-4 h-4" />
@@ -256,7 +247,8 @@ const UniversalDashboard = () => {
 const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { profile } = useAuthStore();
+  const { profile, userRole } = useAuthStore();
+  const { duesInfo, loading: duesLoading, refreshDuesStatus } = useDuesStatus();
   const [searchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState(() => {
     // Check for tab query parameter
@@ -388,6 +380,7 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
     }
   };
 
+
   if (loading) {
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center">
@@ -401,8 +394,9 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
 
   const renderOverviewTab = () => (
     <div className="space-y-6">
+      
       {/* Status Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
         <div className="bg-gradient-to-r from-blue-500 to-blue-600 rounded-xl p-6 text-white">
           <div className="flex items-center justify-between">
             <div>
@@ -445,6 +439,41 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
               <Users className="w-6 h-6" />
             </div>
           </div>
+        </div>
+
+        <div className={`bg-gradient-to-r ${
+          duesInfo?.hasAccessRestriction ? 'from-red-500 to-red-600' :
+          'from-green-500 to-green-600'
+        } rounded-xl p-6 text-white`}>
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-white text-opacity-90 text-sm font-medium">Aidat Durumu</p>
+              <p className="text-xl font-bold">
+                {duesInfo?.hasAccessRestriction ? 'Ödeme Gerekli' : 'Güncel'}
+              </p>
+              {duesInfo?.overdueYears && duesInfo.overdueYears.length > 0 && (
+                <p className="text-sm text-white text-opacity-90 mt-1">
+                  {duesInfo.overdueYears.length} yıl gecikme: {duesInfo.overdueYears.join(', ')}
+                </p>
+              )}
+              {duesInfo?.currentYearStatus === 'pending' && (
+                <p className="text-sm text-white text-opacity-90 mt-1">
+                  Ödemeniz onay bekliyor
+                </p>
+              )}
+            </div>
+            <div className={`${
+              duesInfo?.hasAccessRestriction ? 'bg-red-400' : 'bg-green-400'
+            } bg-opacity-30 rounded-lg p-3`}>
+              <CreditCard className="w-6 h-6" />
+            </div>
+          </div>
+          <button
+            onClick={() => setActiveTab(5)}
+            className="mt-3 w-full bg-white bg-opacity-20 hover:bg-opacity-30 rounded-lg py-2 px-4 text-sm font-medium transition-colors"
+          >
+            Aidat Bilgilerine Git
+          </button>
         </div>
       </div>
 
@@ -584,6 +613,24 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
                     <p className="font-medium text-gray-900">{dashboardData.alumni?.membership_type || 'Belirtilmemiş'}</p>
                   </div>
                 </div>
+                {(userRole === 'admin' || userRole === 'moderator') && (dashboardData.alumni as any)?.reference_member_ids && (
+                  <div className="flex items-start gap-3">
+                    <Users className="w-5 h-5 text-gray-400 mt-1" />
+                    <div>
+                      <p className="text-sm text-gray-500">Referanslar</p>
+                      <div className="flex flex-wrap gap-2">
+                        {(() => {
+                          let refs: string[] = [];
+                          const raw: any = (dashboardData.alumni as any).reference_member_ids;
+                          try { if (Array.isArray(raw)) refs = raw; else refs = JSON.parse(raw); } catch (e) { if (typeof raw === 'string') refs = raw.split(',').map((s: string) => s.trim()).filter(Boolean); }
+                          return refs.map((ref: string, idx: number) => (
+                            <a key={idx} href={`/alumni/view/${ref}`} target="_blank" rel="noreferrer" className="px-2 py-1 rounded-md text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200">#{ref}</a>
+                          ));
+                        })()}
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -728,6 +775,31 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
   };
 
   const renderJobPostingsTab = () => {
+    // Check if user has overdue payments first
+    if (!duesInfo.isActive || duesInfo.hasOverduePayment) {
+      return (
+        <div className="bg-white rounded-xl shadow-sm border border-gray-200">
+          <div className="p-6">
+            <div className="text-center py-12">
+              <div className="w-16 h-16 bg-red-100 text-red-600 rounded-full flex items-center justify-center mx-auto mb-4">
+                <CreditCard className="w-8 h-8" />
+              </div>
+              <h3 className="text-lg font-medium text-gray-900 mb-2">Aidat Ödemeniz Gerekli</h3>
+              <p className="text-gray-600 max-w-md mx-auto mb-4">
+                İş ilanlarına erişmek için aidat borcunuzu ödemeniz gerekmektedir.
+              </p>
+              <button
+                onClick={() => setActiveTab(5)}
+                className="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg font-medium"
+              >
+                Aidat Ödemesi Yap
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     // Only show if user is approved
     if (dashboardData.alumni?.admin_approval_status !== 'approved') {
       return (
@@ -754,23 +826,23 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
     return <JobPostingsManagement userId={user?.id} />;
   };
 
+  const renderDuesStatusTab = () => {
+    return (
+      <div className="space-y-6">
+        <DuesStatus />
+      </div>
+    );
+  };
+
   return (
     <div className="min-h-screen bg-gray-50">
       {/* Header */}
       <div className="bg-white border-b border-gray-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="py-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <h1 className="text-2xl font-bold text-gray-900">Alumni Dashboard</h1>
-                <p className="text-gray-600 mt-1">Hoş geldiniz, {dashboardData.alumni?.first_name}!</p>
-              </div>
-              <div className="flex items-center gap-4">
-                <div className={`flex items-center gap-2 px-4 py-2 rounded-full border ${getStatusColor(dashboardData.alumni?.admin_approval_status || '')}`}>
-                  {getStatusIcon(dashboardData.alumni?.admin_approval_status || '')}
-                  <span className="font-medium">{getStatusText(dashboardData.alumni?.admin_approval_status || '')}</span>
-                </div>
-              </div>
+          <div className="py-3 flex items-center justify-end">
+            <div className={`flex items-center gap-2 px-4 py-2 rounded-full border ${getStatusColor(dashboardData.alumni?.admin_approval_status || '')}`}>
+              {getStatusIcon(dashboardData.alumni?.admin_approval_status || '')}
+              <span className="font-medium">{getStatusText(dashboardData.alumni?.admin_approval_status || '')}</span>
             </div>
           </div>
         </div>
@@ -779,22 +851,23 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
       {/* Navigation Tabs */}
       <div className="bg-white border-b border-gray-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <nav className="flex space-x-8">
+          <nav className="flex flex-wrap gap-2 py-3">
             {[
               { id: 0, name: 'Genel Bakış', icon: Eye },
               { id: 1, name: 'Onboarding', icon: CheckCircle },
               { id: 2, name: 'Belgeler', icon: FileText },
-              { id: 3, name: 'Profil Düzenle', icon: Edit3 },
-              { id: 4, name: 'İş İlanları', icon: Briefcase }
+              { id: 3, name: 'Profil', icon: Edit3 },
+              { id: 4, name: 'İş İlanları', icon: Briefcase },
+              { id: 5, name: 'Aidat', icon: CreditCard }
             ].map((tab) => (
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id)}
-                className={`${
+                className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
                   activeTab === tab.id
-                    ? 'border-blue-500 text-blue-600'
-                    : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
-                } whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm flex items-center gap-2 transition-colors`}
+                    ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                    : 'text-gray-600 hover:bg-gray-50 border border-transparent'
+                }`}
               >
                 <tab.icon className="w-4 h-4" />
                 {tab.name}
@@ -806,11 +879,31 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
 
       {/* Main Content */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        {/* Aidat Uyarısı */}
+        {console.log('PaymentWarning Debug:', {
+          hasOverduePayment: duesInfo.hasOverduePayment,
+          currentYearPaid: duesInfo.currentYearPaid,
+          isActive: duesInfo.isActive,
+          overdueYears: duesInfo.overdueYears,
+          shouldShow: duesInfo.hasOverduePayment || !duesInfo.currentYearPaid || !duesInfo.isActive
+        })}
+        {(duesInfo.hasOverduePayment || !duesInfo.currentYearPaid || !duesInfo.isActive) && (
+          <PaymentWarning 
+            duesInfo={duesInfo} 
+            onPaymentConfirmed={refreshDuesStatus}
+          />
+        )}
+
         {activeTab === 0 && renderOverviewTab()}
         {activeTab === 1 && renderOnboardingTab()}
         {activeTab === 2 && renderDocumentsTab()}
         {activeTab === 3 && renderProfileCompletionTab()}
         {activeTab === 4 && renderJobPostingsTab()}
+        {activeTab === 5 && (
+          <div className="space-y-6">
+            <DuesStatus />
+          </div>
+        )}
       </div>
     </div>
   );

@@ -3,450 +3,347 @@ import { supabase } from '../lib/supabase';
 export interface ForumDiscussion {
   id: string;
   title: string;
+  description?: string;
   content: string;
   category: 'general' | 'career' | 'events' | 'alumni';
   author_id: string;
-  author_name?: string;
-  author_avatar?: string;
-  view_count: number;
-  is_pinned: boolean;
-  is_closed: boolean;
   created_at: string;
   updated_at: string;
+  is_pinned?: boolean;
+  is_locked?: boolean;
+  view_count?: number;
   reply_count?: number;
   last_reply_at?: string;
-  last_reply_author?: string;
+  author?: {
+    id: string;
+    first_name: string;
+    last_name: string;
+    profile_photo?: string;
+  };
 }
 
 export interface ForumReply {
   id: string;
-  forum_id: string;
+  discussion_id: string;
   content: string;
   author_id: string;
-  author_name?: string;
-  author_avatar?: string;
   created_at: string;
   updated_at: string;
+  author?: {
+    id: string;
+    first_name: string;
+    last_name: string;
+    profile_photo?: string;
+  };
 }
 
 export interface CreateDiscussionData {
   title: string;
+  description?: string;
   content: string;
   category: 'general' | 'career' | 'events' | 'alumni';
 }
 
 export interface CreateReplyData {
-  forum_id: string;
   content: string;
+  discussion_id: string;
 }
 
 class ForumService {
-  // Get all discussions with stats
-  async getDiscussions(category?: string, search?: string) {
-    // Query forums table and get user profiles separately
-    let query = supabase
-      .from('forums')
-      .select('*')
-      .order('is_pinned', { ascending: false })
-      .order('created_at', { ascending: false });
+  // Get all discussions
+  async getDiscussions(): Promise<ForumDiscussion[]> {
+    try {
+      const { data, error } = await supabase
+        .from('forums')
+        .select('*')
+        .order('is_pinned', { ascending: false })
+        .order('created_at', { ascending: false });
 
-    if (category && category !== 'all') {
-      query = query.eq('category', category);
-    }
+      if (error) throw error;
 
-    if (search) {
-      query = query.or(`title.ilike.%${search}%,content.ilike.%${search}%`);
-    }
-
-    const { data, error } = await query;
-
-    if (error) {
-      console.error('Error fetching discussions:', error);
-      throw error;
-    }
-
-    // Process the data and fetch author names if missing
-    const processedData = await Promise.all(data?.map(async (discussion) => {
-      let authorName = discussion.author_name;
-      let authorAvatar = discussion.author_avatar;
-
-      // If author_name is missing, fetch it from user profile
-      if (!authorName && discussion.author_id) {
-        try {
-          // First try to get from alumni table
-          const { data: alumniData } = await supabase
+      // Her discussion için author bilgilerini ve reply count'u al
+      const discussionsWithAuthors = await Promise.all(
+        (data || []).map(async (discussion) => {
+          const { data: author } = await supabase
             .from('alumni')
-            .select('first_name, last_name, profile_photo')
+            .select('id, first_name, last_name, profile_photo')
             .eq('user_id', discussion.author_id)
             .single();
 
-          if (alumniData) {
-            authorName = `${alumniData.first_name} ${alumniData.last_name}`.trim();
-            authorAvatar = alumniData.profile_photo;
-          } else {
-            // If not alumni, try user_profiles
-            const { data: profileData } = await supabase
-              .from('user_profiles')
-              .select('first_name, last_name, avatar_url')
-              .eq('id', discussion.author_id)
-              .single();
+          // Reply count'u hesapla
+          const { count: replyCount } = await supabase
+            .from('forum_replies')
+            .select('*', { count: 'exact', head: true })
+            .eq('forum_id', discussion.id);
 
-            if (profileData) {
-              authorName = `${profileData.first_name} ${profileData.last_name}`.trim();
-              authorAvatar = profileData.avatar_url;
-            } else {
-              authorName = `User ${discussion.author_id.slice(-8)}`;
-            }
-          }
-        } catch (error) {
-          console.error('Error fetching author name:', error);
-          authorName = `User ${discussion.author_id.slice(-8)}`;
-        }
-      }
+          return {
+            ...discussion,
+            author: author || null,
+            reply_count: replyCount || 0
+          };
+        })
+      );
 
-      return {
-        ...discussion,
-        author_name: authorName,
-        author_avatar: authorAvatar,
-        reply_count: 0, // TODO: Get this separately later
-        last_reply_at: null,
-        last_reply_author: null
-      };
-    }) || []);
-
-    return processedData;
+      return discussionsWithAuthors;
+    } catch (error) {
+      console.error('Error fetching discussions:', error);
+      return [];
+    }
   }
 
-  // Get single discussion by ID
-  async getDiscussion(id: string) {
-    const { data, error } = await supabase
-      .from('forums')
-      .select('*')
-      .eq('id', id)
-      .single();
+  // Get single discussion
+  async getDiscussion(id: string): Promise<ForumDiscussion | null> {
+    try {
+      const { data, error } = await supabase
+        .from('forums')
+        .select('*')
+        .eq('id', id)
+        .single();
 
-    if (error) {
+      if (error) throw error;
+
+      // Author bilgilerini al
+      const { data: author } = await supabase
+        .from('alumni')
+        .select('id, first_name, last_name, profile_photo')
+        .eq('user_id', data.author_id)
+        .single();
+
+      // Increment view count
+      await supabase
+        .from('forums')
+        .update({ view_count: (data.view_count || 0) + 1 })
+        .eq('id', id);
+
+      return {
+        ...data,
+        author: author || null
+      };
+    } catch (error) {
       console.error('Error fetching discussion:', error);
-      throw error;
+      return null;
     }
+  }
 
-    // If author_name is missing, fetch it dynamically
-    let authorName = data.author_name;
-    let authorAvatar = data.author_avatar;
+  // Create discussion
+  async createDiscussion(discussionData: CreateDiscussionData): Promise<ForumDiscussion | null> {
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) throw new Error('User not authenticated');
 
-    if (!authorName && data.author_id) {
-      try {
-        // First try to get from alumni table
-        const { data: alumniData } = await supabase
-          .from('alumni')
-          .select('first_name, last_name, profile_photo')
-          .eq('user_id', data.author_id)
-          .single();
+      // Önce discussion'ı oluştur
+      const { data: discussion, error: discussionError } = await supabase
+        .from('forums')
+        .insert({
+          title: discussionData.title,
+          description: discussionData.description,
+          content: discussionData.content,
+          category: discussionData.category,
+          author_id: user.id,
+        })
+        .select('*')
+        .single();
 
-        if (alumniData) {
-          authorName = `${alumniData.first_name} ${alumniData.last_name}`.trim();
-          authorAvatar = alumniData.profile_photo;
-        } else {
-          // If not alumni, try user_profiles
-          const { data: profileData } = await supabase
-            .from('user_profiles')
-            .select('first_name, last_name, avatar_url')
-            .eq('id', data.author_id)
-            .single();
+      if (discussionError) throw discussionError;
 
-          if (profileData) {
-            authorName = `${profileData.first_name} ${profileData.last_name}`.trim();
-            authorAvatar = profileData.avatar_url;
-          } else {
-            authorName = `User ${data.author_id.slice(-8)}`;
-          }
-        }
-      } catch (error) {
-        console.error('Error fetching discussion author name:', error);
-        authorName = `User ${data.author_id.slice(-8)}`;
+      // Sonra author bilgilerini al
+      const { data: author, error: authorError } = await supabase
+        .from('alumni')
+        .select('id, first_name, last_name, profile_photo')
+        .eq('user_id', user.id)
+        .single();
+
+      if (authorError) {
+        console.warn('Author info not found:', authorError);
       }
-    }
 
-    return {
-      ...data,
-      author_name: authorName,
-      author_avatar: authorAvatar
-    };
+      // Discussion'ı author bilgisi ile birlikte döndür
+      return {
+        ...discussion,
+        author: author || null
+      };
+    } catch (error) {
+      console.error('Error creating discussion:', error);
+      return null;
+    }
   }
 
   // Get replies for a discussion
-  async getReplies(forumId: string) {
-    const { data, error } = await supabase
-      .from('forum_replies')
-      .select('*')
-      .eq('forum_id', forumId)
-      .order('created_at', { ascending: true });
+  async getReplies(discussionId: string): Promise<ForumReply[]> {
+    try {
+      if (!discussionId) {
+        console.warn('getReplies: discussionId is undefined or empty');
+        return [];
+      }
 
-    if (error) {
-      console.error('Error fetching replies:', error);
-      throw error;
-    }
+      const { data, error } = await supabase
+        .from('forum_replies')
+        .select('*')
+        .eq('forum_id', discussionId)
+        .order('created_at', { ascending: true });
 
-    // Process replies and fetch author names if missing
-    const processedReplies = await Promise.all(data?.map(async (reply) => {
-      let authorName = reply.author_name;
-      let authorAvatar = reply.author_avatar;
+      if (error) throw error;
 
-      // If author_name is missing, fetch it from user profile
-      if (!authorName && reply.author_id) {
-        try {
-          // First try to get from alumni table
-          const { data: alumniData } = await supabase
+      // Her reply için author bilgilerini al
+      const repliesWithAuthors = await Promise.all(
+        (data || []).map(async (reply) => {
+          const { data: author } = await supabase
             .from('alumni')
-            .select('first_name, last_name, profile_photo')
+            .select('id, first_name, last_name, profile_photo')
             .eq('user_id', reply.author_id)
             .single();
 
-          if (alumniData) {
-            authorName = `${alumniData.first_name} ${alumniData.last_name}`.trim();
-            authorAvatar = alumniData.profile_photo;
-          } else {
-            // If not alumni, try user_profiles
-            const { data: profileData } = await supabase
-              .from('user_profiles')
-              .select('first_name, last_name, avatar_url')
-              .eq('id', reply.author_id)
-              .single();
+          return {
+            ...reply,
+            author: author || null
+          };
+        })
+      );
 
-            if (profileData) {
-              authorName = `${profileData.first_name} ${profileData.last_name}`.trim();
-              authorAvatar = profileData.avatar_url;
-            } else {
-              authorName = `User ${reply.author_id.slice(-8)}`;
-            }
-          }
-        } catch (error) {
-          console.error('Error fetching reply author name:', error);
-          authorName = `User ${reply.author_id.slice(-8)}`;
-        }
+      return repliesWithAuthors;
+    } catch (error) {
+      console.error('Error fetching replies:', error);
+      return [];
+    }
+  }
+
+  // Create reply
+  async createReply(replyData: CreateReplyData): Promise<ForumReply | null> {
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) throw new Error('User not authenticated');
+
+      if (!replyData.discussion_id) {
+        console.error('createReply: discussion_id is undefined or empty');
+        return null;
       }
+
+      // Önce reply'ı oluştur
+      const { data: reply, error: replyError } = await supabase
+        .from('forum_replies')
+        .insert({
+          content: replyData.content,
+          forum_id: replyData.discussion_id,
+          author_id: user.id,
+        })
+        .select('*')
+        .single();
+
+      if (replyError) throw replyError;
+
+      // Author bilgilerini al
+      const { data: author } = await supabase
+        .from('alumni')
+        .select('id, first_name, last_name, profile_photo')
+        .eq('user_id', user.id)
+        .single();
+
+      // Update forum reply count and last reply time
+      await supabase
+        .from('forums')
+        .update({
+          reply_count: await this.getReplyCount(replyData.discussion_id),
+          last_reply_at: new Date().toISOString()
+        })
+        .eq('id', replyData.discussion_id);
 
       return {
         ...reply,
-        author_name: authorName,
-        author_avatar: authorAvatar
+        author: author || null
       };
-    }) || []);
-
-    return processedReplies;
-  }
-
-  // Create new discussion
-  async createDiscussion(discussionData: CreateDiscussionData) {
-    const { data: user } = await supabase.auth.getUser();
-    
-    if (!user.user) {
-      throw new Error('User not authenticated');
-    }
-
-    // Get user profile for author name and avatar
-    const { data: profile } = await supabase
-      .from('user_profiles')
-      .select('first_name, last_name, avatar_url')
-      .eq('id', user.user.id)
-      .single();
-
-    const authorName = profile 
-      ? `${profile.first_name} ${profile.last_name}`.trim()
-      : `User ${user.user.id.slice(-8)}`;
-
-    const { data, error } = await supabase
-      .from('forums')
-      .insert({
-        title: discussionData.title,
-        content: discussionData.content,
-        category: discussionData.category,
-        author_id: user.user.id,
-        author_name: authorName,
-        author_avatar: profile?.avatar_url,
-        view_count: 0,
-        is_pinned: false,
-        is_closed: false
-      })
-      .select('*')
-      .single();
-
-    if (error) {
-      console.error('Error creating discussion:', error);
-      throw error;
-    }
-
-    return {
-      ...data,
-      author_name: authorName,
-      author_avatar: profile?.avatar_url,
-      reply_count: 0,
-      last_reply_at: null,
-      last_reply_author: null
-    };
-  }
-
-  // Create new reply
-  async createReply(replyData: CreateReplyData) {
-    const { data: user } = await supabase.auth.getUser();
-    
-    if (!user.user) {
-      throw new Error('User not authenticated');
-    }
-
-    // Get user profile for author name and avatar
-    const { data: profile } = await supabase
-      .from('user_profiles')
-      .select('first_name, last_name, avatar_url')
-      .eq('id', user.user.id)
-      .single();
-
-    const authorName = profile 
-      ? `${profile.first_name} ${profile.last_name}`.trim()
-      : `User ${user.user.id.slice(-8)}`;
-
-    const { data, error } = await supabase
-      .from('forum_replies')
-      .insert({
-        forum_id: replyData.forum_id,
-        content: replyData.content,
-        author_id: user.user.id,
-        author_name: authorName,
-        author_avatar: profile?.avatar_url
-      })
-      .select('*')
-      .single();
-
-    if (error) {
+    } catch (error) {
       console.error('Error creating reply:', error);
-      throw error;
-    }
-
-    return {
-      ...data,
-      author_name: authorName,
-      author_avatar: profile?.avatar_url
-    };
-  }
-
-  // Update discussion
-  async updateDiscussion(id: string, updates: Partial<CreateDiscussionData>) {
-    const { data, error } = await supabase
-      .from('forums')
-      .update(updates)
-      .eq('id', id)
-      .select()
-      .single();
-
-    if (error) {
-      console.error('Error updating discussion:', error);
-      throw error;
-    }
-
-    return data;
-  }
-
-  // Update reply
-  async updateReply(id: string, content: string) {
-    const { data, error } = await supabase
-      .from('forum_replies')
-      .update({ content })
-      .eq('id', id)
-      .select()
-      .single();
-
-    if (error) {
-      console.error('Error updating reply:', error);
-      throw error;
-    }
-
-    return data;
-  }
-
-  // Delete discussion
-  async deleteDiscussion(id: string) {
-    const { error } = await supabase
-      .from('forums')
-      .delete()
-      .eq('id', id);
-
-    if (error) {
-      console.error('Error deleting discussion:', error);
-      throw error;
+      return null;
     }
   }
 
-  // Delete reply
-  async deleteReply(id: string) {
-    const { error } = await supabase
-      .from('forum_replies')
-      .delete()
-      .eq('id', id);
+  // Get reply count for a discussion
+  private async getReplyCount(discussionId: string): Promise<number> {
+    try {
+      if (!discussionId) {
+        console.warn('getReplyCount: discussionId is undefined or empty');
+        return 0;
+      }
 
-    if (error) {
-      console.error('Error deleting reply:', error);
-      throw error;
+      const { count, error } = await supabase
+        .from('forum_replies')
+        .select('*', { count: 'exact', head: true })
+        .eq('forum_id', discussionId);
+
+      if (error) throw error;
+      return count || 0;
+    } catch (error) {
+      console.error('Error getting reply count:', error);
+      return 0;
     }
   }
 
-  // Increment view count
-  async incrementViews(forumId: string) {
-    // Get current view count first, then increment
-    const { data: forum } = await supabase
-      .from('forums')
-      .select('view_count')
-      .eq('id', forumId)
-      .single();
-
-    if (forum) {
+  // Delete discussion (admin/author only)
+  async deleteDiscussion(id: string): Promise<boolean> {
+    try {
       const { error } = await supabase
         .from('forums')
-        .update({ 
-          view_count: (forum.view_count || 0) + 1
-        })
-        .eq('id', forumId);
+        .delete()
+        .eq('id', id);
 
-      if (error) {
-        console.error('Error incrementing views:', error);
+      if (error) throw error;
+      return true;
+    } catch (error) {
+      console.error('Error deleting discussion:', error);
+      return false;
+    }
+  }
+
+  // Delete reply (admin/author only)
+  async deleteReply(id: string): Promise<boolean> {
+    try {
+      const { error } = await supabase
+        .from('forum_replies')
+        .delete()
+        .eq('id', id);
+
+      if (error) throw error;
+      return true;
+    } catch (error) {
+      console.error('Error deleting reply:', error);
+      return false;
+    }
+  }
+
+  // Increment view count for a discussion
+  async incrementViews(discussionId: string): Promise<void> {
+    try {
+      if (!discussionId) {
+        console.warn('incrementViews: discussionId is undefined or empty');
+        return;
       }
+
+      // Önce mevcut view_count'u al
+      const { data: discussion, error: fetchError } = await supabase
+        .from('forums')
+        .select('view_count')
+        .eq('id', discussionId)
+        .single();
+
+      if (fetchError) {
+        console.error('Error fetching current view count:', fetchError);
+        return;
+      }
+
+      // View count'u artır
+      const { error: updateError } = await supabase
+        .from('forums')
+        .update({ view_count: (discussion.view_count || 0) + 1 })
+        .eq('id', discussionId);
+
+      if (updateError) {
+        console.error('Error updating view count:', updateError);
+      }
+    } catch (error) {
+      console.error('Error incrementing views:', error);
     }
   }
-
-  // Pin/unpin discussion (admin only)
-  async togglePin(id: string, isPinned: boolean) {
-    const { data, error } = await supabase
-      .from('forums')
-      .update({ is_pinned: isPinned })
-      .eq('id', id)
-      .select()
-      .single();
-
-    if (error) {
-      console.error('Error toggling pin:', error);
-      throw error;
-    }
-
-    return data;
-  }
-
-  // Lock/unlock discussion (admin only)
-  async toggleLock(id: string, isLocked: boolean) {
-    const { data, error } = await supabase
-      .from('forums')
-      .update({ is_closed: isLocked })
-      .eq('id', id)
-      .select()
-      .single();
-
-    if (error) {
-      console.error('Error toggling lock:', error);
-      throw error;
-    }
-
-    return data;
-  }
-
-  // Note: Like functionality and answer marking are not implemented in the current schema
 }
 
-export const forumService = new ForumService(); 
+export const forumService = new ForumService();
+

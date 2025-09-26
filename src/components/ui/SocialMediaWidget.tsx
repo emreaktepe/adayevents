@@ -105,4 +105,4 @@ const SocialMediaWidget: React.FC = () => {
   );
 };
 
-export default SocialMediaWidget; 
+export default SocialMediaWidget;

@@ -40,17 +40,16 @@ const Login = () => {
     setLoading(true);
     
     try {
-      console.log('Login: Starting login process...');
-      const result = await login({
+      const authData = await login({
         email: formData.email,
         password: formData.password
       });
-      
-      if (!result?.data?.user) {
+
+      // useAuth.login returns Supabase auth data directly (not wrapped in { data })
+      if (!authData?.user) {
         throw new Error('Giriş başarısız');
       }
 
-      console.log('Login: Successful, waiting for useAuth redirection...');
       // useAuth hook will handle the redirection automatically
       // We don't need to do navigation here
       
@@ -226,3 +225,4 @@ const Login = () => {
 };
 
 export default Login;
+

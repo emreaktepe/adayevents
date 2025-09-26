@@ -1,4 +1,0 @@
--- This migration is cancelled
--- We will use member_id based CV naming instead
--- CV files will be stored as: {member_id}_cv.{extension}
--- No need for additional database columns 

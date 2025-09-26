@@ -1149,6 +1149,328 @@
           "default": "now()"
         }
       ]
+    },
+    {
+      "name": "dues_periods",
+      "schema": "public",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "default": "uuid_generate_v4()"
+        },
+        {
+          "name": "year",
+          "type": "integer",
+          "notNull": true,
+          "unique": true
+        },
+        {
+          "name": "amount",
+          "type": "decimal(10,2)",
+          "notNull": true
+        },
+        {
+          "name": "description",
+          "type": "text"
+        },
+        {
+          "name": "start_date",
+          "type": "date",
+          "notNull": true
+        },
+        {
+          "name": "end_date",
+          "type": "date",
+          "notNull": true
+        },
+        {
+          "name": "is_active",
+          "type": "boolean",
+          "notNull": true,
+          "default": true
+        },
+        {
+          "name": "created_by",
+          "type": "uuid",
+          "references": {
+            "table": "users",
+            "column": "id",
+            "onDelete": "SET NULL"
+          }
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "notNull": true,
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "notNull": true,
+          "default": "now()"
+        }
+      ]
+    },
+    {
+      "name": "dues_payments",
+      "schema": "public",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "default": "uuid_generate_v4()"
+        },
+        {
+          "name": "user_id",
+          "type": "uuid",
+          "notNull": true,
+          "references": {
+            "table": "users",
+            "column": "id",
+            "onDelete": "CASCADE"
+          }
+        },
+        {
+          "name": "dues_period_id",
+          "type": "uuid",
+          "notNull": true,
+          "references": {
+            "table": "dues_periods",
+            "column": "id",
+            "onDelete": "CASCADE"
+          }
+        },
+        {
+          "name": "amount",
+          "type": "decimal(10,2)",
+          "notNull": true
+        },
+        {
+          "name": "payment_date",
+          "type": "date",
+          "notNull": true
+        },
+        {
+          "name": "payment_method",
+          "type": "varchar(50)",
+          "check": "payment_method IN ('bank_transfer', 'credit_card', 'cash', 'check', 'other')"
+        },
+        {
+          "name": "reference_number",
+          "type": "varchar(100)"
+        },
+        {
+          "name": "notes",
+          "type": "text"
+        },
+        {
+          "name": "status",
+          "type": "varchar(20)",
+          "notNull": true,
+          "default": "pending",
+          "check": "status IN ('pending', 'approved', 'rejected', 'cancelled')"
+        },
+        {
+          "name": "approved_by",
+          "type": "uuid",
+          "references": {
+            "table": "users",
+            "column": "id",
+            "onDelete": "SET NULL"
+          }
+        },
+        {
+          "name": "approved_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "rejection_reason",
+          "type": "text"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "notNull": true,
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "notNull": true,
+          "default": "now()"
+        }
+      ],
+      "constraints": [
+        {
+          "type": "unique",
+          "columns": ["user_id", "dues_period_id"]
+        }
+      ]
+    },
+    {
+      "name": "dues_periods",
+      "schema": "public",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "default": "uuid_generate_v4()"
+        },
+        {
+          "name": "year",
+          "type": "integer",
+          "notNull": true,
+          "unique": true
+        },
+        {
+          "name": "amount",
+          "type": "decimal(10,2)",
+          "notNull": true
+        },
+        {
+          "name": "description",
+          "type": "text"
+        },
+        {
+          "name": "start_date",
+          "type": "date",
+          "notNull": true
+        },
+        {
+          "name": "end_date",
+          "type": "date",
+          "notNull": true
+        },
+        {
+          "name": "is_active",
+          "type": "boolean",
+          "notNull": true,
+          "default": true
+        },
+        {
+          "name": "created_by",
+          "type": "uuid",
+          "references": {
+            "table": "users",
+            "column": "id",
+            "onDelete": "SET NULL"
+          }
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "notNull": true,
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "notNull": true,
+          "default": "now()"
+        }
+      ]
+    },
+    {
+      "name": "dues_payments",
+      "schema": "public",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "default": "uuid_generate_v4()"
+        },
+        {
+          "name": "user_id",
+          "type": "uuid",
+          "notNull": true,
+          "references": {
+            "table": "users",
+            "column": "id",
+            "onDelete": "CASCADE"
+          }
+        },
+        {
+          "name": "dues_period_id",
+          "type": "uuid",
+          "notNull": true,
+          "references": {
+            "table": "dues_periods",
+            "column": "id",
+            "onDelete": "CASCADE"
+          }
+        },
+        {
+          "name": "amount",
+          "type": "decimal(10,2)",
+          "notNull": true
+        },
+        {
+          "name": "payment_date",
+          "type": "date",
+          "notNull": true
+        },
+        {
+          "name": "payment_method",
+          "type": "varchar(50)",
+          "check": "payment_method IN ('bank_transfer', 'credit_card', 'cash', 'check', 'other')"
+        },
+        {
+          "name": "reference_number",
+          "type": "varchar(100)"
+        },
+        {
+          "name": "notes",
+          "type": "text"
+        },
+        {
+          "name": "status",
+          "type": "varchar(20)",
+          "notNull": true,
+          "default": "pending",
+          "check": "status IN ('pending', 'approved', 'rejected', 'cancelled')"
+        },
+        {
+          "name": "approved_by",
+          "type": "uuid",
+          "references": {
+            "table": "users",
+            "column": "id",
+            "onDelete": "SET NULL"
+          }
+        },
+        {
+          "name": "approved_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "rejection_reason",
+          "type": "text"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "notNull": true,
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "notNull": true,
+          "default": "now()"
+        }
+      ],
+      "constraints": [
+        {
+          "type": "unique",
+          "columns": ["user_id", "dues_period_id"]
+        }
+      ]
     }
   ]
 } 

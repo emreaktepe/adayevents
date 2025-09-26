@@ -88,4 +88,4 @@ const JoinCommunityModal: React.FC<JoinCommunityModalProps> = ({ isOpen, onClose
   );
 };
 
-export default JoinCommunityModal; 
+export default JoinCommunityModal;

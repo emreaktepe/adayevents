@@ -29,54 +29,54 @@ const NewsSection: React.FC<NewsSectionProps> = ({ news }) => {
           </p>
         </div>
         
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {news.slice(0, 3).map((item) => (
-            <Card key={item.id} hoverable className="h-full flex flex-col">
-              <div className="relative h-48 w-full">
-                <img
-                  src={item.featuredImage || 'https://images.pexels.com/photos/3184360/pexels-photo-3184360.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&dpr=2'}
-                  alt={item.title}
-                  className="h-full w-full object-cover"
-                />
-                <div className="absolute top-4 left-4">
-                  <Badge
-                    className={categoryColors[item.category]}
-                  >
-                    {item.category.charAt(0).toUpperCase() + item.category.slice(1)}
-                  </Badge>
+            <Link key={item.id} to={`/news/${item.slug}`} className="group">
+              <Card hoverable className="h-full flex flex-col overflow-hidden transition-all duration-300 group-hover:shadow-xl">
+                <div className="relative h-56 w-full">
+                  <img
+                    src={item.featuredImage || 'https://images.pexels.com/photos/3184360/pexels-photo-3184360.jpeg?auto=compress&cs=tinysrgb&w=600&h=400&dpr=2'}
+                    alt={item.title}
+                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                  />
+                  <div className="absolute top-3 left-3">
+                    <Badge
+                      className={`${categoryColors[item.category]} text-xs px-2 py-1`}
+                    >
+                      {item.category.charAt(0).toUpperCase() + item.category.slice(1)}
+                    </Badge>
+                  </div>
                 </div>
-              </div>
-              
-              <CardContent className="flex-grow flex flex-col">
-                <h3 className="text-xl font-semibold text-gray-900 mb-2">
-                  {item.title}
-                </h3>
                 
-                <div className="mt-2 flex items-center text-sm text-gray-500 space-x-4">
-                  <div className="flex items-center">
-                    <Clock className="h-4 w-4 mr-1 flex-shrink-0" />
-                    <span>{formatDate(item.publishedAt || item.createdAt)}</span>
+                <CardContent className="flex-grow flex flex-col p-4">
+                  <h3 className="text-lg font-semibold text-gray-900 mb-2 line-clamp-2 group-hover:text-blue-600 transition-colors">
+                    {item.title}
+                  </h3>
+                  
+                  <p className="text-sm text-gray-600 mb-3 line-clamp-2">
+                    {truncateText(item.excerpt || item.content, 100)}
+                  </p>
+                  
+                  <div className="mt-auto flex items-center text-xs text-gray-500 space-x-3">
+                    <div className="flex items-center">
+                      <Clock className="h-3 w-3 mr-1" />
+                      <span>{formatDate(item.publishedAt || item.createdAt)}</span>
+                    </div>
+                    
+                    <div className="flex items-center">
+                      <User className="h-3 w-3 mr-1" />
+                      <span>Admin</span>
+                    </div>
                   </div>
                   
-                  <div className="flex items-center">
-                    <User className="h-4 w-4 mr-1 flex-shrink-0" />
-                    <span>Admin</span>
+                  <div className="mt-3 pt-3 border-t border-gray-100">
+                    <span className="text-sm font-medium text-blue-600 group-hover:text-blue-700 transition-colors">
+                      Devamını Oku →
+                    </span>
                   </div>
-                </div>
-                
-                <p className="mt-4 text-gray-600">
-                  {truncateText(item.excerpt || item.content, 150)}
-                </p>
-                
-                <div className="mt-auto pt-6">
-                  <Link to={`/news/${item.slug}`}>
-                    <Button variant="link" className="p-0 h-auto text-primary">
-                      Devamını Oku
-                    </Button>
-                  </Link>
-                </div>
-              </CardContent>
-            </Card>
+                </CardContent>
+              </Card>
+            </Link>
           ))}
         </div>
         

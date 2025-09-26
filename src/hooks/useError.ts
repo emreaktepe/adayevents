@@ -191,4 +191,4 @@ const reportError = (error: AppError) => {
   } catch (reportingError) {
     console.error('Failed to report error:', reportingError);
   }
-}; 
+};

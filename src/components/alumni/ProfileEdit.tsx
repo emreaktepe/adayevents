@@ -153,7 +153,6 @@ const ProfileEdit: React.FC = () => {
       const { data: allPrefs, error: prefsError } = await supabase
         .from('communication_preferences')
         .select('*');
-      console.log('🔍 All communication_preferences records:', allPrefs);
       if (prefsError) console.error('Communication_preferences query error:', prefsError);
 
       // Ana profil verilerini yükle
@@ -177,9 +176,6 @@ const ProfileEdit: React.FC = () => {
       if (alumniError) throw alumniError;
 
       if (alumni) {
-        console.log('📥 Loaded alumni data:', alumni);
-        console.log('📥 Communication preferences from DB:', commPrefs);
-        console.log('📥 Communication preferences error:', commPrefsError);
 
         setProfileData({
           first_name: alumni.first_name || '',
@@ -331,7 +327,7 @@ const ProfileEdit: React.FC = () => {
       if (updateError) throw updateError;
 
       // Communication preferences'ı ayrı tabloya kaydet
-      console.log('🔧 Saving preferences:', {
+      await supabase.from('communication_preferences').upsert({
         alumni_directory_visible: profileData.alumni_directory_visible,
         contact_info_visible: profileData.contact_info_visible,
         user_id: user.id,
@@ -344,8 +340,6 @@ const ProfileEdit: React.FC = () => {
         .select('id')
         .eq('user_id', user.id)
         .single();
-      
-      console.log('📋 Existing preferences:', existingPrefs);
 
       const prefsData = {
         user_id: user.id,
@@ -368,7 +362,6 @@ const ProfileEdit: React.FC = () => {
 
       if (existingPrefs) {
         // Güncelle
-        console.log('🔄 Updating existing preferences with:', prefsData);
         const { error: prefsError } = await supabase
           .from('communication_preferences')
           .update(prefsData)
@@ -378,10 +371,8 @@ const ProfileEdit: React.FC = () => {
           console.error('❌ Error updating preferences:', prefsError);
           throw prefsError;
         }
-        console.log('✅ Preferences updated successfully');
       } else {
         // Yeni kayıt oluştur
-        console.log('➕ Creating new preferences with:', prefsData);
         const { error: prefsError } = await supabase
           .from('communication_preferences')
           .insert(prefsData);
@@ -390,7 +381,6 @@ const ProfileEdit: React.FC = () => {
           console.error('❌ Error creating preferences:', prefsError);
           throw prefsError;
         }
-        console.log('✅ Preferences created successfully');
       }
 
       // Completion percentage'ı güncelle
@@ -1106,3 +1096,4 @@ const ProfileEdit: React.FC = () => {
 };
 
 export default ProfileEdit; 
+

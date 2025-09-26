@@ -81,9 +81,21 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       // Step 2: If user is an admin or moderator, we stop here. They can access everything.
       if (role === 'admin' || role === 'moderator') {
         console.log('Admin/Moderator role detected. No further checks needed.');
-        // Optional: Redirect to admin dashboard if they land on irrelevant pages
-        if (currentPath === '/' || currentPath === '/login') {
-            navigate('/dashboard');
+        
+        // İlk login kontrolü - sadece login sayfasından geliyorsa dashboard'a yönlendir
+        const isFirstLogin = localStorage.getItem(`first_login_${sUser.id}`);
+        console.log('Admin/Moderator - isFirstLogin:', isFirstLogin, 'currentPath:', currentPath);
+        
+        // Debug: localStorage'ı temizlemek için (geçici)
+        if (currentPath === '/' && isFirstLogin) {
+          console.log('Clearing first login flag for debugging');
+          localStorage.removeItem(`first_login_${sUser.id}`);
+        }
+        
+        if (!isFirstLogin && (currentPath === '/login' || currentPath.startsWith('/auth'))) {
+          console.log('First login detected for admin/moderator. Navigating to dashboard.');
+          localStorage.setItem(`first_login_${sUser.id}`, 'true');
+          navigate('/dashboard');
         }
         return;
       }
@@ -109,8 +121,19 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         console.log(`Profile found. Status: ${alumniProfile.admin_approval_status}`);
         switch (alumniProfile.admin_approval_status) {
           case 'approved':
-            if (currentPath === '/' || currentPath === '/login' || currentPath.startsWith('/auth')) {
-              console.log('Approved profile. Navigating to dashboard.');
+            // İlk login kontrolü - sadece login sayfasından geliyorsa dashboard'a yönlendir
+            const isFirstLoginAlumni = localStorage.getItem(`first_login_${sUser.id}`);
+            console.log('Alumni - isFirstLogin:', isFirstLoginAlumni, 'currentPath:', currentPath);
+            
+            // Debug: localStorage'ı temizlemek için (geçici)
+            if (currentPath === '/' && isFirstLoginAlumni) {
+              console.log('Clearing first login flag for debugging');
+              localStorage.removeItem(`first_login_${sUser.id}`);
+            }
+            
+            if (!isFirstLoginAlumni && (currentPath === '/login' || currentPath.startsWith('/auth'))) {
+              console.log('First login detected for approved alumni. Navigating to dashboard.');
+              localStorage.setItem(`first_login_${sUser.id}`, 'true');
               navigate('/dashboard');
             }
             break;
@@ -158,19 +181,14 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   // Login function
   const login = async ({ email, password }: any) => {
-    try {
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email,
-        password
-      });
-
-      if (error) throw error;
-      await initialize(); // Re-initialize auth state after login
-      return data;
-    } catch (error) {
-      console.error('Login error:', error);
-      return { data: null, error };
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) throw error;
+    await initialize();
+    // Successful login: always land on dashboard if coming from auth pages
+    if (location.pathname === '/login' || location.pathname.startsWith('/auth')) {
+      navigate('/dashboard');
     }
+    return data; // return supabase auth data directly (shape: { user, session })
   };
 
   // Register function

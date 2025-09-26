@@ -83,4 +83,4 @@ const Tarihce: React.FC = () => {
   );
 };
 
-export default Tarihce; 
+export default Tarihce;

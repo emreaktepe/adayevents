@@ -49,6 +49,7 @@ import AydinlatmaMetni from './pages/kurumsal/AydinlatmaMetni';
 
 // Protected Route Component
 import ProtectedRoute from './components/auth/ProtectedRoute';
+import DuesProtectedRoute from './components/auth/DuesProtectedRoute';
 
 function App() {
   return (
@@ -103,35 +104,63 @@ function App() {
             {/* Protected Routes - Alumni/Student Access */}
             <Route path="profile" element={
               <ProtectedRoute>
-                <AlumniProfile />
+                <DuesProtectedRoute>
+                  <AlumniProfile />
+                </DuesProtectedRoute>
               </ProtectedRoute>
             } />
             <Route path="alumni" element={
               <ProtectedRoute>
-                <AlumniDirectory />
+                <DuesProtectedRoute>
+                  <AlumniDirectory />
+                </DuesProtectedRoute>
               </ProtectedRoute>
             } />
             <Route path="alumni/view/:id" element={
               <ProtectedRoute>
-                <AlumniView />
+                <DuesProtectedRoute>
+                  <AlumniView />
+                </DuesProtectedRoute>
               </ProtectedRoute>
             } />
             <Route path="events" element={<Events />} />
-            <Route path="jobs" element={<Jobs />} />
-            <Route path="news" element={<News />} />
-            <Route path="news/:slug" element={<NewsDetail />} />
-            <Route path="forum" element={<Forum />} />
-            <Route path="forum/new" element={
+            <Route path="jobs" element={
               <ProtectedRoute>
-                <NewDiscussion />
+                <DuesProtectedRoute>
+                  <Jobs />
+                </DuesProtectedRoute>
               </ProtectedRoute>
             } />
-            <Route path="forum/:id" element={<DiscussionDetail />} />
+            <Route path="news" element={<News />} />
+            <Route path="news/:slug" element={<NewsDetail />} />
+            <Route path="forum" element={
+              <ProtectedRoute>
+                <DuesProtectedRoute>
+                  <Forum />
+                </DuesProtectedRoute>
+              </ProtectedRoute>
+            } />
+            <Route path="forum/new" element={
+              <ProtectedRoute>
+                <DuesProtectedRoute>
+                  <NewDiscussion />
+                </DuesProtectedRoute>
+              </ProtectedRoute>
+            } />
+            <Route path="forum/:id" element={
+              <ProtectedRoute>
+                <DuesProtectedRoute>
+                  <DiscussionDetail />
+                </DuesProtectedRoute>
+              </ProtectedRoute>
+            } />
             
             {/* Universal Dashboard Route - Role-based content */}
             <Route path="dashboard" element={
               <ProtectedRoute>
-                <UniversalDashboard />
+                <DuesProtectedRoute>
+                  <UniversalDashboard />
+                </DuesProtectedRoute>
               </ProtectedRoute>
             } />
             

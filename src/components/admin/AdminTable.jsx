@@ -136,4 +136,4 @@ AdminTable.propTypes = {
   isLoading: PropTypes.bool.isRequired,
 };
 
-export default AdminTable; 
+export default AdminTable;

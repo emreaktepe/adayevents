@@ -146,4 +146,4 @@ const AydinlatmaMetni: React.FC = () => {
   );
 };
 
-export default AydinlatmaMetni; 
+export default AydinlatmaMetni;

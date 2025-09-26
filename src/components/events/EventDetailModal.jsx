@@ -154,51 +154,7 @@ const EventDetailModal = ({ event, isRegistered, onClose, onRegister, onUnregist
             {/* Gradient Overlay */}
             <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
             
-            {/* Event Title & Meta - Bottom overlay */}
-            <div className="absolute bottom-0 left-0 right-0 p-8">
-              <div className="flex flex-wrap items-center gap-3 mb-4">
-                <span className={`inline-flex items-center px-4 py-2 rounded-full text-sm font-semibold ${typeInfo.color} backdrop-blur-sm`}>
-                  <TypeIcon className="w-4 h-4 mr-2" />
-                  {typeInfo.label}
-                </span>
-                <span className="inline-flex items-center px-4 py-2 rounded-full text-sm font-semibold bg-white/20 text-white backdrop-blur-sm">
-                  <CategoryIcon className="w-4 h-4 mr-2" />
-                  {categoryInfo.label}
-                </span>
-                {isRegistered && (
-                  <span className="inline-flex items-center px-4 py-2 rounded-full text-sm font-semibold bg-green-500/90 text-white backdrop-blur-sm">
-                    <CheckCircle className="w-4 h-4 mr-2" />
-                    Kayıtlısınız
-                  </span>
-                )}
-              </div>
-              <h1 className="text-4xl font-bold text-white mb-3 leading-tight">{event.title}</h1>
-              <div className="grid grid-cols-1 gap-3 mt-4">
-                <div className="flex items-center text-white/90">
-                  <Calendar className="w-5 h-5 mr-3" />
-                  <span className="font-medium">
-                    {format(new Date(event.start_date), 'dd MMMM yyyy, HH:mm', { locale: tr })}
-                  </span>
-                </div>
-                <div className="flex items-center text-white/90">
-                  <MapPin className="w-5 h-5 mr-3" />
-                  <span className="font-medium">
-                    {typeof event.location === 'string' ? event.location : 
-                     typeof event.location === 'object' && event.location?.address ? event.location.address :
-                     'Konum bilgisi yok'}
-                  </span>
-                </div>
-                {event.registration_required && (
-                  <div className="flex items-center text-white/90">
-                    <Users className="w-5 h-5 mr-3" />
-                    <span className="font-medium">
-                      {event.event_registrations?.length || 0} kişi kayıtlı
-                      {event.max_attendees && ` / ${event.max_attendees}`}
-                    </span>
-                  </div>
-                )}
-              </div>
-            </div>
+            {/* Left side now only displays visuals; text overlays moved to right panel */}
           </div>
 
           {/* Right Side - Content */}
@@ -303,6 +259,20 @@ const EventDetailModal = ({ event, isRegistered, onClose, onRegister, onUnregist
                           🎉 Kayıt Ol
                         </button>
                       </div>
+                    ) : (!user && event.type !== 'public' && canRegister) ? (
+                      <div className="text-center">
+                        <div className="inline-flex items-center justify-center w-12 h-12 bg-amber-100 rounded-full mb-3">
+                          <User className="w-6 h-6 text-amber-600" />
+                        </div>
+                        <h3 className="font-semibold text-gray-900 mb-1">Üye Girişi Gerekli</h3>
+                        <p className="text-gray-600 text-xs mb-3">Bu etkinliğe kayıt olmak için üye girişi yapmalısınız.</p>
+                        <button
+                          onClick={() => (window.location.href = '/login')}
+                          className="w-full bg-blue-600 text-white py-3 px-4 rounded-xl font-medium hover:bg-blue-700 transition-colors"
+                        >
+                          Giriş Yap
+                        </button>
+                      </div>
                     ) : (
                       <div className="text-center">
                         <div className="inline-flex items-center justify-center w-12 h-12 bg-gray-100 rounded-full mb-3">
@@ -340,6 +310,52 @@ const EventDetailModal = ({ event, isRegistered, onClose, onRegister, onUnregist
                         <span className="text-gray-600 text-sm">Tür</span>
                         <span className="font-semibold text-yellow-700 text-sm">{typeInfo.label}</span>
                       </div>
+                    </div>
+                  </div>
+
+                  {/* Moved from left overlay: Title & Meta at bottom of right panel */}
+                  <div className="mt-6 pt-6 border-t border-gray-100">
+                    <div className="flex flex-wrap items-center gap-3 mb-3">
+                      <span className={`inline-flex items-center px-3 py-1.5 rounded-full text-xs font-semibold ${typeInfo.color}`}>
+                        <TypeIcon className="w-4 h-4 mr-2" />
+                        {typeInfo.label}
+                      </span>
+                      <span className="inline-flex items-center px-3 py-1.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-700">
+                        <CategoryIcon className="w-4 h-4 mr-2" />
+                        {categoryInfo.label}
+                      </span>
+                      {isRegistered && (
+                        <span className="inline-flex items-center px-3 py-1.5 rounded-full text-xs font-semibold bg-green-100 text-green-700">
+                          <CheckCircle className="w-4 h-4 mr-2" />
+                          Kayıtlısınız
+                        </span>
+                      )}
+                    </div>
+                    <h1 className="text-2xl font-bold text-gray-900 mb-2 leading-tight">{event.title}</h1>
+                    <div className="grid grid-cols-1 gap-2">
+                      <div className="flex items-center text-gray-700">
+                        <Calendar className="w-5 h-5 mr-3 text-blue-500" />
+                        <span className="font-medium">
+                          {format(new Date(event.start_date), 'dd MMMM yyyy, HH:mm', { locale: tr })}
+                        </span>
+                      </div>
+                      <div className="flex items-center text-gray-700">
+                        <MapPin className="w-5 h-5 mr-3 text-blue-500" />
+                        <span className="font-medium">
+                          {typeof event.location === 'string' ? event.location :
+                           typeof event.location === 'object' && event.location?.address ? event.location.address :
+                           'Konum bilgisi yok'}
+                        </span>
+                      </div>
+                      {event.registration_required && (
+                        <div className="flex items-center text-gray-700">
+                          <Users className="w-5 h-5 mr-3 text-blue-500" />
+                          <span className="font-medium">
+                            {event.event_registrations?.length || 0} kişi kayıtlı
+                            {event.max_attendees && ` / ${event.max_attendees}`}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -476,6 +492,33 @@ const EventDetailModal = ({ event, isRegistered, onClose, onRegister, onUnregist
                 )
               )}
             </div>
+
+            {/* Bottom Right Action - Register Button */}
+            {!showRegistrationForm && (
+              <div className="sticky bottom-0 bg-white p-4 border-t border-gray-100">
+                {canRegister ? (
+                  <button
+                    onClick={
+                      user && userRole === 'alumni'
+                        ? handleAlumniRegister
+                        : (!user && event.type === 'public')
+                          ? () => setShowRegistrationForm(true)
+                          : () => (window.location.href = '/login')
+                    }
+                    className="w-full inline-flex items-center justify-center gap-2 py-3 px-6 rounded-xl text-white font-semibold bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 shadow-lg transition-all duration-200"
+                  >
+                    {(!user && event.type !== 'public') ? 'Giriş Yaparak Kayıt Olun' : '🎟️ Kayıt Ol'}
+                  </button>
+                ) : (
+                  <button
+                    disabled
+                    className="w-full inline-flex items-center justify-center gap-2 py-3 px-6 rounded-xl font-semibold bg-gray-100 text-gray-400 cursor-not-allowed"
+                  >
+                    Kayıt Kapalı
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -483,4 +526,4 @@ const EventDetailModal = ({ event, isRegistered, onClose, onRegister, onUnregist
   );
 };
 
-export default EventDetailModal; 
+export default EventDetailModal;

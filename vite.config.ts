@@ -11,7 +11,18 @@ export default defineConfig({
     },
   },
   build: {
-    sourcemap: true,
+    sourcemap: false, // Production'da sourcemap'i kapatın
+    minify: 'esbuild', // Terser yerine esbuild kullan (daha hızlı)
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          vendor: ['react', 'react-dom'],
+          supabase: ['@supabase/supabase-js'],
+          ui: ['@mui/material', '@mui/icons-material']
+        }
+      }
+    },
+    chunkSizeWarningLimit: 1000
   },
   server: {
     port: 5173,

@@ -7,14 +7,10 @@ export const getCVDownloadUrl = async (cvFilePath: string): Promise<string | nul
   try {
     if (!cvFilePath) return null;
 
-    console.log('Getting download URL for:', cvFilePath);
-
     // First try public URL since bucket is public
     const { data: publicData } = supabase.storage
       .from(CV_BUCKET_NAME)
       .getPublicUrl(cvFilePath);
-
-    console.log('Public URL:', publicData.publicUrl);
 
     // If public URL fails, try signed URL
     if (publicData.publicUrl) {
@@ -30,7 +26,6 @@ export const getCVDownloadUrl = async (cvFilePath: string): Promise<string | nul
       return null;
     }
 
-    console.log('Signed URL:', data.signedUrl);
     return data.signedUrl;
   } catch (error) {
     console.error('Error getting CV download URL:', error);
@@ -40,14 +35,11 @@ export const getCVDownloadUrl = async (cvFilePath: string): Promise<string | nul
 
 export const downloadCV = async (cvFilePath: string, applicantName?: string) => {
   try {
-    console.log('Downloading CV:', cvFilePath);
     const url = await getCVDownloadUrl(cvFilePath);
     if (!url) {
       alert('CV dosyası bulunamadı.');
       return;
     }
-
-    console.log('Download URL obtained:', url);
 
     // Create a temporary link to download the file
     const link = document.createElement('a');
@@ -72,14 +64,11 @@ export const downloadCV = async (cvFilePath: string, applicantName?: string) => 
 
 export const previewCV = async (cvFilePath: string) => {
   try {
-    console.log('Previewing CV:', cvFilePath);
     const url = await getCVDownloadUrl(cvFilePath);
     if (!url) {
       alert('CV dosyası bulunamadı.');
       return;
     }
-
-    console.log('Preview URL obtained:', url);
 
     // Open in new tab for preview
     window.open(url, '_blank');
@@ -128,3 +117,4 @@ export const getFileSize = async (cvFilePath: string): Promise<string | null> =>
     return null;
   }
 }; 
+

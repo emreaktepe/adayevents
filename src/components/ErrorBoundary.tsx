@@ -210,4 +210,4 @@ ${this.state.errorInfo?.componentStack}
   }
 }
 
-export default ErrorBoundary; 
+export default ErrorBoundary;

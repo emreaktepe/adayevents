@@ -39,4 +39,4 @@ const DisiplinKurulu: React.FC = () => {
   );
 };
 
-export default DisiplinKurulu; 
+export default DisiplinKurulu;

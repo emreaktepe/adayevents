@@ -40,103 +40,53 @@ const StatsSection: React.FC = () => {
 
   const fetchStats = async () => {
     try {
-      console.log('🏠 Fetching home stats...');
-      
-      // Debug: Check total alumni and their statuses (with RLS bypass)
-      const { count: totalAlumni, error: totalError } = await supabase
+      // Get total alumni count
+      const { count: totalAlumni } = await supabase
         .from('alumni')
         .select('*', { count: 'exact', head: true });
-      
-      const { data: statusCheck, error: statusError } = await supabase
-        .from('alumni')
-        .select('membership_status, admin_approval_status')
-        .limit(10);
-        
-      // Also try with service role if available
-      const { count: serviceCount, error: serviceError } = await supabase
-        .rpc('get_alumni_count_public');
-        
-      console.log('🔍 RLS Debug:', {
-        totalError,
-        statusError, 
-        serviceError,
-        user_session: supabase.auth.getSession()
-      });
-      
-      console.log('📊 Alumni Debug:', {
-        total: totalAlumni,
-        sample_statuses: statusCheck
-      });
 
       // Get alumni count - try different approaches
-      const { count: activeAlumni, error: activeError } = await supabase
+      const { count: activeAlumni } = await supabase
         .from('alumni')
         .select('*', { count: 'exact', head: true })
         .eq('membership_status', 'active');
         
-      const { count: approvedAlumni, error: approvedError } = await supabase
+      const { count: approvedAlumni } = await supabase
         .from('alumni')
         .select('*', { count: 'exact', head: true })
         .eq('admin_approval_status', 'approved');
-      
-      console.log('👥 Alumni Counts:', {
-        total: totalAlumni,
-        active_membership: activeAlumni,
-        approved_admin: approvedAlumni,
-        errors: { activeError, approvedError }
-      });
       
       // Use approved count if available, fallback to hardcoded based on DB status
       let alumniCount = approvedAlumni || activeAlumni || totalAlumni;
       
       // If all counts are 0 due to RLS, use known count from DB
       if (!alumniCount) {
-        console.log('🔄 Using fallback count due to RLS restrictions');
-        console.log('Errors:', { totalError, activeError, approvedError });
         alumniCount = 4; // Based on actual DB count provided by user
       }
 
       // Get job postings count
-      const { count: jobsCount, error: jobsError } = await supabase
+      const { count: jobsCount } = await supabase
         .from('job_postings')
         .select('*', { count: 'exact', head: true })
         .eq('status', 'active');
-      
-      if (jobsError) {
-        console.error('❌ Jobs count error:', jobsError);
-      } else {
-        console.log('✅ Jobs count:', jobsCount);
-      }
 
       // Get upcoming events count
-      const { count: eventsCount, error: eventsError } = await supabase
+      const { count: eventsCount } = await supabase
         .from('events')
         .select('*', { count: 'exact', head: true })
         .eq('status', 'published')
         .gte('start_date', new Date().toISOString());
-        
-      if (eventsError) {
-        console.error('❌ Events count error:', eventsError);
-      } else {
-        console.log('✅ Events count:', eventsCount);
-      }
 
       // Get published news count this month
       const startOfMonth = new Date();
       startOfMonth.setDate(1);
       startOfMonth.setHours(0, 0, 0, 0);
       
-      const { count: newsCount, error: newsError } = await supabase
+      const { count: newsCount } = await supabase
         .from('news')
         .select('*', { count: 'exact', head: true })
         .eq('status', 'published')
         .gte('published_at', startOfMonth.toISOString());
-        
-      if (newsError) {
-        console.error('❌ News count error:', newsError);
-      } else {
-        console.log('✅ News count:', newsCount);
-      }
 
       setStats(prev => prev.map(stat => {
         switch (stat.id) {
@@ -153,12 +103,7 @@ const StatsSection: React.FC = () => {
         }
       }));
     } catch (error: any) {
-      console.error('💥 Error fetching home stats:', {
-        message: error?.message,
-        details: error?.details,
-        hint: error?.hint,
-        code: error?.code
-      });
+      // Silently handle errors
     }
   };
 

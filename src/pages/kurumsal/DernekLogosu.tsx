@@ -121,4 +121,4 @@ const DernekLogosu: React.FC = () => {
   );
 };
 
-export default DernekLogosu; 
+export default DernekLogosu;
