@@ -129,27 +129,27 @@ const Hakkimizda: React.FC = () => {
           Derneğimizin güncel haberlerini ve etkinliklerini takip etmek için sosyal medya kanallarımızı ziyaret edebilirsiniz.
         </p>
         <div className="flex justify-center gap-6">
-          <a href="https://linkedin.com" target="_blank" rel="noopener noreferrer" 
+          <a href="https://www.linkedin.com/company/istanbul-bilgi-%C3%BCniversitesi-mezunlar-derne%C4%9Fi/" target="_blank" rel="noopener noreferrer" 
              className="flex flex-col items-center text-gray-400 hover:text-[#0077B5] transition-colors">
             <FaLinkedin className="h-8 w-8 mb-1" />
             <span className="text-xs">Linkedin</span>
           </a>
-          <a href="https://youtube.com" target="_blank" rel="noopener noreferrer"
+          <a href="https://www.youtube.com/channel/UC4-nwj9rZlGQFXRRLeVUagg" target="_blank" rel="noopener noreferrer"
              className="flex flex-col items-center text-gray-400 hover:text-[#FF0000] transition-colors">
             <FaYoutube className="h-8 w-8 mb-1" />
             <span className="text-xs">YouTube</span>
           </a>
-          <a href="https://instagram.com" target="_blank" rel="noopener noreferrer"
+          <a href="https://www.instagram.com/bilgimezun/" target="_blank" rel="noopener noreferrer"
              className="flex flex-col items-center text-gray-400 hover:text-[#E4405F] transition-colors">
             <FaInstagram className="h-8 w-8 mb-1" />
             <span className="text-xs">Instagram</span>
           </a>
-          <a href="https://x.com" target="_blank" rel="noopener noreferrer"
+          <a href="https://x.com/BilgiMezun" target="_blank" rel="noopener noreferrer"
              className="flex flex-col items-center text-gray-400 hover:text-black transition-colors">
             <FaXTwitter className="h-8 w-8 mb-1" />
             <span className="text-xs">X (Twitter)</span>
           </a>
-          <a href="https://spotify.com" target="_blank" rel="noopener noreferrer"
+          <a href="https://open.spotify.com/show/4c4FLo4C8spGSCORr5Gu8U" target="_blank" rel="noopener noreferrer"
              className="flex flex-col items-center text-gray-400 hover:text-[#1DB954] transition-colors">
             <FaSpotify className="h-8 w-8 mb-1" />
             <span className="text-xs">Spotify</span>

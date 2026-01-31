@@ -104,23 +104,23 @@ const Footer: React.FC = () => {
             <div className="mt-4">
               <h4 className="text-sm font-semibold text-[#E30613] mb-3">Sosyal Medya</h4>
               <div className="flex space-x-3">
-                <a href="https://linkedin.com" target="_blank" rel="noopener noreferrer" 
+                <a href="https://www.linkedin.com/company/istanbul-bilgi-%C3%BCniversitesi-mezunlar-derne%C4%9Fi/" target="_blank" rel="noopener noreferrer" 
                    className="text-[#E30613] hover:text-[#C00510] transition-colors">
                   <FaLinkedin size={20} />
                 </a>
-                <a href="https://youtube.com" target="_blank" rel="noopener noreferrer" 
+                <a href="https://www.youtube.com/channel/UC4-nwj9rZlGQFXRRLeVUagg" target="_blank" rel="noopener noreferrer" 
                    className="text-[#E30613] hover:text-[#C00510] transition-colors">
                   <FaYoutube size={20} />
                 </a>
-                <a href="https://instagram.com" target="_blank" rel="noopener noreferrer" 
+                <a href="https://www.instagram.com/bilgimezun/" target="_blank" rel="noopener noreferrer" 
                    className="text-[#E30613] hover:text-[#C00510] transition-colors">
                   <FaInstagram size={20} />
                 </a>
-                <a href="https://x.com" target="_blank" rel="noopener noreferrer" 
+                <a href="https://x.com/BilgiMezun" target="_blank" rel="noopener noreferrer" 
                    className="text-[#E30613] hover:text-[#C00510] transition-colors">
                   <FaXTwitter size={20} />
                 </a>
-                <a href="https://spotify.com" target="_blank" rel="noopener noreferrer" 
+                <a href="https://open.spotify.com/show/4c4FLo4C8spGSCORr5Gu8U" target="_blank" rel="noopener noreferrer" 
                    className="text-[#E30613] hover:text-[#C00510] transition-colors">
                   <FaSpotify size={20} />
                 </a>
