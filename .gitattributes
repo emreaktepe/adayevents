@@ -1,0 +1,41 @@
+# Git Attributes for better handling of files
+
+# Auto detect text files and normalize line endings to LF
+* text=auto eol=lf
+
+# Images
+*.jpg binary
+*.jpeg binary
+*.png binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.svg text
+
+# Documents
+*.pdf binary
+
+# Source code
+*.js text
+*.jsx text
+*.ts text
+*.tsx text
+*.json text
+*.css text
+*.html text
+*.md text
+*.sql text
+
+# Config files
+*.toml text
+*.yaml text
+*.yml text
+.gitignore text
+.gitattributes text
+
+# Archives
+*.zip binary
+*.tar binary
+*.gz binary
+
+

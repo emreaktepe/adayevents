@@ -56,13 +56,8 @@ const StatsSection: React.FC = () => {
         .select('*', { count: 'exact', head: true })
         .eq('admin_approval_status', 'approved');
       
-      // Use approved count if available, fallback to hardcoded based on DB status
-      let alumniCount = approvedAlumni || activeAlumni || totalAlumni;
-      
-      // If all counts are 0 due to RLS, use known count from DB
-      if (!alumniCount) {
-        alumniCount = 4; // Based on actual DB count provided by user
-      }
+      // Use approved count if available, fallback to active or total
+      const alumniCount = approvedAlumni || activeAlumni || totalAlumni || 0;
 
       // Get job postings count
       const { count: jobsCount } = await supabase

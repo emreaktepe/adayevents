@@ -21,7 +21,7 @@ var AssertionError = class extends Error {
    * @returns
    *   Instance.
    */
-  // eslint-disable-next-line max-params
+   
   constructor(message, actual, expected, operator, generated) {
     super(message);
     __publicField(

@@ -362,8 +362,11 @@ const PendingApproval: React.FC = () => {
                     <p className="font-medium text-amber-800 mb-2">Önemli Bilgilendirme:</p>
                     <p className="mb-2">
                       "Dernekler Kanununa göre üye olmamda herhangi bir sakınca yoktur. İlk sefere mahsus olmak üzere giriş 
-                      ödentisi olarak <strong>500 TL</strong> ve gelecek yılların Dernek Yönetim Kurulu tarafından belirlenecek aidatlarını 
+                      ödentisi olarak <strong>1.000 TL</strong> ve gelecek yılların Dernek Yönetim Kurulu tarafından belirlenecek aidatlarını 
                       ödemeyi kabul ve taahhüt ederim."
+                    </p>
+                    <p className="text-xs text-gray-500 mt-2">
+                      * Yıllık üyelik aidatı: 500 TL (mevcut üyeler için)
                     </p>
                   </div>
                 </div>
@@ -414,11 +417,11 @@ const PendingApproval: React.FC = () => {
                     </div>
 
                     <div className="bg-gray-50 p-4 rounded-lg">
-                      <label className="block text-sm font-medium text-gray-700 mb-1">Tutar</label>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Giriş Aidatı</label>
                       <div className="flex items-center justify-between">
-                        <span className="text-xl font-bold text-green-600">500 TL</span>
+                        <span className="text-xl font-bold text-green-600">1.000 TL</span>
                         <button
-                          onClick={() => copyToClipboard('500', 'amount')}
+                          onClick={() => copyToClipboard('1000', 'amount')}
                           className="text-blue-600 hover:text-blue-700"
                         >
                           {copiedField === 'amount' ? <CheckCircle className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
@@ -503,7 +506,7 @@ const PendingApproval: React.FC = () => {
                       Aidat Ödemenizi Yapın
                     </p>
                     <p className="text-sm text-green-700">
-                      500 TL giriş ödentisini yukarıdaki bilgilerle yapın
+                      1.000 TL giriş ödentisini yukarıdaki bilgilerle yapın
                     </p>
                   </div>
                 </div>
@@ -560,7 +563,7 @@ const PendingApproval: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <p className="text-sm font-medium text-gray-900">E-posta</p>
-                  <p className="text-sm text-blue-600">alumni@bilgi.edu.tr</p>
+                  <a href="mailto:info@bilgimezun.com" className="text-sm text-blue-600 hover:underline">info@bilgimezun.com</a>
                 </div>
                 <div>
                   <p className="text-sm font-medium text-gray-900">Telefon</p>

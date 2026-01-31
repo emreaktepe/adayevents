@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
 import { useAuthStore } from '../../store/authStore';
-// @ts-ignore
+// @ts-expect-error - Legacy JSX component without TypeScript types
 import JobApplicationForm from '../../components/jobs/JobApplicationForm.jsx';
 
 interface Job {
@@ -54,7 +53,7 @@ const Jobs: React.FC = () => {
     setLoading(true);
     try {
       
-      let query = supabase
+      const query = supabase
         .from('job_postings')
         .select(`
           id,

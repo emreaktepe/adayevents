@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Debug Real Registrations</title>
+</head>
+<body>
+    <h1>🔍 Debug Real Registrations</h1>
+    <button onclick="debugRealRegistrations()">Debug Real Registrations</button>
+    <div id="result"></div>
+
+    <script type="module">
+        async function debugRealRegistrations() {
+            const resultDiv = document.getElementById('result');
+            resultDiv.innerHTML = '🔄 Debugging real registrations...';
+            
+            try {
+                // Import Supabase
+                const { supabase } = await import('./src/lib/supabase.ts');
+                
+                // 1. Tüm event registrations'ları listele
+                resultDiv.innerHTML += '<br><br>📋 <strong>1. Tüm Event Registrations:</strong>';
+                const { data: allRegistrations, error: allRegError } = await supabase
+                    .from('event_registrations')
+                    .select(`
+                        id,
+                        event_id,
+                        user_id,
+                        name,
+                        email,
+                        phone,
+                        organization,
+                        events(title)
+                    `)
+                    .order('created_at', { ascending: false })
+                    .limit(10);
+                
+                if (allRegError) {
+                    resultDiv.innerHTML += `<br>❌ All registrations error: ${allRegError.message}`;
+                    return;
+                }
+                
+                resultDiv.innerHTML += `<br>📊 Found ${allRegistrations?.length || 0} total registrations`;
+                
+                allRegistrations?.forEach((reg, index) => {
+                    resultDiv.innerHTML += `<br>${index + 1}. Event: ${reg.events?.title || 'Unknown'}`;
+                    resultDiv.innerHTML += `<br>   • ID: ${reg.id}`;
+                    resultDiv.innerHTML += `<br>   • User ID: ${reg.user_id || 'Guest'}`;
+                    resultDiv.innerHTML += `<br>   • Name: ${reg.name || 'No name'}`;
+                    resultDiv.innerHTML += `<br>   • Email: ${reg.email || 'No email'}`;
+                    resultDiv.innerHTML += `<br>   • Phone: ${reg.phone || 'No phone'}`;
+                    resultDiv.innerHTML += '<br>';
+                });
+                
+                if (!allRegistrations || allRegistrations.length === 0) {
+                    resultDiv.innerHTML += '<br>❌ No registrations found at all!';
+                    return;
+                }
+                
+                // 2. User'lı kayıtları kontrol et
+                const userRegistrations = allRegistrations.filter(reg => reg.user_id);
+                resultDiv.innerHTML += `<br><br>👥 <strong>2. User-based Registrations:</strong> ${userRegistrations.length}`;
+                
+                if (userRegistrations.length > 0) {
+                    // User bilgilerini al
+                    const userIds = userRegistrations.map(reg => reg.user_id);
+                    const { data: users, error: usersError } = await supabase
+                        .from('users')
+                        .select('id, email')
+                        .in('id', userIds);
+                    
+                    if (usersError) {
+                        resultDiv.innerHTML += `<br>❌ Users error: ${usersError.message}`;
+                    } else {
+                        resultDiv.innerHTML += `<br>📧 Found ${users?.length || 0} user emails`;
+                        users?.forEach(user => {
+                            resultDiv.innerHTML += `<br>   • User ${user.id}: ${user.email}`;
+                        });
+                    }
+                    
+                    // Alumni bilgilerini al
+                    const { data: alumni, error: alumniError } = await supabase
+                        .from('alumni')
+                        .select('id, user_id, first_name, last_name')
+                        .in('user_id', userIds);
+                    
+                    if (alumniError) {
+                        resultDiv.innerHTML += `<br>❌ Alumni error: ${alumniError.message}`;
+                    } else {
+                        resultDiv.innerHTML += `<br>🎓 Found ${alumni?.length || 0} alumni records`;
+                        alumni?.forEach(alum => {
+                            resultDiv.innerHTML += `<br>   • ${alum.first_name} ${alum.last_name} (User: ${alum.user_id})`;
+                        });
+                    }
+                }
+                
+                // 3. Guest kayıtları kontrol et
+                const guestRegistrations = allRegistrations.filter(reg => !reg.user_id);
+                resultDiv.innerHTML += `<br><br>🏃 <strong>3. Guest Registrations:</strong> ${guestRegistrations.length}`;
+                
+                guestRegistrations.forEach(reg => {
+                    resultDiv.innerHTML += `<br>   • ${reg.name} (${reg.email})`;
+                });
+                
+                // 4. EmailService test et
+                if (allRegistrations.length > 0) {
+                    const testEventId = allRegistrations[0].event_id;
+                    const testEventTitle = allRegistrations[0].events?.title || 'Unknown';
+                    
+                    resultDiv.innerHTML += `<br><br>📧 <strong>4. EmailService Test for "${testEventTitle}":</strong>`;
+                    
+                    const { emailService } = await import('./src/services/emailService.ts');
+                    
+                    try {
+                        const recipients = await emailService.getEventRecipients(testEventId);
+                        resultDiv.innerHTML += `<br>✅ EmailService found ${recipients.length} recipients`;
+                        
+                        recipients.forEach(recipient => {
+                            resultDiv.innerHTML += `<br>   • ${recipient.name} (${recipient.email}) - Type: ${recipient.type}`;
+                        });
+                        
+                        if (recipients.length === 0) {
+                            resultDiv.innerHTML += '<br>❌ EmailService returned 0 recipients!';
+                            resultDiv.innerHTML += '<br>💡 This is the problem - check EmailService logic';
+                        }
+                        
+                    } catch (emailError) {
+                        resultDiv.innerHTML += `<br>❌ EmailService error: ${emailError.message}`;
+                    }
+                }
+                
+            } catch (error) {
+                resultDiv.innerHTML += `<br>❌ Error: ${error.message}`;
+                console.error('Debug error:', error);
+            }
+        }
+        
+        // Make function global
+        window.debugRealRegistrations = debugRealRegistrations;
+    </script>
+</body>
+</html>
+
+

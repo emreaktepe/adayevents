@@ -1,120 +1,166 @@
 import React from 'react';
-import { Download, Image, Palette } from 'lucide-react';
+import { Download } from 'lucide-react';
+
+interface LogoItem {
+  name: string;
+  displayName: string;
+  orientation: 'Dikey' | 'Yatay' | 'Kare';
+  variant: 'Standart' | '1600×900' | 'Kare';
+  bgColor?: string;
+}
 
 const DernekLogosu: React.FC = () => {
+  const logos: LogoItem[] = [
+    { name: 'logobeyaz.jpeg', displayName: 'Logo Beyaz', orientation: 'Dikey', variant: 'Standart' },
+    { name: 'logobeyaz2.jpeg', displayName: 'Logo Beyaz 2', orientation: 'Dikey', variant: 'Standart' },
+    { name: 'logobeyaz3.jpeg', displayName: 'Logo Beyaz 3', orientation: 'Dikey', variant: 'Standart' },
+    { name: 'logokare.jpeg', displayName: 'Logo Kare', orientation: 'Kare', variant: 'Kare' },
+    { name: 'logokırmızı.jpeg', displayName: 'Logo Kırmızı', orientation: 'Dikey', variant: 'Standart', bgColor: 'bg-[#E30613]' },
+    { name: 'logokırmızı2.jpeg', displayName: 'Logo Kırmızı 2', orientation: 'Dikey', variant: 'Standart', bgColor: 'bg-[#E30613]' },
+    { name: 'logokırmızı3.jpeg', displayName: 'Logo Kırmızı 3', orientation: 'Dikey', variant: 'Standart', bgColor: 'bg-[#E30613]' },
+    { name: 'logokırmızı4.jpeg', displayName: 'Logo Kırmızı 4', orientation: 'Dikey', variant: 'Standart', bgColor: 'bg-[#E30613]' },
+    { name: 'logokırmızıyatay.jpeg', displayName: 'Logo Kırmızı Yatay', orientation: 'Yatay', variant: 'Standart', bgColor: 'bg-[#E30613]' },
+    { name: 'logosiyah.jpeg', displayName: 'Logo Siyah', orientation: 'Dikey', variant: 'Standart', bgColor: 'bg-black' },
+    { name: 'logosiyah2.jpeg', displayName: 'Logo Siyah 2', orientation: 'Dikey', variant: 'Standart', bgColor: 'bg-black' },
+    { name: 'logosiyah3.jpeg', displayName: 'Logo Siyah 3', orientation: 'Dikey', variant: 'Standart', bgColor: 'bg-black' },
+    { name: 'yatay.jpeg', displayName: 'Logo Yatay', orientation: 'Yatay', variant: 'Standart' },
+    { name: 'yatay1600x900.jpeg', displayName: 'Logo Yatay HD', orientation: 'Yatay', variant: '1600×900' },
+    { name: 'yatay1600x900kırmızı.jpeg', displayName: 'Logo Yatay HD Kırmızı', orientation: 'Yatay', variant: '1600×900', bgColor: 'bg-[#E30613]' },
+    { name: 'yataybeyaz.jpeg', displayName: 'Logo Yatay Beyaz', orientation: 'Yatay', variant: 'Standart' },
+    { name: 'yataybeyaz1921x1081.jpeg', displayName: 'Logo Yatay Beyaz HD', orientation: 'Yatay', variant: '1600×900' },
+    { name: 'yataykırmızı.jpeg', displayName: 'Logo Yatay Kırmızı', orientation: 'Yatay', variant: 'Standart', bgColor: 'bg-[#E30613]' },
+  ];
+
+  const handleDownload = (fileName: string) => {
+    const link = document.createElement('a');
+    link.href = `/logolar/${fileName}`;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
   return (
-    <div className="max-w-7xl mx-auto py-12 px-4 sm:px-6 lg:px-8">
-      <div className="text-center">
-        <h1 className="text-4xl font-extrabold text-gray-900 sm:text-5xl sm:tracking-tight lg:text-6xl">
-          Dernek Logosu
+    <div className="max-w-5xl mx-auto py-12 px-4 sm:px-6 lg:px-8">
+      {/* Title */}
+      <div className="text-center mb-10">
+        <h1 className="text-4xl font-extrabold text-gray-900 mb-4">
+          Dernek Logoları
         </h1>
-        <p className="mt-5 max-w-xl mx-auto text-xl text-gray-500">
-          Bilgi Alumni kimliğimizi temsil eden logo ve kullanım kılavuzu
+        <p className="text-gray-500 text-lg">
+          Bilgi Mezunlar Derneği kimliğimizi temsil eden logolar ve kullanım kılavuzu
         </p>
       </div>
 
-      <div className="mt-12">
-        {/* Logo Gösterimi */}
-        <div className="bg-white shadow overflow-hidden sm:rounded-lg mb-8">
-          <div className="px-6 py-8 text-center">
-            <div className="flex justify-center mb-6">
-              <div className="h-32 w-32 rounded-full bg-primary flex items-center justify-center text-white font-bold text-4xl shadow-lg">
-                BÜ
+      {/* Logo Galerisi */}
+      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 mb-8">
+        <h2 className="text-xl font-bold text-gray-900 mb-6">Logo Galerisi</h2>
+        
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+          {logos.map((logo, index) => (
+            <div key={index} className="bg-white rounded-xl border-2 border-gray-100 hover:border-[#E30613] transition-all duration-200 overflow-hidden">
+              <div className={`aspect-square ${logo.bgColor || 'bg-gray-50'} flex items-center justify-center overflow-hidden`}>
+                <img 
+                  src={`/logolar/${logo.name}`} 
+                  alt={logo.displayName}
+                  className="w-full h-full object-contain p-3"
+                  onError={(e) => {
+                    const target = e.target as HTMLImageElement;
+                    target.style.display = 'none';
+                    target.parentElement!.innerHTML = '<div class="text-gray-400 text-4xl">B</div>';
+                  }}
+                />
+              </div>
+              <div className="p-3">
+                <p className="text-sm font-semibold text-gray-800 mb-1 text-center">
+                  {logo.displayName}
+                </p>
+                <div className="flex justify-center gap-1 mb-2">
+                  <span className="text-xs text-[#E30613] bg-red-50 px-2 py-0.5 rounded-full">
+                    {logo.orientation}
+                  </span>
+                  <span className="text-xs text-gray-500 bg-gray-100 px-2 py-0.5 rounded-full">
+                    {logo.variant}
+                  </span>
+                </div>
+                <button
+                  onClick={() => handleDownload(logo.name)}
+                  className="w-full bg-[#E30613] text-white py-2 px-3 rounded-lg hover:bg-[#C00510] transition-colors text-sm font-medium flex items-center justify-center"
+                >
+                  <Download className="h-4 w-4 mr-2" />
+                  İndir
+                </button>
               </div>
             </div>
-            <h2 className="text-2xl font-bold text-gray-900 mb-2">Bilgi Alumni</h2>
-            <p className="text-gray-600">Bilgi Üniversitesi Mezunlar Derneği</p>
-          </div>
+          ))}
         </div>
+      </div>
 
-        {/* Logo Bilgileri */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 mb-8">
-          <div className="bg-white rounded-lg shadow-lg p-6">
-            <div className="flex items-center mb-4">
-              <Palette className="h-8 w-8 text-blue-600" />
-              <h3 className="ml-3 text-xl font-semibold text-gray-900">Renk Paleti</h3>
-            </div>
-            <div className="space-y-3">
-              <div className="flex items-center">
-                <div className="w-6 h-6 rounded bg-blue-600 mr-3"></div>
-                <span className="text-gray-700">Ana Mavi: #2563EB</span>
-              </div>
-              <div className="flex items-center">
-                <div className="w-6 h-6 rounded bg-gray-600 mr-3"></div>
-                <span className="text-gray-700">Koyu Gri: #4B5563</span>
-              </div>
-              <div className="flex items-center">
-                <div className="w-6 h-6 rounded bg-white border mr-3"></div>
-                <span className="text-gray-700">Beyaz: #FFFFFF</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-lg shadow-lg p-6">
-            <div className="flex items-center mb-4">
-              <Image className="h-8 w-8 text-green-600" />
-              <h3 className="ml-3 text-xl font-semibold text-gray-900">Kullanım Alanları</h3>
-            </div>
-            <ul className="text-gray-600 space-y-2">
-              <li>• Resmi evraklar</li>
-              <li>• Web sitesi</li>
-              <li>• Sosyal medya</li>
-              <li>• Etkinlik materyalleri</li>
-              <li>• Promosyon ürünleri</li>
+      {/* Kullanım Kılavuzu */}
+      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 mb-8">
+        <h2 className="text-xl font-bold text-gray-900 mb-6">Logo Kullanım Kılavuzu</h2>
+        
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+          <div className="bg-green-50 p-5 rounded-xl border border-green-200">
+            <h3 className="text-lg font-semibold text-green-800 mb-3 flex items-center">
+              <span className="text-xl mr-2">✓</span> Doğru Kullanım
+            </h3>
+            <ul className="space-y-2 text-green-700 text-sm">
+              <li className="flex items-start">
+                <span className="mr-2">•</span>
+                <span>Logo her zaman orijinal orantılarında kullanılmalıdır</span>
+              </li>
+              <li className="flex items-start">
+                <span className="mr-2">•</span>
+                <span>Yeterli beyaz alan (minimum %10) bırakılmalıdır</span>
+              </li>
+              <li className="flex items-start">
+                <span className="mr-2">•</span>
+                <span>Orijinal renk ve tasarım korunmalıdır</span>
+              </li>
+              <li className="flex items-start">
+                <span className="mr-2">•</span>
+                <span>Yüksek çözünürlüklü dosyalar kullanılmalıdır</span>
+              </li>
             </ul>
           </div>
 
-          <div className="bg-white rounded-lg shadow-lg p-6">
-            <div className="flex items-center mb-4">
-              <Download className="h-8 w-8 text-purple-600" />
-              <h3 className="ml-3 text-xl font-semibold text-gray-900">İndirme</h3>
-            </div>
-            <div className="space-y-3">
-              <button className="w-full bg-blue-600 text-white py-2 px-4 rounded hover:bg-blue-700 transition-colors">
-                PNG Formatı
-              </button>
-              <button className="w-full bg-green-600 text-white py-2 px-4 rounded hover:bg-green-700 transition-colors">
-                SVG Formatı
-              </button>
-              <button className="w-full bg-purple-600 text-white py-2 px-4 rounded hover:bg-purple-700 transition-colors">
-                AI Formatı
-              </button>
-            </div>
+          <div className="bg-red-50 p-5 rounded-xl border border-red-200">
+            <h3 className="text-lg font-semibold text-[#E30613] mb-3 flex items-center">
+              <span className="text-xl mr-2">✗</span> Yapılmaması Gerekenler
+            </h3>
+            <ul className="space-y-2 text-gray-700 text-sm">
+              <li className="flex items-start">
+                <span className="mr-2">•</span>
+                <span>Logoyu deforme etmek veya esnetmek</span>
+              </li>
+              <li className="flex items-start">
+                <span className="mr-2">•</span>
+                <span>Yetkisiz renk değişiklikleri yapmak</span>
+              </li>
+              <li className="flex items-start">
+                <span className="mr-2">•</span>
+                <span>Logo üzerine başka öğeler eklemek</span>
+              </li>
+              <li className="flex items-start">
+                <span className="mr-2">•</span>
+                <span>Logoyu düşük çözünürlükte kullanmak</span>
+              </li>
+              <li className="flex items-start">
+                <span className="mr-2">•</span>
+                <span>İzin almadan ticari amaçla kullanmak</span>
+              </li>
+            </ul>
           </div>
         </div>
 
-        {/* Kullanım Kılavuzu */}
-        <div className="bg-white shadow overflow-hidden sm:rounded-lg">
-          <div className="px-6 py-8">
-            <h2 className="text-2xl font-bold text-gray-900 mb-6">Logo Kullanım Kılavuzu</h2>
-            
-            <div className="prose prose-lg max-w-none">
-              <h3 className="text-xl font-semibold text-gray-800 mb-3">Doğru Kullanım</h3>
-              <ul className="list-disc list-inside text-gray-600 mb-6">
-                <li>Logo her zaman orijinal orantılarında kullanılmalıdır</li>
-                <li>Minimum boyut 24px yükseklik olmalıdır</li>
-                <li>Logo etrafında yeterli boşluk bırakılmalıdır</li>
-                <li>Belirtilen renk paletinden sapılmamalıdır</li>
-              </ul>
-
-              <h3 className="text-xl font-semibold text-gray-800 mb-3">Yapılmaması Gerekenler</h3>
-              <ul className="list-disc list-inside text-gray-600 mb-6">
-                <li>Logoyu deforme etmek veya esnetmek</li>
-                <li>Yetkisiz renk değişiklikleri yapmak</li>
-                <li>Logo üzerine başka öğeler eklemek</li>
-                <li>Logoyu düşük çözünürlükte kullanmak</li>
-                <li>Logo izni olmadan ticari amaçla kullanmak</li>
-              </ul>
-
-              <div className="bg-amber-50 p-6 rounded-lg">
-                <h3 className="text-xl font-semibold text-amber-800 mb-3">İzin Gereklidir</h3>
-                <p className="text-amber-700">
-                  Dernek logosu, ticari amaçlı kullanımlar için yazılı izin gerektirir. 
-                  Kullanım izni için <strong>logo@bilgialumni.org</strong> adresine başvurabilirsiniz.
-                </p>
-              </div>
-            </div>
-          </div>
+        <div className="bg-amber-50 p-5 rounded-xl border border-amber-200">
+          <h3 className="text-lg font-semibold text-amber-800 mb-2">Önemli Uyarı</h3>
+          <p className="text-amber-700 text-sm leading-relaxed">
+            Dernek logosu, derneğimizin kurumsal kimliğinin bir parçasıdır. Ticari amaçlı 
+            kullanımlar için yazılı izin gereklidir. Kullanım izni ve detaylı bilgi için 
+            <strong className="mx-1">info@bilgimezun.com</strong> adresine başvurabilirsiniz.
+          </p>
         </div>
       </div>
     </div>

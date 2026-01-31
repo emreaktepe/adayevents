@@ -190,8 +190,30 @@ const Events = () => {
       console.log('supabase auth user:', authUser);
       console.log('supabase auth user.id:', authUser?.id);
       
-      // Check if already registered (only for logged-in users)
+      // Get event details to check event type
+      const { data: eventData, error: eventError } = await supabase
+        .from('events')
+        .select('type, title')
+        .eq('id', eventId)
+        .single();
+
+      if (eventError) throw eventError;
+
+      // Check if event is members-only and user is not logged in
+      if (eventData.type === 'members_only' && !authUser) {
+        alert('Bu etkinlik sadece üyeler içindir. Lütfen giriş yapın.');
+        return;
+      }
+
+      // Check if event is private
+      if (eventData.type === 'private' && !authUser) {
+        alert('Bu etkinlik özel davetlidir. Lütfen giriş yapın.');
+        return;
+      }
+      
+      // Check if already registered
       if (authUser) {
+        // For logged-in users, check by user_id
         const { data: existingRegistration } = await supabase
           .from('event_registrations')
           .select('id')
@@ -203,6 +225,20 @@ const Events = () => {
           alert('Bu etkinliğe zaten kayıtlısınız.');
           return;
         }
+      } else if (formData.email) {
+        // For guest users, check by email
+        const { data: existingRegistration } = await supabase
+          .from('event_registrations')
+          .select('id')
+          .eq('event_id', eventId)
+          .eq('email', formData.email)
+          .is('user_id', null)
+          .maybeSingle();
+
+        if (existingRegistration) {
+          alert('Bu e-posta adresi ile bu etkinliğe zaten kayıt yapılmış.');
+          return;
+        }
       }
 
       // Prepare registration data
@@ -210,12 +246,22 @@ const Events = () => {
         event_id: eventId,
         notes: formData.additional_notes || null
       };
-      if (authUser?.id) {
-        registrationData.user_id = authUser.id;
-      }
 
-      // Add guest registration fields if user is not logged in
-      if (!authUser && formData.name) {
+      if (authUser?.id) {
+        // Logged-in user registration
+        registrationData.user_id = authUser.id;
+      } else {
+        // Guest registration (only for public events)
+        if (eventData.type !== 'public') {
+          alert('Misafir kayıtları sadece herkese açık etkinlikler için geçerlidir.');
+          return;
+        }
+        
+        if (!formData.name || !formData.email) {
+          alert('Misafir kaydı için ad soyad ve e-posta gereklidir.');
+          return;
+        }
+        
         registrationData.name = formData.name;
         registrationData.email = formData.email;
         registrationData.phone = formData.phone;

@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Debug RPC Function</title>
+</head>
+<body>
+    <h1>🔧 Debug RPC Function</h1>
+    <button onclick="debugRPC()">Debug RPC Function</button>
+    <div id="result"></div>
+
+    <script type="module">
+        async function debugRPC() {
+            const resultDiv = document.getElementById('result');
+            resultDiv.innerHTML = '🔄 Testing RPC function...';
+            
+            try {
+                // Import Supabase
+                const { supabase } = await import('./src/lib/supabase.ts');
+                
+                // Test with specific event and recipients from the screenshot
+                const eventId = '00284cd6-b8f0-4fe0-80a5-14e5033ec6af'; // Alumni Networking Gecesi
+                const recipientIds = [
+                    '6d19a6e6-c48f-4afd-99bf-c8b7ee3f856c', // Emre A
+                    'd42864d8-24a2-4910-9f45-c7c73ff1daad'  // hakan ozturk
+                ];
+                
+                resultDiv.innerHTML += `<br><br>📋 <strong>Test Parameters:</strong>`;
+                resultDiv.innerHTML += `<br>Event ID: ${eventId}`;
+                resultDiv.innerHTML += `<br>Recipient IDs: [${recipientIds.join(', ')}]`;
+                
+                // Call RPC function
+                resultDiv.innerHTML += '<br><br>🔧 <strong>Calling RPC Function:</strong>';
+                
+                const { data: rpcResult, error: rpcError } = await supabase.rpc('send_event_emails', {
+                    event_id: eventId,
+                    recipient_ids: recipientIds,
+                    email_subject: 'Test Email Subject',
+                    email_content: '<h1>Test</h1>',
+                    email_type: 'event_notification'
+                });
+                
+                if (rpcError) {
+                    resultDiv.innerHTML += `<br>❌ RPC Error: ${rpcError.message}`;
+                    resultDiv.innerHTML += `<br>💡 You need to run the fix_email_function.sql in Supabase Dashboard`;
+                    return;
+                }
+                
+                resultDiv.innerHTML += '<br>✅ RPC Call Successful!';
+                resultDiv.innerHTML += `<br><br>📊 <strong>RPC Result:</strong>`;
+                resultDiv.innerHTML += `<pre>${JSON.stringify(rpcResult, null, 2)}</pre>`;
+                
+                if (rpcResult.success && rpcResult.recipients && rpcResult.recipients.length > 0) {
+                    resultDiv.innerHTML += `<br>🎉 <strong>SUCCESS!</strong> Found ${rpcResult.recipients.length} recipients:`;
+                    rpcResult.recipients.forEach((recipient, index) => {
+                        resultDiv.innerHTML += `<br>${index + 1}. ${recipient.name} (${recipient.email}) - ${recipient.type}`;
+                    });
+                    
+                    resultDiv.innerHTML += '<br><br>✅ RPC function is working correctly!';
+                    resultDiv.innerHTML += '<br>💡 Admin panel should work now.';
+                    
+                } else {
+                    resultDiv.innerHTML += '<br>❌ <strong>PROBLEM:</strong> RPC returned no recipients';
+                    resultDiv.innerHTML += '<br>💡 You need to run fix_email_function.sql in Supabase Dashboard';
+                    
+                    // Show the SQL to run
+                    resultDiv.innerHTML += '<br><br>📝 <strong>Run this SQL in Supabase Dashboard:</strong>';
+                    resultDiv.innerHTML += '<br><textarea readonly style="width:100%;height:200px;">-- Copy this SQL and run it in Supabase Dashboard SQL Editor\n\n';
+                    resultDiv.innerHTML += 'CREATE OR REPLACE FUNCTION send_event_emails(\n';
+                    resultDiv.innerHTML += '  event_id UUID,\n';
+                    resultDiv.innerHTML += '  recipient_ids TEXT[],\n';
+                    resultDiv.innerHTML += '  email_subject TEXT DEFAULT NULL,\n';
+                    resultDiv.innerHTML += '  email_content TEXT DEFAULT NULL,\n';
+                    resultDiv.innerHTML += '  email_type TEXT DEFAULT \'event_notification\'\n';
+                    resultDiv.innerHTML += ')\n';
+                    resultDiv.innerHTML += 'RETURNS JSON\n';
+                    resultDiv.innerHTML += 'LANGUAGE plpgsql\n';
+                    resultDiv.innerHTML += 'SECURITY DEFINER\n';
+                    resultDiv.innerHTML += 'AS $$\n';
+                    resultDiv.innerHTML += '-- See fix_email_function.sql for full code\n';
+                    resultDiv.innerHTML += '$$;</textarea>';
+                }
+                
+            } catch (error) {
+                resultDiv.innerHTML += `<br>❌ Error: ${error.message}`;
+                console.error('Debug error:', error);
+            }
+        }
+        
+        // Make function global
+        window.debugRPC = debugRPC;
+    </script>
+</body>
+</html>
+
+

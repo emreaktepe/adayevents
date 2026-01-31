@@ -1,17 +1,21 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabaseClient';
+import LegalTextModal from './LegalTextModal';
+import { KVKKText, TermsAndConditionsText, PrivacyPolicyText } from './LegalTexts';
 
 interface FormData {
   firstName: string;
   lastName: string;
   phoneNumber: string;
   birthDate: string;
+  gender: string;
   nationality: string;
   tcNo: string;
   company: string;
   jobTitle: string;
-  educationLevel: string;
+  faculty: string;
+  degree: string;
   department: string;
   graduationYear: string;
   referenceMemberIDs: string[];
@@ -94,16 +98,23 @@ const QuickOnboardingForm: React.FC = () => {
   const [error, setError] = useState<string>('');
   const [success, setSuccess] = useState<string>('');
   
+  // Modal states for legal texts
+  const [showKVKKModal, setShowKVKKModal] = useState(false);
+  const [showTermsModal, setShowTermsModal] = useState(false);
+  const [showPrivacyModal, setShowPrivacyModal] = useState(false);
+  
   const [formData, setFormData] = useState<FormData>({
     firstName: '',
     lastName: '',
     phoneNumber: '',
     birthDate: '',
+    gender: '',
     nationality: 'Türkiye',
     tcNo: '',
     company: '',
     jobTitle: '',
-    educationLevel: 'bachelor',
+    faculty: '',
+    degree: '',
     department: '',
     graduationYear: '',
     referenceMemberIDs: [],
@@ -138,11 +149,13 @@ const QuickOnboardingForm: React.FC = () => {
             lastName: existingAlumni.last_name || '',
             phoneNumber: existingAlumni.phone_number || '',
             birthDate: existingAlumni.birth_date || '',
+            gender: existingAlumni.gender || '',
             nationality: existingAlumni.nationality || '',
             tcNo: existingAlumni.tc_no || '',
             company: existingAlumni.current_job?.company || '',
             jobTitle: existingAlumni.current_job?.title || '',
-            educationLevel: existingAlumni.education_level || 'bachelor',
+            faculty: existingAlumni.faculty || '',
+            degree: existingAlumni.degree || '',
             department: existingAlumni.department || '',
             graduationYear: existingAlumni.graduation_year?.toString() || '',
             referenceMemberIDs: existingAlumni.reference_member_ids ? (() => {
@@ -200,15 +213,43 @@ const QuickOnboardingForm: React.FC = () => {
     setFormData(prev => ({ ...prev, [fieldName]: file }));
   };
 
-  const downloadMembershipForm = () => {
-    // Create a download link for the membership form
-    const link = document.createElement('a');
-    link.href = '/Bilgi Mezun Üyelik Formu.pdf';
-    link.download = 'Bilgi Mezun Üyelik Formu.pdf';
-    link.target = '_blank';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+  const downloadMembershipForm = async () => {
+    try {
+      // Önce dosyanın var olup olmadığını kontrol et
+      const response = await fetch('/uye_basvuru_formu.pdf', { method: 'HEAD' });
+      
+      if (!response.ok) {
+        throw new Error('Dosya bulunamadı');
+      }
+
+      // Dosya varsa indirme linkini oluştur
+      const link = document.createElement('a');
+      link.href = '/uye_basvuru_formu.pdf';
+      link.download = 'Uye_Basvuru_Formu.pdf';
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      
+      // Force download attribute
+      link.setAttribute('download', 'Uye_Basvuru_Formu.pdf');
+      
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      
+      console.log('✅ PDF başarıyla indirildi');
+      
+    } catch (error) {
+      console.error('❌ Form indirme hatası:', error);
+      
+      // Fallback: Yeni sekmede aç
+      try {
+        window.open('/uye_basvuru_formu.pdf', '_blank');
+        console.log('📄 PDF yeni sekmede açıldı');
+      } catch (fallbackError) {
+        console.error('❌ Fallback hatası:', fallbackError);
+        alert('Üyelik formu indirilemedi. Lütfen sayfayı yenileyin ve tekrar deneyin.');
+      }
+    }
   };
 
   // Belgeleri Supabase Storage'a yükle
@@ -338,11 +379,10 @@ const QuickOnboardingForm: React.FC = () => {
     setError('');
 
     try {
-      // Validation
+      // Validation - Zorunlu alanlar: ad-soyad-telefon-doğum tarihi-cinsiyet-tc kimlik no-uyruk-fakülte-derece-bölüm-mezuniyet yılı
       const requiredFields = [
-        'firstName', 'lastName', 'phoneNumber', 'birthDate', 'nationality', 'tcNo',
-        'company', 'jobTitle', 'educationLevel', 'department', 'graduationYear',
-        'referenceMemberIDs'
+        'firstName', 'lastName', 'phoneNumber', 'birthDate', 'gender', 'nationality', 'tcNo',
+        'faculty', 'degree', 'department', 'graduationYear', 'referenceMemberIDs'
       ];
 
       const missingFields = requiredFields.filter(field => {
@@ -355,10 +395,17 @@ const QuickOnboardingForm: React.FC = () => {
         throw new Error(`Eksik alanlar: ${missingFields.join(', ')}`);
       }
 
-      // Validate references
+      // Validate references - BM+YY+NNNN formatı (örn: BM25001)
       const validRefs = formData.referenceMemberIDs.filter(ref => ref.trim() !== '');
       if (validRefs.length === 0) {
         throw new Error('En az bir referans üye ID girmelisiniz');
+      }
+
+      // Referans formatı doğrulaması: BM + 2 haneli yıl + 4 haneli sayı
+      const referencePattern = /^BM\d{2}\d{4}$/;
+      const invalidRefs = validRefs.filter(ref => !referencePattern.test(ref.trim()));
+      if (invalidRefs.length > 0) {
+        throw new Error(`Geçersiz referans formatı: ${invalidRefs.join(', ')}. Format: BM + yıl + numara (örn: BM250001)`);
       }
 
       if (!formData.kvkkAccepted || !formData.termsConditionsAccepted) {
@@ -402,16 +449,18 @@ const QuickOnboardingForm: React.FC = () => {
             last_name: formData.lastName,
             phone_number: formData.phoneNumber,
             birth_date: formData.birthDate,
+            gender: formData.gender,
             nationality: formData.nationality,
             tc_no: formData.tcNo,
             current_job: {
               company: formData.company,
               title: formData.jobTitle
             },
-            education_level: formData.educationLevel,
+            faculty: formData.faculty,
+            degree: formData.degree,
             department: formData.department,
             graduation_year: parseInt(formData.graduationYear),
-                            reference_member_ids: JSON.stringify(formData.referenceMemberIDs),
+            reference_member_ids: JSON.stringify(formData.referenceMemberIDs),
             admin_approval_status: newApprovalStatus,
             onboarding_status: 'completed',
             onboarding_completed_at: new Date().toISOString(),
@@ -449,13 +498,15 @@ const QuickOnboardingForm: React.FC = () => {
           last_name: formData.lastName,
           phone_number: formData.phoneNumber,
           birth_date: formData.birthDate,
+          gender: formData.gender,
           nationality: formData.nationality,
           tc_no: formData.tcNo,
           current_job: {
             company: formData.company,
             title: formData.jobTitle
           },
-          education_level: formData.educationLevel,
+          faculty: formData.faculty,
+          degree: formData.degree,
           department: formData.department,
           graduation_year: parseInt(formData.graduationYear),
           reference_member_ids: JSON.stringify(formData.referenceMemberIDs),
@@ -470,16 +521,34 @@ const QuickOnboardingForm: React.FC = () => {
             p_profile_data: profileData
           });
 
+        console.log('Function result:', functionResult);
+
         if (functionError) {
           console.error('Safe profile creation error:', functionError);
           throw new Error(`Profil oluşturulamadı: ${functionError.message}`);
         }
 
+        if (!functionResult || !functionResult.success) {
+          console.error('Function failed:', functionResult);
+          throw new Error(functionResult?.error || 'Profil oluşturulamadı');
+        }
+
+        // Extract alumni_id from the result
+        const alumniId = functionResult.alumni_id;
+        const memberId = functionResult.member_id;
+
+        if (!alumniId) {
+          console.error('No alumni_id returned:', functionResult);
+          throw new Error('Alumni ID alınamadı');
+        }
+
+        console.log('Alumni ID:', alumniId, 'Member ID:', memberId);
+
         // Get the created profile
         const { data: newProfile, error: profileError } = await supabase
           .from('alumni')
           .select('*')
-          .eq('id', functionResult.alumni_id)
+          .eq('id', alumniId)
           .single();
 
         if (profileError || !newProfile) {
@@ -528,7 +597,7 @@ const QuickOnboardingForm: React.FC = () => {
           {/* Kişisel Bilgiler */}
           <div>
             <h3 className="text-lg font-semibold mb-4">Kişisel Bilgiler</h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="form-responsive">
               <div>
                 <label className="block text-sm font-medium mb-1">Ad *</label>
                 <input
@@ -574,16 +643,47 @@ const QuickOnboardingForm: React.FC = () => {
                 />
               </div>
               <div>
+                <label className="block text-sm font-medium mb-1">Cinsiyet *</label>
+                <select
+                  name="gender"
+                  value={formData.gender}
+                  onChange={handleChange}
+                  required
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="">Seçiniz</option>
+                  <option value="male">Erkek</option>
+                  <option value="female">Kadın</option>
+                  <option value="prefer_not_to_say">Belirtmek istemiyorum</option>
+                </select>
+              </div>
+              <div>
                 <label className="block text-sm font-medium mb-1">TC Kimlik No *</label>
                 <input
                   type="text"
                   name="tcNo"
                   value={formData.tcNo}
-                  onChange={handleChange}
+                  onChange={(e) => {
+                    // Sadece rakam girişine izin ver
+                    const value = e.target.value.replace(/\D/g, '');
+                    if (value.length <= 11) {
+                      setFormData(prev => ({ ...prev, tcNo: value }));
+                    }
+                  }}
                   required
                   maxLength={11}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  placeholder="11 haneli TC Kimlik No"
+                  className={`w-full px-3 py-2 border rounded-md focus:outline-none focus:ring-2 ${
+                    formData.tcNo && formData.tcNo.length !== 11 
+                      ? 'border-red-300 focus:ring-red-500' 
+                      : 'border-gray-300 focus:ring-blue-500'
+                  }`}
                 />
+                {formData.tcNo && formData.tcNo.length > 0 && formData.tcNo.length !== 11 && (
+                  <p className="text-xs text-red-600 mt-1">
+                    TC Kimlik No 11 haneli olmalıdır
+                  </p>
+                )}
               </div>
               <div>
                 <label className="block text-sm font-medium mb-1">Uyruk *</label>
@@ -602,16 +702,49 @@ const QuickOnboardingForm: React.FC = () => {
           {/* Eğitim Bilgileri */}
           <div>
             <h3 className="text-lg font-semibold mb-4">Eğitim Bilgileri</h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="form-responsive">
               <div>
-                <label className="block text-sm font-medium mb-1">Eğitim Seviyesi *</label>
+                <label className="block text-sm font-medium mb-1">Fakülte / Enstitü *</label>
                 <select
-                  name="educationLevel"
-                  value={formData.educationLevel}
+                  name="faculty"
+                  value={formData.faculty}
                   onChange={handleChange}
                   required
                   className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
                 >
+                  <option value="">Seçiniz</option>
+                  <optgroup label="Fakülteler">
+                    <option value="Hukuk Fakültesi">Hukuk Fakültesi</option>
+                    <option value="İletişim Fakültesi">İletişim Fakültesi</option>
+                    <option value="İşletme Fakültesi">İşletme Fakültesi</option>
+                    <option value="Mimarlık Fakültesi">Mimarlık Fakültesi</option>
+                    <option value="Mühendislik ve Doğa Bilimleri Fakültesi">Mühendislik ve Doğa Bilimleri Fakültesi</option>
+                    <option value="Sağlık Bilimleri Fakültesi">Sağlık Bilimleri Fakültesi</option>
+                    <option value="Sosyal ve Beşeri Bilimler Fakültesi">Sosyal ve Beşeri Bilimler Fakültesi</option>
+                    <option value="Uygulamalı Bilimler Fakültesi">Uygulamalı Bilimler Fakültesi</option>
+                  </optgroup>
+                  <optgroup label="Yüksekokullar">
+                    <option value="Adalet Meslek Yüksekokulu">Adalet Meslek Yüksekokulu</option>
+                    <option value="Meslek Yüksekokulu">Meslek Yüksekokulu</option>
+                    <option value="Sağlık Hizmetleri Meslek Yüksekokulu">Sağlık Hizmetleri Meslek Yüksekokulu</option>
+                  </optgroup>
+                  <optgroup label="Enstitüler">
+                    <option value="Lisansüstü Programlar Enstitüsü">Lisansüstü Programlar Enstitüsü</option>
+                    <option value="Avrupa Birliği Enstitüsü">Avrupa Birliği Enstitüsü</option>
+                    <option value="Bilişim ve Teknoloji Hukuku Enstitüsü">Bilişim ve Teknoloji Hukuku Enstitüsü</option>
+                  </optgroup>
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium mb-1">Derece *</label>
+                <select
+                  name="degree"
+                  value={formData.degree}
+                  onChange={handleChange}
+                  required
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="">Seçiniz</option>
                   <option value="bachelor">Lisans</option>
                   <option value="master">Yüksek Lisans</option>
                   <option value="phd">Doktora</option>
@@ -625,6 +758,7 @@ const QuickOnboardingForm: React.FC = () => {
                   value={formData.department}
                   onChange={handleChange}
                   required
+                  placeholder="Örn: Bilgisayar Mühendisliği"
                   className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
@@ -638,35 +772,36 @@ const QuickOnboardingForm: React.FC = () => {
                   required
                   min="1950"
                   max={new Date().getFullYear()}
+                  placeholder="Örn: 2020"
                   className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
             </div>
           </div>
 
-          {/* İş Bilgileri */}
+          {/* İş Bilgileri - İsteğe Bağlı */}
           <div>
-            <h3 className="text-lg font-semibold mb-4">İş Bilgileri</h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <h3 className="text-lg font-semibold mb-4">İş Bilgileri <span className="text-sm font-normal text-gray-500">(İsteğe Bağlı)</span></h3>
+            <div className="form-responsive">
               <div>
-                <label className="block text-sm font-medium mb-1">Şirket *</label>
+                <label className="block text-sm font-medium mb-1">Şirket</label>
                 <input
                   type="text"
                   name="company"
                   value={formData.company}
                   onChange={handleChange}
-                  required
+                  placeholder="Çalıştığınız şirket (isteğe bağlı)"
                   className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium mb-1">İş Unvanı *</label>
+                <label className="block text-sm font-medium mb-1">İş Ünvanı</label>
                 <input
                   type="text"
                   name="jobTitle"
                   value={formData.jobTitle}
                   onChange={handleChange}
-                  required
+                  placeholder="Pozisyonunuz (isteğe bağlı)"
                   className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
@@ -677,21 +812,35 @@ const QuickOnboardingForm: React.FC = () => {
           <div>
             <h3 className="text-lg font-semibold mb-4">Referanslar</h3>
             <div className="space-y-3">
-              <label className="block text-sm font-medium mb-1">Referans Üye ID'leri * (En az 1, en fazla 3)</label>
+              <label className="block text-sm font-medium mb-1">
+                Referans Üye ID'leri * 
+                <span className="text-xs font-normal text-gray-500 ml-1">(En az 1, en fazla 3)</span>
+              </label>
               
               {formData.referenceMemberIDs.map((refId, index) => (
                 <div key={index} className="flex gap-2">
-                  <input
-                    type="text"
-                    value={refId}
-                    onChange={(e) => {
-                      const newRefs = [...formData.referenceMemberIDs];
-                      newRefs[index] = e.target.value;
-                      setFormData(prev => ({ ...prev, referenceMemberIDs: newRefs }));
-                    }}
-                    placeholder={`Referans ${index + 1} - Örn: BM24001`}
-                    className="flex-1 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
+                  <div className="flex-1">
+                    <input
+                      type="text"
+                      value={refId}
+                      onChange={(e) => {
+                        const newRefs = [...formData.referenceMemberIDs];
+                        newRefs[index] = e.target.value.toUpperCase(); // Otomatik büyük harf
+                        setFormData(prev => ({ ...prev, referenceMemberIDs: newRefs }));
+                      }}
+                      placeholder={`Referans ${index + 1} - Örn: BM250001`}
+                      className={`w-full px-3 py-2 border rounded-md focus:outline-none focus:ring-2 ${
+                        refId && !/^BM\d{2}\d{4}$/.test(refId.trim()) 
+                          ? 'border-red-300 focus:ring-red-500' 
+                          : 'border-gray-300 focus:ring-blue-500'
+                      }`}
+                    />
+                    {refId && !/^BM\d{2}\d{4}$/.test(refId.trim()) && (
+                      <p className="text-xs text-red-600 mt-1">
+                        Format: BM + yıl + numara (örn: BM250001)
+                      </p>
+                    )}
+                  </div>
                   {formData.referenceMemberIDs.length > 1 && (
                     <button
                       type="button"
@@ -722,9 +871,14 @@ const QuickOnboardingForm: React.FC = () => {
                 </button>
               )}
               
-              <p className="text-sm text-gray-500">
-                Dernek üyesi olan mezunların üye numaralarını giriniz. En az 1, en fazla 3 referans girebilirsiniz.
-              </p>
+              <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
+                <p className="text-sm text-blue-800">
+                  <strong>Referans Formatı:</strong> BM + yıl + numara (örn: BM250001)
+                </p>
+                <p className="text-sm text-blue-700 mt-1">
+                  Dernek üyesi olan mezunların üye numaralarını giriniz. En az 1, en fazla 3 referans girebilirsiniz.
+                </p>
+              </div>
             </div>
           </div>
 
@@ -736,13 +890,23 @@ const QuickOnboardingForm: React.FC = () => {
               <div className="border rounded-lg p-4 bg-blue-50">
                 <div className="flex items-center justify-between mb-3">
                   <h4 className="text-md font-medium text-blue-900">1. Bilgi Mezun Üyelik Formu *</h4>
-                  <button
-                    type="button"
-                    onClick={downloadMembershipForm}
-                    className="text-blue-600 hover:text-blue-800 text-sm font-medium underline"
-                  >
-                    📄 Formu İndir
-                  </button>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={downloadMembershipForm}
+                      className="text-blue-600 hover:text-blue-800 text-sm font-medium underline"
+                    >
+                      📄 Formu İndir
+                    </button>
+                    <a
+                      href="/uye_basvuru_formu.pdf"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-blue-600 hover:text-blue-800 text-sm font-medium underline"
+                    >
+                      👁️ Görüntüle
+                    </a>
+                  </div>
                 </div>
                 <p className="text-sm text-blue-700 mb-3">
                   Önce üyelik formunu indirin, doldurun ve imzalayıp yükleyin.
@@ -795,59 +959,173 @@ const QuickOnboardingForm: React.FC = () => {
           {/* Yasal Onaylar */}
           <div>
             <h3 className="text-lg font-semibold mb-4">Yasal Onaylar</h3>
-            <div className="space-y-3">
-              <label className="flex items-center">
-                <input
-                  type="checkbox"
-                  name="kvkkAccepted"
-                  checked={formData.kvkkAccepted}
-                  onChange={handleChange}
-                  required
-                  className="mr-2"
-                />
-                <span className="text-sm">KVKK metnini okudum ve kabul ediyorum *</span>
-              </label>
-              <label className="flex items-center">
-                <input
-                  type="checkbox"
-                  name="termsConditionsAccepted"
-                  checked={formData.termsConditionsAccepted}
-                  onChange={handleChange}
-                  required
-                  className="mr-2"
-                />
-                <span className="text-sm">Kullanım şartlarını okudum ve kabul ediyorum *</span>
-              </label>
-              <label className="flex items-center">
-                <input
-                  type="checkbox"
-                  name="privacyPolicyAccepted"
-                  checked={formData.privacyPolicyAccepted}
-                  onChange={handleChange}
-                  required
-                  className="mr-2"
-                />
-                <span className="text-sm">Gizlilik politikasını okudum ve kabul ediyorum *</span>
-              </label>
+            <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 mb-4">
+              <p className="text-sm text-amber-800">
+                ⚠️ <strong>Önemli:</strong> Başvurunuzu tamamlamak için aşağıdaki yasal metinleri 
+                okumanız ve kabul etmeniz gerekmektedir. Her bir metni okuduktan sonra onay kutusunu işaretleyebilirsiniz.
+              </p>
+            </div>
+            
+            <div className="space-y-4">
+              {/* KVKK */}
+              <div className="border border-gray-200 rounded-lg p-4 bg-white">
+                <div className="flex items-start justify-between mb-2">
+                  <div className="flex-1">
+                    <h4 className="font-medium text-gray-900">KVKK Aydınlatma Metni *</h4>
+                    <p className="text-xs text-gray-500 mt-1">
+                      Kişisel verilerinizin nasıl işlendiğini öğrenmek için bu metni okumalısınız
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowKVKKModal(true)}
+                    className="ml-4 px-4 py-2 bg-blue-600 text-white text-sm rounded-md hover:bg-blue-700 transition-colors whitespace-nowrap"
+                  >
+                    📄 Metni Oku
+                  </button>
+                </div>
+                <label className="flex items-center mt-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    name="kvkkAccepted"
+                    checked={formData.kvkkAccepted}
+                    onChange={handleChange}
+                    required
+                    disabled={!formData.kvkkAccepted}
+                    className="w-5 h-5 text-blue-600 border-gray-300 rounded focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed"
+                  />
+                  <span className="ml-3 text-sm text-gray-700">
+                    KVKK Aydınlatma Metnini okudum ve kişisel verilerimin işlenmesini kabul ediyorum
+                  </span>
+                </label>
+              </div>
+
+              {/* Kullanım Şartları */}
+              <div className="border border-gray-200 rounded-lg p-4 bg-white">
+                <div className="flex items-start justify-between mb-2">
+                  <div className="flex-1">
+                    <h4 className="font-medium text-gray-900">Üyelik Kullanım Şartları *</h4>
+                    <p className="text-xs text-gray-500 mt-1">
+                      Dernek üyeliği ile ilgili hak ve sorumluluklarınızı öğrenin
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowTermsModal(true)}
+                    className="ml-4 px-4 py-2 bg-blue-600 text-white text-sm rounded-md hover:bg-blue-700 transition-colors whitespace-nowrap"
+                  >
+                    📄 Metni Oku
+                  </button>
+                </div>
+                <label className="flex items-center mt-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    name="termsConditionsAccepted"
+                    checked={formData.termsConditionsAccepted}
+                    onChange={handleChange}
+                    required
+                    disabled={!formData.termsConditionsAccepted}
+                    className="w-5 h-5 text-blue-600 border-gray-300 rounded focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed"
+                  />
+                  <span className="ml-3 text-sm text-gray-700">
+                    Üyelik Kullanım Şartlarını okudum ve kabul ediyorum
+                  </span>
+                </label>
+              </div>
+
+              {/* Gizlilik Politikası */}
+              <div className="border border-gray-200 rounded-lg p-4 bg-white">
+                <div className="flex items-start justify-between mb-2">
+                  <div className="flex-1">
+                    <h4 className="font-medium text-gray-900">Gizlilik Politikası *</h4>
+                    <p className="text-xs text-gray-500 mt-1">
+                      Verilerinizin gizliliği ve güvenliği hakkında bilgi edinin
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowPrivacyModal(true)}
+                    className="ml-4 px-4 py-2 bg-blue-600 text-white text-sm rounded-md hover:bg-blue-700 transition-colors whitespace-nowrap"
+                  >
+                    📄 Metni Oku
+                  </button>
+                </div>
+                <label className="flex items-center mt-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    name="privacyPolicyAccepted"
+                    checked={formData.privacyPolicyAccepted}
+                    onChange={handleChange}
+                    required
+                    disabled={!formData.privacyPolicyAccepted}
+                    className="w-5 h-5 text-blue-600 border-gray-300 rounded focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed"
+                  />
+                  <span className="ml-3 text-sm text-gray-700">
+                    Gizlilik Politikasını okudum ve kabul ediyorum
+                  </span>
+                </label>
+              </div>
             </div>
           </div>
 
           <div className="flex flex-col items-center pt-6">
             <button
               type="submit"
-              disabled={loading || !formData.membershipForm || !formData.diplomaDocument}
-              className="bg-blue-600 hover:bg-blue-700 disabled:bg-gray-400 text-white font-medium py-3 px-8 rounded-md transition-colors"
+              disabled={
+                loading || 
+                !formData.membershipForm || 
+                !formData.diplomaDocument ||
+                !formData.kvkkAccepted ||
+                !formData.termsConditionsAccepted ||
+                !formData.privacyPolicyAccepted
+              }
+              className="bg-blue-600 hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed text-white font-medium py-3 px-8 rounded-md transition-colors shadow-lg"
             >
               {loading ? 'Gönderiliyor...' : 'Başvuruyu Gönder'}
             </button>
-            {(!formData.membershipForm || !formData.diplomaDocument) && (
-              <p className="text-sm text-red-600 mt-2 text-center">
-                Başvuruyu göndermek için tüm belgeleri yüklemeniz gerekiyor.
-              </p>
+            {(!formData.membershipForm || !formData.diplomaDocument || 
+              !formData.kvkkAccepted || !formData.termsConditionsAccepted || !formData.privacyPolicyAccepted) && (
+              <div className="mt-4 text-center space-y-1">
+                {(!formData.membershipForm || !formData.diplomaDocument) && (
+                  <p className="text-sm text-red-600">
+                    ⚠️ Tüm belgeleri yüklemeniz gerekiyor
+                  </p>
+                )}
+                {(!formData.kvkkAccepted || !formData.termsConditionsAccepted || !formData.privacyPolicyAccepted) && (
+                  <p className="text-sm text-red-600">
+                    ⚠️ Tüm yasal metinleri okuyup kabul etmeniz gerekiyor
+                  </p>
+                )}
+              </div>
             )}
           </div>
         </form>
       </div>
+
+      {/* Legal Text Modals */}
+      <LegalTextModal
+        isOpen={showKVKKModal}
+        onClose={() => setShowKVKKModal(false)}
+        onAccept={() => setFormData(prev => ({ ...prev, kvkkAccepted: true }))}
+        title="KVKK Aydınlatma Metni"
+        content={<KVKKText />}
+      />
+
+      <LegalTextModal
+        isOpen={showTermsModal}
+        onClose={() => setShowTermsModal(false)}
+        onAccept={() => setFormData(prev => ({ ...prev, termsConditionsAccepted: true }))}
+        title="Üyelik Kullanım Şartları"
+        content={<TermsAndConditionsText />}
+      />
+
+      <LegalTextModal
+        isOpen={showPrivacyModal}
+        onClose={() => setShowPrivacyModal(false)}
+        onAccept={() => setFormData(prev => ({ ...prev, privacyPolicyAccepted: true }))}
+        title="Gizlilik Politikası"
+        content={<PrivacyPolicyText />}
+      />
     </div>
   );
 };

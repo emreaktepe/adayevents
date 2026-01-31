@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Debug Email Recipients</title>
+</head>
+<body>
+    <h1>🔍 Debug Email Recipients</h1>
+    <button onclick="debugRecipients()">Debug Recipients</button>
+    <div id="result"></div>
+
+    <script type="module">
+        async function debugRecipients() {
+            const resultDiv = document.getElementById('result');
+            resultDiv.innerHTML = '🔄 Debugging email recipients...';
+            
+            try {
+                // Import Supabase
+                const { supabase } = await import('./src/lib/supabase.ts');
+                
+                // 1. Tüm etkinlikleri listele
+                resultDiv.innerHTML += '<br><br>📋 <strong>1. Tüm Etkinlikler:</strong>';
+                const { data: events, error: eventsError } = await supabase
+                    .from('events')
+                    .select('id, title, date')
+                    .order('date', { ascending: false })
+                    .limit(5);
+                
+                if (eventsError) {
+                    resultDiv.innerHTML += `<br>❌ Events error: ${eventsError.message}`;
+                    return;
+                }
+                
+                events?.forEach(event => {
+                    resultDiv.innerHTML += `<br>• ${event.title} (ID: ${event.id})`;
+                });
+                
+                if (!events || events.length === 0) {
+                    resultDiv.innerHTML += '<br>❌ No events found!';
+                    return;
+                }
+                
+                const firstEvent = events[0];
+                resultDiv.innerHTML += `<br><br>🎯 <strong>Test Event: ${firstEvent.title}</strong>`;
+                
+                // 2. Bu etkinlik için kayıtları kontrol et
+                resultDiv.innerHTML += '<br><br>👥 <strong>2. Event Registrations:</strong>';
+                const { data: registrations, error: regError } = await supabase
+                    .from('event_registrations')
+                    .select('*')
+                    .eq('event_id', firstEvent.id);
+                
+                if (regError) {
+                    resultDiv.innerHTML += `<br>❌ Registrations error: ${regError.message}`;
+                    return;
+                }
+                
+                resultDiv.innerHTML += `<br>📊 Found ${registrations?.length || 0} registrations`;
+                
+                registrations?.forEach(reg => {
+                    resultDiv.innerHTML += `<br>• ${reg.name || 'No name'} - ${reg.email || 'No email'} - User ID: ${reg.user_id || 'Guest'}`;
+                });
+                
+                if (!registrations || registrations.length === 0) {
+                    resultDiv.innerHTML += '<br>❌ No registrations found for this event!';
+                    resultDiv.innerHTML += '<br>💡 Try registering for an event first.';
+                    return;
+                }
+                
+                // 3. EmailService'i test et
+                resultDiv.innerHTML += '<br><br>📧 <strong>3. EmailService Test:</strong>';
+                const { emailService } = await import('./src/services/emailService.ts');
+                
+                // Get recipients using emailService
+                const recipients = await emailService.getEventRecipients(firstEvent.id);
+                resultDiv.innerHTML += `<br>📊 EmailService found ${recipients.length} recipients`;
+                
+                recipients.forEach(recipient => {
+                    resultDiv.innerHTML += `<br>• ${recipient.name} (${recipient.email}) - Type: ${recipient.type}`;
+                });
+                
+                // 4. Supabase RPC test
+                resultDiv.innerHTML += '<br><br>🔧 <strong>4. Supabase RPC Test:</strong>';
+                
+                const recipientIds = recipients.map(r => r.id);
+                resultDiv.innerHTML += `<br>🔄 Calling send_event_emails RPC with ${recipientIds.length} recipient IDs...`;
+                
+                const { data: rpcData, error: rpcError } = await supabase.rpc('send_event_emails', {
+                    event_id: firstEvent.id,
+                    recipient_ids: recipientIds,
+                    email_subject: 'Test Email Subject',
+                    email_content: 'Test content',
+                    email_type: 'event_notification'
+                });
+                
+                if (rpcError) {
+                    resultDiv.innerHTML += `<br>❌ RPC error: ${rpcError.message}`;
+                    return;
+                }
+                
+                resultDiv.innerHTML += '<br>✅ RPC call successful!';
+                resultDiv.innerHTML += `<br>📊 RPC returned: ${JSON.stringify(rpcData, null, 2)}`;
+                
+                if (rpcData?.recipients) {
+                    resultDiv.innerHTML += `<br>📧 RPC found ${rpcData.recipients.length} recipients for email`;
+                } else {
+                    resultDiv.innerHTML += '<br>❌ RPC did not return recipients!';
+                }
+                
+            } catch (error) {
+                resultDiv.innerHTML += `<br>❌ Error: ${error.message}`;
+                console.error('Debug error:', error);
+            }
+        }
+        
+        // Make function global
+        window.debugRecipients = debugRecipients;
+    </script>
+</body>
+</html>
+
+

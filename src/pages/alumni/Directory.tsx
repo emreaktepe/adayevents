@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
 import { Alumni, CommunicationPreference } from '../../types/alumni';
-// @ts-ignore
+// @ts-expect-error - Legacy JSX hook without TypeScript types
 import { useAuth } from '../../hooks/useAuth.jsx';
 import { MapPin, Briefcase, GraduationCap, Mail, Phone, Users, Eye, EyeOff } from 'lucide-react';
 
@@ -69,7 +69,7 @@ const Directory: React.FC = () => {
 
       // Fetch roles for all alumni users
       const userIds = (alumniData || []).map(a => a.user_id).filter(Boolean);
-      let rolesByUserId: Record<string, string> = {};
+      const rolesByUserId: Record<string, string> = {};
       if (userIds.length > 0) {
         const { data: usersData } = await supabase
           .from('users')
@@ -344,17 +344,33 @@ const Directory: React.FC = () => {
               {/* Profile Header */}
               <div className="flex items-center">
                 <div className="flex-shrink-0">
-                  <img
-                    className="h-16 w-16 rounded-full object-cover border-2 border-gray-200"
-                    src={alumni.profile_photo || `https://ui-avatars.com/api/?name=${encodeURIComponent(alumni.first_name + ' ' + alumni.last_name)}&background=6366f1&color=ffffff&size=128`}
-                    alt={`${alumni.first_name} ${alumni.last_name}`}
-                  />
+                  {/* Profil fotoğrafı - izin varsa göster */}
+                  {alumni.communication_preferences?.profile_photo_visible !== false && alumni.profile_photo ? (
+                    <img
+                      className="h-16 w-16 rounded-full object-cover border-2 border-gray-200"
+                      src={alumni.profile_photo}
+                      alt={`${alumni.first_name} ${alumni.last_name}`}
+                    />
+                  ) : (
+                    <div className="h-16 w-16 rounded-full border-2 border-gray-200 bg-gradient-to-br from-indigo-400 to-purple-500 flex items-center justify-center">
+                      <span className="text-white text-xl font-semibold">
+                        {alumni.first_name?.charAt(0)}{alumni.last_name?.charAt(0)}
+                      </span>
+                    </div>
+                  )}
                 </div>
                 <div className="ml-4 flex-1">
                   <h3 className="text-lg font-semibold text-gray-900">
                     {alumni.first_name} {alumni.last_name}
                   </h3>
-                  <div className="flex items-center text-sm text-gray-500 mt-1">
+                  {/* Cep telefonu - izin varsa göster */}
+                  {alumni.communication_preferences?.phone_number_visible && alumni.phone_number && (
+                    <div className="flex items-center text-xs text-gray-600 mb-1">
+                      <Phone className="h-3 w-3 mr-1" />
+                      {alumni.phone_number}
+                    </div>
+                  )}
+                  <div className="flex items-center text-sm text-gray-500">
                     <GraduationCap className="h-4 w-4 mr-1" />
                     {alumni.graduation_year} • {alumni.department || 'Bölüm Belirtilmemiş'}
                   </div>
@@ -424,7 +440,7 @@ const Directory: React.FC = () => {
                 </Link>
                 {alumni.communication_preferences?.contact_info_visible && (
                   <div className="flex gap-2">
-                    {alumni.phone_number && (
+                    {alumni.communication_preferences?.phone_number_visible && alumni.phone_number && (
                       <a
                         href={`tel:${alumni.phone_number}`}
                         className="p-2 text-gray-400 hover:text-gray-600 transition-colors duration-200"

@@ -99,15 +99,6 @@ const JobManagement: React.FC = () => {
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Debug logging
-  console.log('JobManagement Debug:', {
-    user: user?.email,
-    loading,
-    jobPostingsCount: jobPostings.length,
-    stats,
-    error
-  });
-
   useEffect(() => {
     if (user) {
       fetchJobPostings();
@@ -448,12 +439,6 @@ const JobManagement: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Debug Info */}
-      <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 text-sm">
-        <p><strong>Debug:</strong> İş ilanları: {jobPostings.length}, Başvurular: {applications.length}</p>
-        <p><strong>Stats:</strong> {JSON.stringify(stats)}</p>
-      </div>
-
       {/* Stats Cards */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
         <div className="bg-gradient-to-r from-blue-500 to-blue-600 rounded-xl p-6 text-white">

@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { Plus, Edit3, Trash2, Play, Pause, Upload, Users, Calendar, Clock, Headphones, Music } from 'lucide-react';
+import { Plus, Edit3, Trash2, Calendar, Headphones, Music } from 'lucide-react';
 import { Card, CardContent } from '../ui/Card';
 import Button from '../ui/Button';
 import Badge from '../ui/Badge';
+import ImageUpload from '../ui/ImageUpload';
 import { formatDate } from '../../lib/utils';
 
 interface SimplePodcast {
@@ -90,13 +91,17 @@ const PodcastManagement: React.FC<PodcastManagementProps> = ({
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="space-y-4 sm:space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold text-gray-900">Podcast Yönetimi</h2>
-          <p className="text-gray-600">Derneğin podcast'lerini yönetin ve yeni bölümler ekleyin.</p>
+          <h2 className="text-lg sm:text-2xl font-bold text-gray-900">Podcast Yönetimi</h2>
+          <p className="text-sm sm:text-base text-gray-600">Derneğin podcast'lerini yönetin ve yeni bölümler ekleyin.</p>
         </div>
-        <Button onClick={() => setShowCreateForm(true)} leftIcon={<Plus size={20} />}>
+        <Button 
+          onClick={() => setShowCreateForm(true)} 
+          leftIcon={<Plus size={16} className="sm:w-5 sm:h-5" />}
+          className="w-full sm:w-auto"
+        >
           Yeni Podcast Ekle
         </Button>
       </div>
@@ -104,13 +109,13 @@ const PodcastManagement: React.FC<PodcastManagementProps> = ({
       {/* Create/Edit Form */}
       {showCreateForm && (
         <Card>
-          <CardContent className="p-6">
-            <h3 className="text-lg font-semibold mb-4">
+          <CardContent className="p-4 sm:p-6">
+            <h3 className="text-base sm:text-lg font-semibold mb-4">
               {editingPodcast ? 'Podcast Düzenle' : 'Yeni Podcast Ekle'}
             </h3>
             
-            <form onSubmit={handleSubmit} className="space-y-6">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <form onSubmit={handleSubmit} className="space-y-4 sm:space-y-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-2">
                     Podcast Başlığı
@@ -126,17 +131,14 @@ const PodcastManagement: React.FC<PodcastManagementProps> = ({
                   />
                 </div>
 
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Kapak Görseli URL (Opsiyonel)
-                  </label>
-                  <input
-                    type="url"
-                    name="coverImage"
+                <div className="sm:col-span-2">
+                  <ImageUpload
+                    label="Kapak Görseli (Opsiyonel)"
                     value={formData.coverImage}
-                    onChange={handleInputChange}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-purple-500 focus:border-purple-500"
-                    placeholder="https://example.com/image.jpg"
+                    onChange={(url) => setFormData(prev => ({ ...prev, coverImage: url }))}
+                    folder="podcast"
+                    helperText="Önerilen boyut: 400x400 piksel (kare görsel)"
+                    previewHeight="h-32"
                   />
                 </div>
 
@@ -189,11 +191,11 @@ const PodcastManagement: React.FC<PodcastManagementProps> = ({
                 </p>
               </div>
 
-              <div className="flex justify-end space-x-3">
-                <Button type="button" variant="outline" onClick={resetForm}>
+              <div className="flex flex-col sm:flex-row sm:justify-end gap-3">
+                <Button type="button" variant="outline" onClick={resetForm} className="w-full sm:w-auto">
                   İptal
                 </Button>
-                <Button type="submit" className="bg-purple-600 hover:bg-purple-700">
+                <Button type="submit" className="bg-purple-600 hover:bg-purple-700 w-full sm:w-auto">
                   {editingPodcast ? 'Güncelle' : 'Ekle'}
                 </Button>
               </div>
@@ -203,12 +205,12 @@ const PodcastManagement: React.FC<PodcastManagementProps> = ({
       )}
 
       {/* Podcast List */}
-      <div className="grid grid-cols-1 gap-6">
+      <div className="grid grid-cols-1 gap-4 sm:gap-6">
         {podcasts.map((podcast) => (
           <Card key={podcast.id} className="overflow-hidden">
             <CardContent className="p-0">
-              <div className="flex">
-                <div className="w-48 h-32 flex-shrink-0">
+              <div className="flex flex-col sm:flex-row">
+                <div className="w-full sm:w-48 h-32 sm:h-32 flex-shrink-0">
                   <img
                     src={podcast.coverImage || 'https://images.pexels.com/photos/7672236/pexels-photo-7672236.jpeg?auto=compress&cs=tinysrgb&w=400'}
                     alt={podcast.title}
@@ -216,47 +218,50 @@ const PodcastManagement: React.FC<PodcastManagementProps> = ({
                   />
                 </div>
                 
-                <div className="flex-1 p-6">
-                  <div className="flex items-start justify-between">
-                    <div className="flex-1">
-                      <div className="flex items-center space-x-3 mb-2">
-                        <h3 className="text-lg font-semibold text-gray-900">{podcast.title}</h3>
-                        <Badge className={statusColors[podcast.status]}>
+                <div className="flex-1 p-4 sm:p-6">
+                  <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 mb-2">
+                        <h3 className="text-base sm:text-lg font-semibold text-gray-900 truncate">{podcast.title}</h3>
+                        <Badge className={`${statusColors[podcast.status]} text-xs w-fit`}>
                           {podcast.status === 'published' ? 'Yayında' : 'Taslak'}
                         </Badge>
                       </div>
                       
-                      <div className="flex items-center text-sm text-gray-500 space-x-4 mb-3">
+                      <div className="flex flex-col sm:flex-row sm:items-center text-xs sm:text-sm text-gray-500 gap-2 sm:gap-4 mb-3">
                         <span className="flex items-center">
-                          <Calendar className="h-4 w-4 mr-1" />
+                          <Calendar className="h-3 w-3 sm:h-4 sm:w-4 mr-1" />
                           {formatDate(podcast.createdAt)}
                         </span>
                         <span className="flex items-center">
-                          <Music className="h-4 w-4 mr-1" />
+                          <Music className="h-3 w-3 sm:h-4 sm:w-4 mr-1" />
                           Spotify Embed
                         </span>
                       </div>
                       
-                      <p className="text-gray-600 text-sm line-clamp-2 mb-3">
+                      <p className="text-gray-600 text-xs sm:text-sm line-clamp-2 mb-3">
                         {podcast.description}
                       </p>
                     </div>
                     
-                    <div className="flex items-center space-x-2 ml-4">
+                    <div className="flex items-center gap-2 sm:ml-4">
                       <Button
                         variant="outline"
                         size="sm"
                         onClick={() => startEdit(podcast)}
+                        className="flex-1 sm:flex-none text-xs sm:text-sm"
                       >
-                        <Edit3 size={16} />
+                        <Edit3 size={14} className="sm:w-4 sm:h-4" />
+                        <span className="ml-1 sm:hidden">Düzenle</span>
                       </Button>
                       <Button
                         variant="outline"
                         size="sm"
                         onClick={() => onDeletePodcast(podcast.id)}
-                        className="text-red-600 hover:text-red-700 hover:border-red-300"
+                        className="text-red-600 hover:text-red-700 hover:border-red-300 flex-1 sm:flex-none text-xs sm:text-sm"
                       >
-                        <Trash2 size={16} />
+                        <Trash2 size={14} className="sm:w-4 sm:h-4" />
+                        <span className="ml-1 sm:hidden">Sil</span>
                       </Button>
                     </div>
                   </div>
@@ -269,11 +274,15 @@ const PodcastManagement: React.FC<PodcastManagementProps> = ({
 
       {podcasts.length === 0 && (
         <Card>
-          <CardContent className="text-center py-12">
-            <Headphones className="h-16 w-16 text-gray-400 mx-auto mb-4" />
-            <h3 className="text-lg font-medium text-gray-900 mb-2">Henüz podcast yok</h3>
-            <p className="text-gray-600 mb-4">İlk podcast'inizi ekleyerek başlayın.</p>
-            <Button onClick={() => setShowCreateForm(true)} leftIcon={<Plus size={20} />}>
+          <CardContent className="text-center py-8 sm:py-12">
+            <Headphones className="h-12 w-12 sm:h-16 sm:w-16 text-gray-400 mx-auto mb-4" />
+            <h3 className="text-base sm:text-lg font-medium text-gray-900 mb-2">Henüz podcast yok</h3>
+            <p className="text-sm sm:text-base text-gray-600 mb-4">İlk podcast'inizi ekleyerek başlayın.</p>
+            <Button 
+              onClick={() => setShowCreateForm(true)} 
+              leftIcon={<Plus size={16} className="sm:w-5 sm:h-5" />}
+              className="w-full sm:w-auto"
+            >
               İlk Podcast'i Ekle
             </Button>
           </CardContent>

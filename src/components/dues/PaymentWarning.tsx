@@ -116,7 +116,8 @@ const PaymentWarning: React.FC<PaymentWarningProps> = ({ duesInfo, onPaymentConf
   };
 
   const getCurrentYearAmount = () => {
-    // Varsayılan olarak 500 TL, gerçek sistemde bu dinamik olmalı
+    // Mevcut üyeler için yıllık aidat: 500 TL
+    // Yeni üyeler için giriş aidatı: 1000 TL (PendingApproval sayfasında)
     return 500;
   };
 

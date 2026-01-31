@@ -130,7 +130,7 @@ const GuestHome: React.FC = () => {
                 </div>
                 <div className="flex items-center">
                   <span className="w-5 h-5 mr-3">✉️</span>
-                  <span className="text-gray-700">alumni@bilgi.edu.tr</span>
+                  <a href="mailto:info@bilgimezun.com" className="text-gray-700 hover:text-[#E30613]">info@bilgimezun.com</a>
                 </div>
               </div>
             </div>

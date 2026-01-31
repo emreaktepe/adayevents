@@ -1,84 +1,103 @@
-import React from 'react';
+import React, { lazy, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './hooks/useAuth.jsx';
 import Layout from './components/layout/Layout';
 import ErrorBoundary from './components/ErrorBoundary';
 
-// Pages
+// Loading component
+const LoadingFallback = () => (
+  <div className="flex items-center justify-center min-h-screen">
+    <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
+  </div>
+);
+
+// Eager loaded - Critical for initial render
 import Home from './pages/Home';
 import Login from './pages/auth/Login';
 import Register from './pages/auth/Register';
-import AlumniDirectory from './pages/alumni/Directory';
-import Events from './pages/Events';
-import Jobs from './pages/jobs/Jobs';
-import News from './pages/news/News';
-import NewsDetail from './pages/news/NewsDetail';
-import Forum from './pages/forum/Forum';
-import NewDiscussion from './pages/forum/NewDiscussion';
-import DiscussionDetail from './pages/forum/DiscussionDetail';
-import AdminDashboard from './pages/dashboard/AdminDashboard';
-import ManageNews from './pages/admin/ManageNews';
-import NewsForm from './pages/admin/NewsForm';
-import UniversalDashboard from './pages/dashboard/AlumniDashboard';
-import ModerationDashboard from './pages/dashboard/ModerationDashboard';
-import StudentDashboard from './pages/dashboard/StudentDashboard';
 import NotFound from './pages/NotFound';
-import About from './pages/About';
-import ForgotPassword from './pages/auth/ForgotPassword';
-import Onboarding from './pages/onboarding/Onboarding';
-import AlumniProfile from './pages/alumni/Profile';
-import AlumniView from './pages/alumni/AlumniProfile';
-
-import Forbidden from './pages/auth/Forbidden';
-import PendingApproval from './pages/status/PendingApproval';
-import MembershipRejected from './pages/status/MembershipRejected';
-import EmailVerified from './pages/auth/EmailVerified';
-import EmailVerification from './pages/auth/EmailVerification';
-import AuthDebug from './pages/debug/AuthDebug';
-
-// Kurumsal Pages
-import Tarihce from './pages/kurumsal/Tarihce';
-import Hakkimizda from './pages/kurumsal/Hakkimizda';
-import IdariKurullar from './pages/kurumsal/IdariKurullar';
-import YonetimKurulu from './pages/kurumsal/YonetimKurulu';
-import DenetimKurulu from './pages/kurumsal/DenetimKurulu';
-import DisiplinKurulu from './pages/kurumsal/DisiplinKurulu';
-import Komiteler from './pages/kurumsal/Komiteler';
-import DernekLogosu from './pages/kurumsal/DernekLogosu';
-import AydinlatmaMetni from './pages/kurumsal/AydinlatmaMetni';
-
-// Protected Route Component
 import ProtectedRoute from './components/auth/ProtectedRoute';
 import DuesProtectedRoute from './components/auth/DuesProtectedRoute';
+
+// Lazy loaded pages - Non-critical routes
+const About = lazy(() => import('./pages/About'));
+const Podcasts = lazy(() => import('./pages/Podcasts'));
+const AlumniDirectory = lazy(() => import('./pages/alumni/Directory'));
+const AlumniView = lazy(() => import('./pages/alumni/AlumniProfile'));
+const Events = lazy(() => import('./pages/Events'));
+const Jobs = lazy(() => import('./pages/jobs/Jobs'));
+const News = lazy(() => import('./pages/news/News'));
+const NewsDetail = lazy(() => import('./pages/news/NewsDetail'));
+const Forum = lazy(() => import('./pages/forum/Forum'));
+const NewDiscussion = lazy(() => import('./pages/forum/NewDiscussion'));
+const DiscussionDetail = lazy(() => import('./pages/forum/DiscussionDetail'));
+const ForgotPassword = lazy(() => import('./pages/auth/ForgotPassword'));
+const ResetPassword = lazy(() => import('./pages/auth/ResetPassword'));
+const Onboarding = lazy(() => import('./pages/onboarding/Onboarding'));
+const Forbidden = lazy(() => import('./pages/auth/Forbidden'));
+const PendingApproval = lazy(() => import('./pages/status/PendingApproval'));
+const MembershipRejected = lazy(() => import('./pages/status/MembershipRejected'));
+const EmailVerified = lazy(() => import('./pages/auth/EmailVerified'));
+const EmailVerification = lazy(() => import('./pages/auth/EmailVerification'));
+const AuthDebug = lazy(() => import('./pages/debug/AuthDebug'));
+
+/** Ana sayfada şifre sıfırlama (recovery) hash'i varsa /reset-password'e yönlendir; yoksa Home göster */
+function HomeOrRecoveryRedirect() {
+  const hash = typeof window !== 'undefined' ? window.location.hash?.substring(1) || '' : '';
+  const params = new URLSearchParams(hash);
+  const isRecovery = params.get('type') === 'recovery' && params.get('access_token');
+  if (isRecovery) {
+    return <Navigate to={`/reset-password${window.location.hash}`} replace />;
+  }
+  return <Home />;
+}
+
+// Admin & Dashboard - Heavy pages, definitely lazy load
+const AdminDashboard = lazy(() => import('./pages/dashboard/AdminDashboard'));
+const ManageNews = lazy(() => import('./pages/admin/ManageNews'));
+const NewsForm = lazy(() => import('./pages/admin/NewsForm'));
+const UniversalDashboard = lazy(() => import('./pages/dashboard/AlumniDashboard'));
+const ModerationDashboard = lazy(() => import('./pages/dashboard/ModerationDashboard'));
+
+// Kurumsal Pages - Lazy loaded
+const Hakkimizda = lazy(() => import('./pages/kurumsal/Hakkimizda'));
+const Kurullar = lazy(() => import('./pages/kurumsal/Kurullar'));
+const DernekLogosu = lazy(() => import('./pages/kurumsal/DernekLogosu'));
+const AydinlatmaMetni = lazy(() => import('./pages/kurumsal/AydinlatmaMetni'));
+const GizlilikPolitikasi = lazy(() => import('./pages/kurumsal/GizlilikPolitikasi'));
+const KullanimKosullari = lazy(() => import('./pages/kurumsal/KullanimKosullari'));
+const Iletisim = lazy(() => import('./pages/kurumsal/Iletisim'));
 
 function App() {
   return (
     <ErrorBoundary>
       <Router>
         <AuthProvider>
-          <Routes>
-          <Route element={<Layout />}>
-            {/* Public Routes */}
-            <Route index element={<Home />} />
+          <Suspense fallback={<LoadingFallback />}>
+            <Routes>
+              <Route element={<Layout />}>
+            {/* Public Routes - index: şifre sıfırlama hash'i varsa /reset-password'e yönlendir */}
+            <Route index element={<HomeOrRecoveryRedirect />} />
             <Route path="about" element={<About />} />
+            <Route path="podcasts" element={<Podcasts />} />
             
             {/* Kurumsal Routes */}
-            <Route path="kurumsal/tarihce" element={<Tarihce />} />
             <Route path="kurumsal/hakkimizda" element={<Hakkimizda />} />
-            <Route path="kurumsal/idari-kurullar" element={<IdariKurullar />} />
-            <Route path="kurumsal/yonetim-kurulu" element={<YonetimKurulu />} />
-            <Route path="kurumsal/denetim-kurulu" element={<DenetimKurulu />} />
-            <Route path="kurumsal/disiplin-kurulu" element={<DisiplinKurulu />} />
-            <Route path="kurumsal/komiteler" element={<Komiteler />} />
+            <Route path="kurumsal/kurullar" element={<Kurullar />} />
             <Route path="kurumsal/dernek-logosu" element={<DernekLogosu />} />
             <Route path="kurumsal/aydinlatma-metni" element={<AydinlatmaMetni />} />
+            <Route path="kurumsal/gizlilik-politikasi" element={<GizlilikPolitikasi />} />
+            <Route path="kurumsal/kullanim-kosullari" element={<KullanimKosullari />} />
+            <Route path="kurumsal/iletisim" element={<Iletisim />} />
             
             {/* Simplified Authentication Routes */}
             <Route path="login" element={<Login />} />
             <Route path="register" element={<Register />} />
             <Route path="forgot-password" element={<ForgotPassword />} />
+            <Route path="reset-password" element={<ResetPassword />} />
             
             {/* Email Verification Routes */}
+            <Route path="email-verification" element={<EmailVerification />} />
             <Route path="auth/email-verification" element={<EmailVerification />} />
             <Route path="email-verified" element={<EmailVerified />} />
             
@@ -102,13 +121,6 @@ function App() {
             } />
             
             {/* Protected Routes - Alumni/Student Access */}
-            <Route path="profile" element={
-              <ProtectedRoute>
-                <DuesProtectedRoute>
-                  <AlumniProfile />
-                </DuesProtectedRoute>
-              </ProtectedRoute>
-            } />
             <Route path="alumni" element={
               <ProtectedRoute>
                 <DuesProtectedRoute>
@@ -206,10 +218,11 @@ function App() {
             <Route path="404" element={<NotFound />} />
             <Route path="403" element={<Forbidden />} />
             <Route path="*" element={<Navigate to="/404" replace />} />
-          </Route>
-        </Routes>
-      </AuthProvider>
-    </Router>
+              </Route>
+            </Routes>
+          </Suspense>
+        </AuthProvider>
+      </Router>
     </ErrorBoundary>
   );
 }

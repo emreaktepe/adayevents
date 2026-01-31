@@ -9,6 +9,7 @@ import DuesManagement from '../../components/admin/DuesManagement';
 import DuesPeriodsManagement from '../../components/admin/DuesPeriodsManagement';
 import Loading from '../../components/ui/Loading';
 import EnhancedUserManagement from '../../components/admin/EnhancedUserManagement';
+import SystemUsersManagement from '../../components/admin/SystemUsersManagement';
 import { 
   Users, 
   Clock, 
@@ -55,9 +56,16 @@ interface PendingAlumni {
   user_id: string;
   reference_member_ids?: string[] | string;
   nationality?: string;
-  education_level?: string;
+  degree?: string;
+  faculty?: string;
   documents?: ApplicationDocument[];
   reference_alumni?: ReferenceAlumni;
+  duesStatus?: {
+    currentYearStatus: 'paid' | 'pending' | 'not_paid' | 'approved' | 'unpaid';
+    totalOwed: number;
+    overdueYears: number[];
+    lastPaymentDate?: string;
+  };
 }
 
 interface ApplicationDocument {
@@ -98,6 +106,7 @@ interface ApprovalModalData {
 const AdminDashboard: React.FC = () => {
   const { user, isLoading: isAuthLoading } = useAuthStore();
   const [activeTab, setActiveTab] = useState('dashboard');
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [pendingAlumni, setPendingAlumni] = useState<PendingAlumni[]>([]);
   const [stats, setStats] = useState<Stats>({
     total_alumni: 0,
@@ -109,6 +118,7 @@ const AdminDashboard: React.FC = () => {
   const [selectedAlumni, setSelectedAlumni] = useState<string[]>([]);
   const [modalData, setModalData] = useState<ApprovalModalData>({ alumni: null, type: null });
   const [referenceModalData, setReferenceModalData] = useState<ReferenceAlumni | null>(null);
+  const [referenceListModalData, setReferenceListModalData] = useState<ReferenceAlumni[] | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [adminNotes, setAdminNotes] = useState('');
   const [filter, setFilter] = useState('all');
@@ -145,8 +155,9 @@ const AdminDashboard: React.FC = () => {
   const fetchPendingAlumni = async () => {
     try {
       setError(null);
-      console.log('🔍 Fetching pending alumni...');
+      console.log('🔍 Fetching pending alumni (completed onboarding, waiting for admin approval)...');
       
+      // Fetch alumni who have completed onboarding but are waiting for admin approval
       const { data: alumniData, error: alumniError } = await supabase
         .from('alumni')
         .select(`
@@ -168,9 +179,10 @@ const AdminDashboard: React.FC = () => {
           admin_approval_status,
           reference_member_ids,
           nationality,
-          education_level
+          degree,
+          faculty
         `)
-        .eq('admin_approval_status', 'pending')
+        .eq('admin_approval_status', 'pending') // Only pending approval alumni (onboarding completed)
         .order('created_at', { ascending: false });
 
       if (alumniError) {
@@ -207,14 +219,21 @@ const AdminDashboard: React.FC = () => {
         // Parse reference_member_ids first
         let referenceMemberIds: string[] = [];
         if (alumni.reference_member_ids) {
-          try {
-            // Try JSON parse first
-            referenceMemberIds = JSON.parse(alumni.reference_member_ids);
-          } catch (e) {
-            // If JSON parse fails, try comma-separated string
-            console.log('JSON parse failed, trying comma-separated format:', alumni.reference_member_ids);
-            if (typeof alumni.reference_member_ids === 'string') {
-              referenceMemberIds = alumni.reference_member_ids.split(',').map(id => id.trim()).filter(id => id.length > 0);
+          if (Array.isArray(alumni.reference_member_ids)) {
+            referenceMemberIds = alumni.reference_member_ids;
+          } else if (typeof alumni.reference_member_ids === 'string') {
+            const trimmed = alumni.reference_member_ids.trim();
+            if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+              try {
+                referenceMemberIds = JSON.parse(trimmed);
+              } catch (e) {
+                const matches = trimmed.match(/['"]([^'"]+)['"]/g);
+                if (matches) {
+                  referenceMemberIds = matches.map(m => m.replace(/['"]/g, ''));
+                }
+              }
+            } else {
+              referenceMemberIds = trimmed.split(',').map(id => id.trim()).filter(id => id.length > 0);
             }
           }
         }
@@ -293,15 +312,40 @@ const AdminDashboard: React.FC = () => {
           ];
         }
         
-        // Use alumni data directly since we no longer have users property
+        // Fetch dues status for this user
+        let duesStatus = undefined;
+        if (alumni.user_id) {
+          try {
+            const { data: duesData } = await supabase
+              .from('user_dues_status')
+              .select('*')
+              .eq('user_id', alumni.user_id)
+              .eq('dues_year', new Date().getFullYear());
+            
+            if (duesData && duesData.length > 0) {
+              const latestDues = duesData[0];
+              duesStatus = {
+                currentYearStatus: latestDues.payment_status as 'paid' | 'pending' | 'not_paid',
+                totalOwed: latestDues.amount_due || 0,
+                overdueYears: [],
+                lastPaymentDate: latestDues.payment_date
+              };
+            }
+          } catch (duesError) {
+            console.error(`Error fetching dues for alumni ${alumni.id}:`, duesError);
+          }
+        }
 
-        transformedData.push({
+        const transformedAlumni = {
           ...alumni,
           email: userEmail,
           reference_alumni: referenceAlumni,
-          reference_member_ids: referenceMemberIds,
-          documents: documents
-        });
+          reference_member_ids: referenceMemberIds, // This is the parsed array
+          documents: documents,
+          duesStatus: duesStatus
+        };
+        
+        transformedData.push(transformedAlumni);
       }
       
       setPendingAlumni(transformedData);
@@ -340,6 +384,7 @@ const AdminDashboard: React.FC = () => {
         rejected_today: rejectedResult.count || 0,
       };
       
+      console.log('📊 Stats:', statsData);
       setStats(statsData);
     } catch (error: any) {
       console.error('💥 Error fetching stats:', {
@@ -398,7 +443,6 @@ const AdminDashboard: React.FC = () => {
   const approveAlumni = async (alumniId: string, membershipType: string = 'regular', adminNotes?: string) => {
     try {
       setActionLoading(alumniId);
-      console.log('✅ Approving alumni:', alumniId);
 
       // First update the alumni status
       const { data: updatedAlumni, error: updateError } = await supabase
@@ -413,11 +457,15 @@ const AdminDashboard: React.FC = () => {
         .eq('id', alumniId)
         .select();
 
-      if (updateError) throw updateError;
+      if (updateError) {
+        console.error('Alumni güncelleme hatası:', updateError);
+        setError(`Alumni güncellenirken hata: ${updateError.message || 'Bilinmeyen hata'}`);
+        throw updateError;
+      }
 
       if (!updatedAlumni || updatedAlumni.length === 0) {
+        console.error(`❌ Alumni with ID ${alumniId} not found for approval.`);
         setError(`Onaylanacak mezun bulunamadı (ID: ${alumniId}). Lütfen sayfayı yenileyip tekrar deneyin.`);
-        console.error(`Alumni with ID ${alumniId} not found for approval.`);
         setActionLoading(null);
         return;
       }
@@ -473,14 +521,24 @@ const AdminDashboard: React.FC = () => {
 
 
   const handleBatchApprove = async () => {
+    if (selectedAlumni.length === 0) {
+      setError('Lütfen en az bir mezun seçin.');
+      return;
+    }
+    
     try {
       setActionLoading('batch');
+      
       for (const alumniId of selectedAlumni) {
         await approveAlumni(alumniId, 'regular', 'Toplu onaylama');
       }
+      
       const count = selectedAlumni.length;
       setSelectedAlumni([]);
       setSuccess(`${count} mezun toplu olarak onaylandı!`);
+      
+      await fetchPendingAlumni();
+      await fetchStats();
     } catch (error: any) {
       console.error('❌ Error in batch approval:', error);
       setError(`Toplu onaylama sırasında hata oluştu: ${error?.message || 'Bilinmeyen hata'}`);
@@ -494,18 +552,28 @@ const AdminDashboard: React.FC = () => {
       setError('Lütfen bir reddetme sebebi seçin.');
       return;
     }
+    
+    if (selectedAlumni.length === 0) {
+      setError('Lütfen en az bir mezun seçin.');
+      return;
+    }
 
     try {
       setActionLoading('batch-reject');
+      
       for (const alumniId of selectedAlumni) {
         await rejectAlumni(alumniId, rejectReason, adminNotes || 'Toplu reddetme');
       }
+      
       const count = selectedAlumni.length;
       setSuccess(`${count} mezun toplu olarak reddedildi!`);
       setSelectedAlumni([]);
       setIsBatchRejectModalOpen(false);
       setRejectReason('');
       setAdminNotes('');
+      
+      await fetchPendingAlumni();
+      await fetchStats();
     } catch (error: any) {
       console.error('❌ Error in batch rejection:', error);
       setError(`Toplu reddetme sırasında hata oluştu: ${error?.message || 'Bilinmeyen hata'}`);
@@ -673,7 +741,8 @@ const AdminDashboard: React.FC = () => {
       }
 
       console.log('📋 Toplam referans bulundu:', referenceAlumniData.length);
-      // TODO: Handle reference modal display
+      // Referans listesi modal'ını aç
+      setReferenceListModalData(referenceAlumniData);
 
     } catch (error) {
       console.error('Referans bilgileri alınırken hata:', error);
@@ -763,8 +832,10 @@ const AdminDashboard: React.FC = () => {
   };
 
   const handleDocumentApprove = async (doc: ApplicationDocument) => {
+    console.log('🟢 Belge onaylama başladı:', doc);
     try {
       const { data: { user } } = await supabase.auth.getUser();
+      console.log('👤 Mevcut kullanıcı:', user?.id);
       
       const { error } = await supabase
         .from('application_documents')
@@ -775,22 +846,36 @@ const AdminDashboard: React.FC = () => {
         })
         .eq('id', doc.id);
 
-      if (error) throw error;
+      if (error) {
+        console.error('❌ Belge onaylama hatası:', error);
+        throw error;
+      }
 
+      console.log('✅ Belge başarıyla onaylandı!');
       setSuccess('Belge başarıyla onaylandı!');
-      await fetchPendingAlumni(); // Refresh data
+      
+      // Modal'ı kapat
+      setModalData({ alumni: null, type: null });
+      
+      // Data'yı refresh et
+      await fetchPendingAlumni();
     } catch (error: any) {
-      console.error('Error approving document:', error);
+      console.error('💥 Error approving document:', error);
       setError(`Belge onaylanırken hata oluştu: ${error?.message || 'Bilinmeyen hata'}`);
     }
   };
 
   const handleDocumentReject = async (doc: ApplicationDocument) => {
+    console.log('🔴 Belge reddetme başladı:', doc);
     const reason = prompt('Belgeyi reddetme sebebini girin:');
-    if (!reason) return;
+    if (!reason) {
+      console.log('⚠️ Reddetme iptal edildi (sebep girilmedi)');
+      return;
+    }
 
     try {
       const { data: { user } } = await supabase.auth.getUser();
+      console.log('👤 Mevcut kullanıcı:', user?.id);
       
       const { error } = await supabase
         .from('application_documents')
@@ -802,12 +887,21 @@ const AdminDashboard: React.FC = () => {
         })
         .eq('id', doc.id);
 
-      if (error) throw error;
+      if (error) {
+        console.error('❌ Belge reddetme hatası:', error);
+        throw error;
+      }
 
+      console.log('✅ Belge başarıyla reddedildi!');
       setSuccess('Belge reddedildi.');
-      await fetchPendingAlumni(); // Refresh data
+      
+      // Modal'ı kapat
+      setModalData({ alumni: null, type: null });
+      
+      // Data'yı refresh et
+      await fetchPendingAlumni();
     } catch (error: any) {
-      console.error('Error rejecting document:', error);
+      console.error('💥 Error rejecting document:', error);
       setError(`Belge reddedilirken hata oluştu: ${error?.message || 'Bilinmeyen hata'}`);
     }
   };
@@ -884,92 +978,93 @@ const AdminDashboard: React.FC = () => {
       case 'dashboard':
   return (
           <>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-              <div className="bg-gradient-to-br from-blue-500 to-blue-600 p-6 rounded-xl text-white shadow-lg transform hover:scale-105 transition-all duration-200">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 mb-6 sm:mb-8">
+              <div className="bg-gradient-to-br from-blue-500 to-blue-600 p-4 sm:p-6 rounded-xl text-white shadow-lg transform hover:scale-105 transition-all duration-200">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-blue-100 text-sm font-medium">Toplam Mezun</p>
-                    <p className="text-3xl font-bold mt-1">{stats.total_alumni}</p>
+                    <p className="text-blue-100 text-xs sm:text-sm font-medium">Toplam Mezun</p>
+                    <p className="text-xl sm:text-2xl lg:text-3xl font-bold mt-1">{stats.total_alumni}</p>
                   </div>
-                  <div className="bg-white/20 p-3 rounded-lg">
-                    <Users className="h-8 w-8" />
+                  <div className="bg-white/20 p-2 sm:p-3 rounded-lg">
+                    <Users className="h-6 w-6 sm:h-8 sm:w-8" />
                   </div>
                 </div>
-                <div className="mt-4 flex items-center text-blue-100 text-sm">
-                  <TrendingUp className="h-4 w-4 mr-1" />
+                <div className="mt-3 sm:mt-4 flex items-center text-blue-100 text-xs sm:text-sm">
+                  <TrendingUp className="h-3 w-3 sm:h-4 sm:w-4 mr-1" />
                   Aktif sistemde
                 </div>
               </div>
 
-              <div className="bg-gradient-to-br from-amber-500 to-orange-500 p-6 rounded-xl text-white shadow-lg transform hover:scale-105 transition-all duration-200">
+              <div className="bg-gradient-to-br from-amber-500 to-orange-500 p-4 sm:p-6 rounded-xl text-white shadow-lg transform hover:scale-105 transition-all duration-200">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-amber-100 text-sm font-medium">Onay Bekleyen</p>
-                    <p className="text-3xl font-bold mt-1">{stats.pending_approval}</p>
+                    <p className="text-amber-100 text-xs sm:text-sm font-medium">Onay Bekleyen</p>
+                    <p className="text-xl sm:text-2xl lg:text-3xl font-bold mt-1">{stats.pending_approval}</p>
                   </div>
-                  <div className="bg-white/20 p-3 rounded-lg">
-                    <Clock className="h-8 w-8" />
+                  <div className="bg-white/20 p-2 sm:p-3 rounded-lg">
+                    <Clock className="h-6 w-6 sm:h-8 sm:w-8" />
                   </div>
                 </div>
-                <div className="mt-4 flex items-center text-amber-100 text-sm">
-                  <AlertCircle className="h-4 w-4 mr-1" />
+                <div className="mt-3 sm:mt-4 flex items-center text-amber-100 text-xs sm:text-sm">
+                  <AlertCircle className="h-3 w-3 sm:h-4 sm:w-4 mr-1" />
                   İşlem gerekli
                 </div>
               </div>
 
-              <div className="bg-gradient-to-br from-green-500 to-emerald-500 p-6 rounded-xl text-white shadow-lg transform hover:scale-105 transition-all duration-200">
+              <div className="bg-gradient-to-br from-green-500 to-emerald-500 p-4 sm:p-6 rounded-xl text-white shadow-lg transform hover:scale-105 transition-all duration-200">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-green-100 text-sm font-medium">Bugün Onaylanan</p>
-                    <p className="text-3xl font-bold mt-1">{stats.approved_today}</p>
+                    <p className="text-green-100 text-xs sm:text-sm font-medium">Bugün Onaylanan</p>
+                    <p className="text-xl sm:text-2xl lg:text-3xl font-bold mt-1">{stats.approved_today}</p>
                   </div>
-                  <div className="bg-white/20 p-3 rounded-lg">
-                    <CheckCircle className="h-8 w-8" />
+                  <div className="bg-white/20 p-2 sm:p-3 rounded-lg">
+                    <CheckCircle className="h-6 w-6 sm:h-8 sm:w-8" />
                   </div>
                 </div>
-                <div className="mt-4 flex items-center text-green-100 text-sm">
-                  <Star className="h-4 w-4 mr-1" />
+                <div className="mt-3 sm:mt-4 flex items-center text-green-100 text-xs sm:text-sm">
+                  <Star className="h-3 w-3 sm:h-4 sm:w-4 mr-1" />
                   Başarıyla tamamlandı
                 </div>
               </div>
 
-              <div className="bg-gradient-to-br from-red-500 to-rose-500 p-6 rounded-xl text-white shadow-lg transform hover:scale-105 transition-all duration-200">
+              <div className="bg-gradient-to-br from-red-500 to-rose-500 p-4 sm:p-6 rounded-xl text-white shadow-lg transform hover:scale-105 transition-all duration-200">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-red-100 text-sm font-medium">Bugün Reddedilen</p>
-                    <p className="text-3xl font-bold mt-1">{stats.rejected_today}</p>
+                    <p className="text-red-100 text-xs sm:text-sm font-medium">Bugün Reddedilen</p>
+                    <p className="text-xl sm:text-2xl lg:text-3xl font-bold mt-1">{stats.rejected_today}</p>
                   </div>
-                  <div className="bg-white/20 p-3 rounded-lg">
-                    <X className="h-8 w-8" />
+                  <div className="bg-white/20 p-2 sm:p-3 rounded-lg">
+                    <X className="h-6 w-6 sm:h-8 sm:w-8" />
                   </div>
                 </div>
-                <div className="mt-4 flex items-center text-red-100 text-sm">
-                  <AlertCircle className="h-4 w-4 mr-1" />
+                <div className="mt-3 sm:mt-4 flex items-center text-red-100 text-xs sm:text-sm">
+                  <AlertCircle className="h-3 w-3 sm:h-4 sm:w-4 mr-1" />
                   Değerlendirme tamamlandı
                 </div>
               </div>
             </div>
 
-            <div className="bg-white/60 backdrop-blur-sm p-6 rounded-xl border border-white/50 shadow-lg mb-6">
-              <div className="flex flex-col lg:flex-row gap-4 items-center justify-between">
-                <div className="flex flex-col sm:flex-row gap-4 items-center flex-1">
-                  <div className="relative flex-1 max-w-md">
-                    <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-5 w-5" />
+            <div className="bg-white/60 backdrop-blur-sm p-4 sm:p-6 rounded-xl border border-white/50 shadow-lg mb-4 sm:mb-6">
+              <div className="flex flex-col gap-4">
+                {/* Search and Filter Row */}
+                <div className="flex flex-col sm:flex-row gap-3 sm:gap-4">
+                  <div className="relative flex-1">
+                    <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4 sm:h-5 sm:w-5" />
                     <input
                       type="text"
                       placeholder="Mezun ara (ad, soyad, email, bölüm)..."
                       value={searchTerm}
                       onChange={(e) => setSearchTerm(e.target.value)}
-                      className="pl-10 pr-4 py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 w-full bg-white/80 backdrop-blur-sm"
+                      className="pl-8 sm:pl-10 pr-4 py-2 sm:py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 w-full bg-white/80 backdrop-blur-sm text-sm sm:text-base"
                     />
                   </div>
                   
                   <div className="relative">
-                    <Filter className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-5 w-5" />
+                    <Filter className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4 sm:h-5 sm:w-5" />
                     <select
                       value={filter}
                       onChange={() => {}}
-                      className="pl-10 pr-8 py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white/80 backdrop-blur-sm"
+                      className="pl-8 sm:pl-10 pr-6 sm:pr-8 py-2 sm:py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white/80 backdrop-blur-sm text-sm sm:text-base"
                     >
                       <option value="all">Tüm başvurular</option>
                       <option value="high-completion">Yüksek tamamlanma (%80+)</option>
@@ -978,15 +1073,16 @@ const AdminDashboard: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="flex gap-3">
+                {/* Action Buttons Row */}
+                <div className="flex flex-col sm:flex-row gap-2 sm:gap-3">
                   {selectedAlumni.length > 0 && (
-                    <>
+                    <div className="flex flex-col sm:flex-row gap-2 sm:gap-3">
                       <Button
                         variant="primary"
                         onClick={handleBatchApprove}
                         disabled={actionLoading === 'batch'}
-                        leftIcon={actionLoading === 'batch' ? <RefreshCw className="h-4 w-4 animate-spin" /> : <UserCheck className="h-4 w-4" />}
-                        className="bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-600 hover:to-green-700"
+                        leftIcon={actionLoading === 'batch' ? <RefreshCw className="h-3 w-3 sm:h-4 sm:w-4 animate-spin" /> : <UserCheck className="h-3 w-3 sm:h-4 sm:w-4" />}
+                        className="bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-600 hover:to-green-700 text-xs sm:text-sm py-2 sm:py-3"
                       >
                         {selectedAlumni.length} kişiyi onayla
                       </Button>
@@ -994,88 +1090,144 @@ const AdminDashboard: React.FC = () => {
                         variant="outline"
                         onClick={() => setIsBatchRejectModalOpen(true)}
                         disabled={actionLoading === 'batch-reject'}
-                        leftIcon={actionLoading === 'batch-reject' ? <RefreshCw className="h-4 w-4 animate-spin" /> : <UserX className="h-4 w-4" />}
-                        className="border-red-300 text-red-600 hover:bg-red-50"
+                        leftIcon={actionLoading === 'batch-reject' ? <RefreshCw className="h-3 w-3 sm:h-4 sm:w-4 animate-spin" /> : <UserX className="h-3 w-3 sm:h-4 sm:w-4" />}
+                        className="border-red-300 text-red-600 hover:bg-red-50 text-xs sm:text-sm py-2 sm:py-3"
                       >
                         {selectedAlumni.length} kişiyi reddet
                       </Button>
-                    </>
+                    </div>
                   )}
                   
-                  <Button
-                    variant="outline"
-                    onClick={exportToCSV}
-                    leftIcon={<Download className="h-4 w-4" />}
-                    className="border-gray-200 hover:bg-gray-50"
-                  >
-                    CSV İndir
-                  </Button>
-                  
-                  <Button
-                    variant="outline"
-                    onClick={() => {
-                      fetchPendingAlumni();
-                      fetchStats();
-                    }}
-                    leftIcon={<RefreshCw className="h-4 w-4" />}
-                    className="border-gray-200 hover:bg-gray-50"
-                  >
-                    Yenile
-                  </Button>
+                  <div className="flex flex-col sm:flex-row gap-2 sm:gap-3">
+                    <Button
+                      variant="outline"
+                      onClick={exportToCSV}
+                      leftIcon={<Download className="h-3 w-3 sm:h-4 sm:w-4" />}
+                      className="border-gray-200 hover:bg-gray-50 text-xs sm:text-sm py-2 sm:py-3"
+                    >
+                      CSV İndir
+                    </Button>
+                    
+                    <Button
+                      variant="outline"
+                      onClick={() => {
+                        fetchPendingAlumni();
+                        fetchStats();
+                      }}
+                      leftIcon={<RefreshCw className="h-3 w-3 sm:h-4 sm:w-4" />}
+                      className="border-gray-200 hover:bg-gray-50 text-xs sm:text-sm py-2 sm:py-3"
+                    >
+                      Yenile
+                    </Button>
+                  </div>
                 </div>
               </div>
             </div>
 
             <div className="bg-white/60 backdrop-blur-sm rounded-xl border border-white/50 shadow-lg overflow-hidden">
-          <div className="p-6 border-b">
-            <h2 className="text-lg font-semibold text-gray-900">
-              Onay Bekleyen Mezunlar ({filteredAlumni.length})
-            </h2>
-          </div>
+              <div className="p-4 sm:p-6 border-b">
+                <h2 className="text-base sm:text-lg font-semibold text-gray-900">
+                  Onay Bekleyen Mezunlar ({filteredAlumni.length})
+                </h2>
+              </div>
 
-          {filteredAlumni.length === 0 ? (
-            <div className="p-12 text-center text-gray-500">
-              <Users className="h-12 w-12 mx-auto mb-4 text-gray-300" />
-              <p className="text-lg">Onay bekleyen mezun bulunmuyor</p>
-              <p className="text-sm">Tüm başvurular değerlendirilmiş görünüyor.</p>
-            </div>
-          ) : (
-            <div className="divide-y divide-gray-200">
-              {filteredAlumni.map((alumni) => (
-                <div key={alumni.id} className="p-6">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center space-x-4">
-                      <input
-                        type="checkbox"
-                        checked={selectedAlumni.includes(alumni.id)}
-                        onChange={(e) => handleCheckboxChange(alumni.id, 'alumni')}
-                        className="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded"
-                      />
-                      
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center space-x-3 mb-2">
-                          <h3 className="text-lg font-medium text-gray-900">
-                            {alumni.first_name} {alumni.last_name}
-                          </h3>
-                          <Badge variant="outline">{alumni.member_id}</Badge>
-                          <Badge 
-                            variant={alumni.profile_completion_percentage >= 80 ? 'success' : 
-                                   alumni.profile_completion_percentage >= 50 ? 'warning' : 'secondary'}
-                          >
-                            %{alumni.profile_completion_percentage} tamamlanmış
-                          </Badge>
-                          {alumni.documents && alumni.documents.length > 0 && (
-                            <Badge variant="outline" className="text-xs">
-                              📄 {alumni.documents.length} belge
-                            </Badge>
-                          )}
-                        </div>
-                        
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm text-gray-600">
-                          <div className="flex items-center">
-                            <Mail className="h-4 w-4 mr-2" />
-                            {alumni.email}
-                          </div>
+              {filteredAlumni.length === 0 ? (
+                <div className="p-8 sm:p-12 text-center text-gray-500">
+                  <Users className="h-8 w-8 sm:h-12 sm:w-12 mx-auto mb-4 text-gray-300" />
+                  <p className="text-base sm:text-lg">Onay bekleyen mezun bulunmuyor</p>
+                  <p className="text-xs sm:text-sm">Tüm başvurular değerlendirilmiş görünüyor.</p>
+                </div>
+              ) : (
+                <div className="divide-y divide-gray-200">
+                  {filteredAlumni.map((alumni) => (
+                    <div key={alumni.id} className="p-4 sm:p-6">
+                      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                        <div className="flex items-start space-x-3 sm:space-x-4">
+                          <input
+                            type="checkbox"
+                            checked={selectedAlumni.includes(alumni.id)}
+                            onChange={(e) => handleCheckboxChange(alumni.id, 'alumni')}
+                            className="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded mt-1"
+                          />
+                          
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 mb-3">
+                              <h3 className="text-base sm:text-lg font-medium text-gray-900 truncate">
+                                {alumni.first_name} {alumni.last_name}
+                              </h3>
+                              <div className="flex flex-wrap gap-2">
+                                <Badge variant="outline" className="text-xs">{alumni.member_id}</Badge>
+                                <Badge 
+                                  variant={alumni.profile_completion_percentage >= 80 ? 'success' : 
+                                         alumni.profile_completion_percentage >= 50 ? 'warning' : 'secondary'}
+                                  className="text-xs"
+                                >
+                                  %{alumni.profile_completion_percentage} tamamlanmış
+                                </Badge>
+                                {alumni.documents && alumni.documents.length > 0 && (
+                                  <Badge variant="outline" className="text-xs">
+                                    📄 {alumni.documents.length} belge
+                                  </Badge>
+                                )}
+                                {/* Aidat Durumu Badge */}
+                                {alumni.duesStatus && (
+                                  <>
+                                    {(alumni.duesStatus.currentYearStatus === 'paid' || alumni.duesStatus.currentYearStatus === 'approved') && (
+                                      <Badge variant="success" className="text-xs">
+                                        ✅ Aidat Ödendi
+                                      </Badge>
+                                    )}
+                                    {alumni.duesStatus.currentYearStatus === 'pending' && (
+                                      <Badge variant="warning" className="text-xs">
+                                        ⏳ Aidat Onay Bekliyor
+                                      </Badge>
+                                    )}
+                                    {(alumni.duesStatus.currentYearStatus === 'not_paid' || alumni.duesStatus.currentYearStatus === 'unpaid') && (
+                                      <Badge variant="error" className="text-xs">
+                                        ❌ Aidat Ödenmedi
+                                      </Badge>
+                                    )}
+                                  </>
+                                )}
+                                
+                                {/* Belge Durumu Badge'leri */}
+                                {alumni.documents && alumni.documents.length > 0 && (
+                                  <>
+                                    {(() => {
+                                      const verified = alumni.documents.filter(d => d.verification_status === 'verified').length;
+                                      const pending = alumni.documents.filter(d => d.verification_status === 'pending').length;
+                                      const rejected = alumni.documents.filter(d => d.verification_status === 'rejected').length;
+                                      
+                                      return (
+                                        <>
+                                          {verified > 0 && (
+                                            <Badge variant="success" className="text-xs">
+                                              📄 {verified} Belge Onaylandı
+                                            </Badge>
+                                          )}
+                                          {pending > 0 && (
+                                            <Badge variant="warning" className="text-xs">
+                                              📋 {pending} Belge Bekliyor
+                                            </Badge>
+                                          )}
+                                          {rejected > 0 && (
+                                            <Badge variant="error" className="text-xs">
+                                              📑 {rejected} Belge Reddedildi
+                                            </Badge>
+                                          )}
+                                        </>
+                                      );
+                                    })()}
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                            
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4 text-xs sm:text-sm text-gray-600">
+                              <div className="flex items-center min-w-0">
+                                <Mail className="h-3 w-3 sm:h-4 sm:w-4 mr-2 flex-shrink-0" />
+                                <span className="truncate">{alumni.email}</span>
+                              </div>
                           <div className="flex items-center">
                             <Phone className="h-4 w-4 mr-2" />
                             {alumni.phone_number}
@@ -1140,7 +1292,7 @@ const AdminDashboard: React.FC = () => {
 
             {modalData.alumni && modalData.type === 'view' && (
               <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-                <div className="bg-white/95 backdrop-blur-sm rounded-2xl shadow-2xl border border-white/50 p-8 max-w-4xl w-full max-h-[90vh] overflow-y-auto">
+                <div className="bg-white/95 backdrop-blur-sm rounded-2xl shadow-2xl border border-white/50 p-6 sm:p-8 max-w-6xl w-full max-h-[90vh] overflow-y-auto">
                   <div className="flex justify-between items-center mb-6">
                     <h3 className="text-xl font-semibold text-gray-900">Mezun Başvuru Detayları</h3>
                     <Button
@@ -1151,11 +1303,11 @@ const AdminDashboard: React.FC = () => {
                     </Button>
                   </div>
                   
-                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
                     <div className="lg:col-span-2 space-y-6">
                       <div className="bg-blue-50 rounded-lg p-4">
                         <h4 className="text-lg font-medium text-blue-900 mb-3">👤 Kişisel Bilgiler</h4>
-                        <div className="grid grid-cols-2 gap-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                           <div>
                             <label className="block text-sm font-medium text-gray-700">Ad Soyad</label>
                             <p className="text-sm text-gray-900 font-medium">{modalData.alumni.first_name} {modalData.alumni.last_name}</p>
@@ -1185,7 +1337,7 @@ const AdminDashboard: React.FC = () => {
 
                       <div className="bg-green-50 rounded-lg p-4">
                         <h4 className="text-lg font-medium text-green-900 mb-3">🎓 Eğitim Bilgileri</h4>
-                        <div className="grid grid-cols-2 gap-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                           <div>
                             <label className="block text-sm font-medium text-gray-700">Bölüm</label>
                             <p className="text-sm text-gray-900">{modalData.alumni.department}</p>
@@ -1195,11 +1347,15 @@ const AdminDashboard: React.FC = () => {
                             <p className="text-sm text-gray-900">{modalData.alumni.graduation_year}</p>
                           </div>
                           <div>
-                            <label className="block text-sm font-medium text-gray-700">Eğitim Seviyesi</label>
+                            <label className="block text-sm font-medium text-gray-700">Fakülte</label>
+                            <p className="text-sm text-gray-900">{modalData.alumni.faculty || '-'}</p>
+                          </div>
+                          <div>
+                            <label className="block text-sm font-medium text-gray-700">Derece</label>
                             <p className="text-sm text-gray-900">
-                              {modalData.alumni.education_level === 'bachelor' ? 'Lisans' : 
-                               modalData.alumni.education_level === 'master' ? 'Yüksek Lisans' : 
-                               modalData.alumni.education_level === 'phd' ? 'Doktora' : modalData.alumni.education_level || '-'}
+                              {modalData.alumni.degree === 'bachelor' ? 'Lisans' : 
+                               modalData.alumni.degree === 'master' ? 'Yüksek Lisans' : 
+                               modalData.alumni.degree === 'phd' ? 'Doktora' : modalData.alumni.degree || '-'}
                             </p>
                           </div>
                           <div>
@@ -1212,7 +1368,7 @@ const AdminDashboard: React.FC = () => {
                       {modalData.alumni.current_job && (
                         <div className="bg-purple-50 rounded-lg p-4">
                           <h4 className="text-lg font-medium text-purple-900 mb-3">💼 İş Bilgileri</h4>
-                          <div className="grid grid-cols-2 gap-4">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                             <div>
                               <label className="block text-sm font-medium text-gray-700">Şirket</label>
                               <p className="text-sm text-gray-900">{modalData.alumni.current_job?.company || '-'}</p>
@@ -1226,18 +1382,41 @@ const AdminDashboard: React.FC = () => {
                       )}
 
                       {modalData.alumni.reference_member_ids && modalData.alumni.reference_member_ids.length > 0 && (
-                        <div className="bg-yellow-50 rounded-lg p-4">
-                          <h4 className="text-lg font-medium text-yellow-900 mb-3">👥 Referans Bilgileri</h4>
-                          <div className="flex items-center justify-between">
-                            <div>
-                              <div>
-                                <p className="text-sm text-gray-700 mb-2">
-                                  Referans Sayısı: <span className="font-bold">
-                                    {Array.isArray(modalData.alumni.reference_member_ids) 
-                                      ? modalData.alumni.reference_member_ids.length 
-                                      : modalData.alumni.reference_member_ids ? 1 : 0}
-                                  </span>
-                                </p>
+                        <div className="bg-gradient-to-br from-amber-50 to-yellow-50 rounded-xl p-5 border border-amber-200">
+                          <h4 className="text-lg font-semibold text-amber-900 mb-4 flex items-center">
+                            👥 Referans Bilgileri
+                          </h4>
+                          <div className="space-y-4">
+                            <div className="bg-white rounded-lg p-4 border border-amber-100">
+                              <div className="flex items-center justify-between mb-3">
+                                <div className="flex items-center space-x-2">
+                                  <div className="w-10 h-10 rounded-full bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center">
+                                    <span className="text-white font-bold">
+                                      {Array.isArray(modalData.alumni.reference_member_ids) 
+                                        ? modalData.alumni.reference_member_ids.length 
+                                        : modalData.alumni.reference_member_ids ? 1 : 0}
+                                    </span>
+                                  </div>
+                                  <div>
+                                    <p className="text-sm font-semibold text-gray-900">Referans Sayısı</p>
+                                    <p className="text-xs text-gray-500">Aktif referans üyeleri</p>
+                                  </div>
+                                </div>
+                                <Button
+                                  variant="primary"
+                                  size="sm"
+                                  onClick={() => modalData.alumni && handleViewReferences(modalData.alumni)}
+                                  className="bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-white flex items-center"
+                                >
+                                  <svg className="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                                  </svg>
+                                  Detayları Gör
+                                </Button>
+                              </div>
+                              <div className="border-t border-gray-100 pt-3">
+                                <p className="text-xs text-gray-600 mb-2 font-medium">Referans Member ID'leri:</p>
                                 <div className="space-y-1">
                                   {(() => {
                                     let refs: string[] = [];
@@ -1251,86 +1430,128 @@ const AdminDashboard: React.FC = () => {
                                       }
                                     }
                                     return refs.map((refId: string, index: number) => (
-                                      <p key={index} className="text-xs text-gray-600 font-mono">
-                                        {index + 1}. {refId}
-                                      </p>
+                                      <div key={index} className="flex items-center space-x-2 text-xs bg-gray-50 rounded px-3 py-2">
+                                        <span className="w-5 h-5 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center font-semibold text-[10px]">
+                                          {index + 1}
+                                        </span>
+                                        <code className="text-gray-700 font-mono">{refId}</code>
+                                      </div>
                                     ));
                                   })()}
                                 </div>
                               </div>
                             </div>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => modalData.alumni && handleViewReferences(modalData.alumni)}
-                              className="text-yellow-700 border-yellow-300 hover:bg-yellow-100"
-                            >
-                              👁️ Referansları Gör
-                            </Button>
                           </div>
                         </div>
                       )}
                     </div>
 
                     <div className="space-y-4">
-                      <div className="bg-red-50 rounded-lg p-4">
-                        <h4 className="text-lg font-medium text-red-900 mb-3">📄 Yüklenen Belgeler</h4>
-                        <p className="text-xs text-blue-700 mb-3 bg-blue-100 p-2 rounded">
-                          ℹ️ Belgeleri incelemek için görüntüle butonuna tıklayın. Onay işlemleri ana sayfadan yapılabilir.
-                        </p>
+                      <div className="bg-gradient-to-br from-indigo-50 to-purple-50 rounded-xl p-5 border border-indigo-100">
+                        <h4 className="text-lg font-semibold text-indigo-900 mb-3 flex items-center">
+                          📄 Yüklenen Belgeler
+                        </h4>
+                        <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 mb-4">
+                          <p className="text-xs text-blue-800 flex items-start">
+                            <svg className="w-4 h-4 mr-2 mt-0.5 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20">
+                              <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clipRule="evenodd" />
+                            </svg>
+                            Belgeleri inceleyip onay/red işlemlerini yapabilirsiniz
+                          </p>
+                        </div>
                         <div className="space-y-3">
                           {modalData.alumni.documents?.map((doc) => (
-                            <div key={doc.id} className="bg-white rounded-lg p-3 shadow-sm border">
-                              <div className="flex items-center justify-between mb-2">
-                                <h5 className="text-sm font-medium text-gray-900">
-                                  {doc.document_type === 'membershipForm' ? '📋 Üyelik Formu' : '🎓 Mezuniyet Belgesi'}
-                                </h5>
-                                <Badge variant={doc.verification_status === 'verified' ? 'success' : 
-                                              doc.verification_status === 'rejected' ? 'error' : 'warning'}>
-                                  {doc.verification_status === 'verified' ? 'Onaylandı' : 
-                                   doc.verification_status === 'rejected' ? 'Reddedildi' : 'Beklemede'}
+                            <div key={doc.id} className="bg-white rounded-lg p-4 shadow-sm border border-gray-200 hover:shadow-md transition-shadow">
+                              <div className="flex items-start justify-between mb-3">
+                                <div className="flex items-center space-x-2">
+                                  <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center flex-shrink-0">
+                                    <span className="text-white text-lg">
+                                      {doc.document_type === 'membershipForm' ? '📋' : '🎓'}
+                                    </span>
+                                  </div>
+                                  <div>
+                                    <h5 className="text-sm font-semibold text-gray-900">
+                                      {doc.document_type === 'membershipForm' ? 'Üyelik Formu' : 'Mezuniyet Belgesi'}
+                                    </h5>
+                                    <p className="text-xs text-gray-500 truncate max-w-[180px]">{doc.document_name}</p>
+                                  </div>
+                                </div>
+                                <Badge 
+                                  variant={doc.verification_status === 'verified' ? 'success' : 
+                                          doc.verification_status === 'rejected' ? 'error' : 'warning'}
+                                  className="text-xs"
+                                >
+                                  {doc.verification_status === 'verified' ? '✓ Onaylandı' : 
+                                   doc.verification_status === 'rejected' ? '✗ Reddedildi' : '⏳ Beklemede'}
                                 </Badge>
                               </div>
-                              <p className="text-xs text-gray-600 mb-2">{doc.document_name}</p>
-                              <p className="text-xs text-gray-500 mb-3">
-                                {(doc.file_size! / 1024).toFixed(1)} KB • {new Date(doc.upload_date).toLocaleDateString('tr-TR')}
-                              </p>
-                              <div className="flex space-x-2">
-                                                                                                 <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => handleDocumentView(doc)}
-                                  className="text-xs"
-                                >
-                                  👁️ Görüntüle
-                                </Button>
-                                                                                                 <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => handleDocumentDownload(doc)}
-                                  className="text-xs"
-                                >
-                                  📥 İndir
-                                </Button>
+                              
+                              <div className="flex items-center text-xs text-gray-500 mb-3 space-x-3">
+                                <span className="flex items-center">
+                                  <svg className="w-3 h-3 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                                  </svg>
+                                  {(doc.file_size! / 1024).toFixed(1)} KB
+                                </span>
+                                <span className="flex items-center">
+                                  <svg className="w-3 h-3 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                                  </svg>
+                                  {new Date(doc.upload_date).toLocaleDateString('tr-TR')}
+                                </span>
+                              </div>
+                              
+                              <div className="flex flex-col gap-2">
+                                <div className="grid grid-cols-2 gap-2">
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => handleDocumentView(doc)}
+                                    className="text-xs border-blue-300 text-blue-600 hover:bg-blue-50 flex items-center justify-center w-full"
+                                  >
+                                    <svg className="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                                    </svg>
+                                    Görüntüle
+                                  </Button>
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => handleDocumentDownload(doc)}
+                                    className="text-xs border-indigo-300 text-indigo-600 hover:bg-indigo-50 flex items-center justify-center w-full"
+                                  >
+                                    <svg className="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                                    </svg>
+                                    İndir
+                                  </Button>
+                                </div>
                                 {doc.verification_status === 'pending' && (
-                                  <>
+                                  <div className="grid grid-cols-2 gap-2">
                                     <Button
                                       variant="primary"
                                       size="sm"
                                       onClick={() => handleDocumentApprove(doc)}
-                                      className="text-xs bg-green-600 hover:bg-green-700"
+                                      className="text-xs bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white flex items-center justify-center w-full"
                                     >
-                                      ✅ Onayla
+                                      <svg className="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                                      </svg>
+                                      Onayla
                                     </Button>
                                     <Button
                                       variant="outline"
                                       size="sm"
                                       onClick={() => handleDocumentReject(doc)}
-                                      className="text-xs border-red-300 text-red-600 hover:bg-red-50"
+                                      className="text-xs border-red-300 text-red-600 hover:bg-red-50 flex items-center justify-center w-full"
                                     >
-                                      ❌ Reddet
+                                      <svg className="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                                      </svg>
+                                      Reddet
                                     </Button>
-                                  </>
+                                  </div>
                                 )}
                               </div>
                             </div>
@@ -1589,6 +1810,65 @@ const AdminDashboard: React.FC = () => {
               </div>
             )}
 
+            {/* Referans Listesi Modal */}
+            {referenceListModalData && (
+              <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-[60]">
+                <div className="bg-white/95 backdrop-blur-sm rounded-2xl shadow-2xl border border-white/50 p-6 max-w-3xl w-full max-h-[90vh] overflow-y-auto">
+                  <div className="flex justify-between items-center mb-6">
+                    <h3 className="text-xl font-semibold text-gray-900">👥 Referans Üyeler ({referenceListModalData.length})</h3>
+                    <Button
+                      variant="ghost"
+                      onClick={() => setReferenceListModalData(null)}
+                    >
+                      <X className="h-5 w-5" />
+                    </Button>
+                  </div>
+                  
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {referenceListModalData.map((ref, index) => (
+                      <div key={ref.id} className="bg-white rounded-lg p-4 shadow-sm border">
+                        <div className="flex items-start space-x-3">
+                          <div className="w-12 h-12 bg-gradient-to-r from-blue-500 to-purple-600 rounded-full flex items-center justify-center flex-shrink-0">
+                            <span className="text-white font-bold text-sm">
+                              {ref.first_name[0]}{ref.last_name[0]}
+                            </span>
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <h4 className="text-sm font-medium text-gray-900 truncate">
+                              {ref.first_name} {ref.last_name}
+                            </h4>
+                            <p className="text-xs text-gray-600 font-mono">{ref.member_id}</p>
+                            <Badge 
+                              variant={ref.membership_status === 'active' ? 'success' : 'secondary'}
+                              className="mt-1 text-xs"
+                            >
+                              {ref.membership_status === 'active' ? 'Aktif' : 'Pasif'}
+                            </Badge>
+                            <div className="mt-2 space-y-1">
+                              <div className="flex items-center text-xs text-gray-600">
+                                <GraduationCap className="h-3 w-3 mr-1" />
+                                <span className="truncate">{ref.department}</span>
+                              </div>
+                              <div className="flex items-center text-xs text-gray-600">
+                                <Calendar className="h-3 w-3 mr-1" />
+                                <span>Mezuniyet: {ref.graduation_year}</span>
+                              </div>
+                              {ref.current_job && (
+                                <div className="flex items-center text-xs text-gray-600">
+                                  <Building className="h-3 w-3 mr-1" />
+                                  <span className="truncate">{ref.current_job?.company || ref.current_job?.title}</span>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
             {referenceModalData && (
               <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-[60]">
                 <div className="bg-white/95 backdrop-blur-sm rounded-2xl shadow-2xl border border-white/50 p-6 max-w-md w-full">
@@ -1677,59 +1957,163 @@ const AdminDashboard: React.FC = () => {
 
   return (
     <div className="flex min-h-screen bg-gray-100 font-sans">
-      <aside className="w-64 bg-white shadow-md flex-shrink-0">
-        <div className="p-6">
-          <h2 className="text-xl font-bold text-gray-800">Admin Paneli</h2>
+      {/* Mobile Overlay */}
+      {sidebarOpen && (
+        <div 
+          className="fixed inset-0 bg-black bg-opacity-50 z-40 lg:hidden"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+
+      {/* Mobile Menu Button */}
+      <button 
+        className="lg:hidden fixed top-20 left-4 z-40 p-3 bg-white rounded-xl shadow-lg border border-gray-200 hover:bg-gray-50 transition-colors"
+        onClick={() => setSidebarOpen(!sidebarOpen)}
+      >
+        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
+        </svg>
+      </button>
+
+      {/* Sidebar */}
+      <aside className={`fixed lg:static top-16 bottom-0 left-0 z-40 w-80 lg:w-64 bg-white border-r border-gray-200 transform transition-transform duration-300 ease-in-out ${sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}>
+        {/* Sidebar Header */}
+        <div className="p-4 sm:p-6 border-b border-gray-200 bg-gradient-to-r from-blue-50 to-indigo-50">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-lg sm:text-xl font-bold text-gray-900">Admin Paneli</h2>
+              <p className="text-xs sm:text-sm text-gray-600 mt-1">Yönetim Paneli</p>
+            </div>
+            <button 
+              className="lg:hidden p-2 rounded-lg hover:bg-gray-100 transition-colors"
+              onClick={() => setSidebarOpen(false)}
+            >
+              <X className="h-5 w-5 text-gray-500" />
+            </button>
+          </div>
         </div>
-        <nav className="mt-6">
-          <a onClick={() => setActiveTab('dashboard')} className={`flex items-center px-6 py-3 text-gray-700 hover:bg-gray-200 cursor-pointer ${activeTab === 'dashboard' ? 'bg-gray-200' : ''}`}>
-            <Activity className="h-5 w-5 mr-3" />
-            <span>Gösterge Paneli</span>
-          </a>
-          <a onClick={() => setActiveTab('users')} className={`flex items-center px-6 py-3 text-gray-700 hover:bg-gray-200 cursor-pointer ${activeTab === 'users' ? 'bg-gray-200' : ''}`}>
-            <Users className="h-5 w-5 mr-3" />
-            <span>Kullanıcı Yönetimi</span>
-          </a>
-          <a onClick={() => setActiveTab('jobs')} className={`flex items-center px-6 py-3 text-gray-700 hover:bg-gray-200 cursor-pointer ${activeTab === 'jobs' ? 'bg-gray-200' : ''}`}>
-            <Briefcase className="h-5 w-5 mr-3" />
-            <span>İş İlanları</span>
-          </a>
-          <a onClick={() => setActiveTab('dues')} className={`flex items-center px-6 py-3 text-gray-700 hover:bg-gray-200 cursor-pointer ${activeTab === 'dues' ? 'bg-gray-200' : ''}`}>
-            <CreditCard className="h-5 w-5 mr-3" />
-            <span>Aidat Yönetimi</span>
-          </a>
-          <a onClick={() => setActiveTab('dues-periods')} className={`flex items-center px-6 py-3 text-gray-700 hover:bg-gray-200 cursor-pointer ${activeTab === 'dues-periods' ? 'bg-gray-200' : ''}`}>
-            <CalendarIcon className="h-5 w-5 mr-3" />
-            <span>Aidat Dönemleri</span>
-          </a>
-          <a onClick={() => setActiveTab('system-users')} className={`flex items-center px-6 py-3 text-gray-700 hover:bg-gray-200 cursor-pointer ${activeTab === 'system-users' ? 'bg-gray-200' : ''}`}>
-            <Users className="h-5 w-5 mr-3" />
-            <span>Sistem Kullanıcıları</span>
-          </a>
-          <a onClick={() => setActiveTab('settings')} className={`flex items-center px-6 py-3 text-gray-700 hover:bg-gray-200 cursor-pointer ${activeTab === 'settings' ? 'bg-gray-200' : ''}`}>
-            <Settings className="h-5 w-5 mr-3" />
-            <span>Ayarlar</span>
-          </a>
+
+        {/* Navigation */}
+        <nav className="p-4 sm:p-6 space-y-2">
+          <button 
+            onClick={() => {
+              setActiveTab('dashboard');
+              setSidebarOpen(false);
+            }} 
+            className={`w-full flex items-center px-4 py-3 text-sm sm:text-base rounded-xl transition-all duration-200 ${
+              activeTab === 'dashboard' 
+                ? 'bg-blue-100 text-blue-700 border border-blue-200' 
+                : 'text-gray-700 hover:bg-gray-100 hover:text-gray-900'
+            }`}
+          >
+            <Activity className="h-4 w-4 sm:h-5 sm:w-5 mr-3 flex-shrink-0" />
+            <span className="font-medium">Gösterge Paneli</span>
+          </button>
+
+          <button 
+            onClick={() => {
+              setActiveTab('users');
+              setSidebarOpen(false);
+            }} 
+            className={`w-full flex items-center px-4 py-3 text-sm sm:text-base rounded-xl transition-all duration-200 ${
+              activeTab === 'users' 
+                ? 'bg-blue-100 text-blue-700 border border-blue-200' 
+                : 'text-gray-700 hover:bg-gray-100 hover:text-gray-900'
+            }`}
+          >
+            <Users className="h-4 w-4 sm:h-5 sm:w-5 mr-3 flex-shrink-0" />
+            <span className="font-medium">Kullanıcı Yönetimi</span>
+          </button>
+
+          <button 
+            onClick={() => {
+              setActiveTab('jobs');
+              setSidebarOpen(false);
+            }} 
+            className={`w-full flex items-center px-4 py-3 text-sm sm:text-base rounded-xl transition-all duration-200 ${
+              activeTab === 'jobs' 
+                ? 'bg-blue-100 text-blue-700 border border-blue-200' 
+                : 'text-gray-700 hover:bg-gray-100 hover:text-gray-900'
+            }`}
+          >
+            <Briefcase className="h-4 w-4 sm:h-5 sm:w-5 mr-3 flex-shrink-0" />
+            <span className="font-medium">İş İlanları</span>
+          </button>
+
+          <button 
+            onClick={() => {
+              setActiveTab('dues');
+              setSidebarOpen(false);
+            }} 
+            className={`w-full flex items-center px-4 py-3 text-sm sm:text-base rounded-xl transition-all duration-200 ${
+              activeTab === 'dues' 
+                ? 'bg-blue-100 text-blue-700 border border-blue-200' 
+                : 'text-gray-700 hover:bg-gray-100 hover:text-gray-900'
+            }`}
+          >
+            <CreditCard className="h-4 w-4 sm:h-5 sm:w-5 mr-3 flex-shrink-0" />
+            <span className="font-medium">Aidat Yönetimi</span>
+          </button>
+
+          <button 
+            onClick={() => {
+              setActiveTab('dues-periods');
+              setSidebarOpen(false);
+            }} 
+            className={`w-full flex items-center px-4 py-3 text-sm sm:text-base rounded-xl transition-all duration-200 ${
+              activeTab === 'dues-periods' 
+                ? 'bg-blue-100 text-blue-700 border border-blue-200' 
+                : 'text-gray-700 hover:bg-gray-100 hover:text-gray-900'
+            }`}
+          >
+            <CalendarIcon className="h-4 w-4 sm:h-5 sm:w-5 mr-3 flex-shrink-0" />
+            <span className="font-medium">Aidat Dönemleri</span>
+          </button>
+
+          <button 
+            onClick={() => {
+              setActiveTab('system-users');
+              setSidebarOpen(false);
+            }} 
+            className={`w-full flex items-center px-4 py-3 text-sm sm:text-base rounded-xl transition-all duration-200 ${
+              activeTab === 'system-users' 
+                ? 'bg-blue-100 text-blue-700 border border-blue-200' 
+                : 'text-gray-700 hover:bg-gray-100 hover:text-gray-900'
+            }`}
+          >
+            <Users className="h-4 w-4 sm:h-5 sm:w-5 mr-3 flex-shrink-0" />
+            <span className="font-medium">Sistem Kullanıcıları</span>
+          </button>
+
+          <button 
+            onClick={() => {
+              setActiveTab('settings');
+              setSidebarOpen(false);
+            }} 
+            className={`w-full flex items-center px-4 py-3 text-sm sm:text-base rounded-xl transition-all duration-200 ${
+              activeTab === 'settings' 
+                ? 'bg-blue-100 text-blue-700 border border-blue-200' 
+                : 'text-gray-700 hover:bg-gray-100 hover:text-gray-900'
+            }`}
+          >
+            <Settings className="h-4 w-4 sm:h-5 sm:w-5 mr-3 flex-shrink-0" />
+            <span className="font-medium">Ayarlar</span>
+          </button>
         </nav>
       </aside>
 
-      <main className="flex-1 p-10 overflow-auto">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {renderContent()}
-              </div>
+      {/* Main Content */}
+      <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-auto">
+        <div className="container-responsive py-4 sm:py-6">
+          {renderContent()}
+        </div>
       </main>
-              </div>
+    </div>
   );
 };
 
 const renderSystemUsersTab = () => {
-  // This is a placeholder. You would replace this with the actual implementation
-  return (
-    <div>
-      <h2 className="text-xl font-bold mb-4">System Users Management</h2>
-      <p>This section is under construction.</p>
-    </div>
-  );
+  return <SystemUsersManagement />;
 };
 
 export default AdminDashboard;

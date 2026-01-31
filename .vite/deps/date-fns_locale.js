@@ -15252,7 +15252,7 @@ var parseQuarterPatterns31 = {
   any: [/1/i, /2/i, /3/i, /4/i]
 };
 var matchMonthPatterns31 = {
-  // eslint-disable-next-line no-misleading-character-class
+   
   narrow: /^[જાફેમાએમેજૂજુઓસઓનડિ]/i,
   abbreviated: /^(જાન્યુ|ફેબ્રુ|માર્ચ|એપ્રિલ|મે|જૂન|જુલાઈ|ઑગસ્ટ|સપ્ટે|ઓક્ટો|નવે|ડિસે)/i,
   wide: /^(જાન્યુઆરી|ફેબ્રુઆરી|માર્ચ|એપ્રિલ|મે|જૂન|જુલાઇ|ઓગસ્ટ|સપ્ટેમ્બર|ઓક્ટોબર|નવેમ્બર|ડિસેમ્બર)/i
@@ -16210,7 +16210,7 @@ var parseQuarterPatterns33 = {
   any: [/1/i, /2/i, /3/i, /4/i]
 };
 var matchMonthPatterns33 = {
-  // eslint-disable-next-line no-misleading-character-class
+   
   narrow: /^[जफ़माअप्मईजूनजुअगसिअक्तनदि]/i,
   abbreviated: /^(जन|फ़र|मार्च|अप्|मई|जून|जुल|अग|सित|अक्तू|नव|दिस)/i,
   wide: /^(जनवरी|फ़रवरी|मार्च|अप्रैल|मई|जून|जुलाई|अगस्त|सितंबर|अक्तूबर|नवंबर|दिसंबर)/i
@@ -16246,7 +16246,7 @@ var parseMonthPatterns33 = {
   ]
 };
 var matchDayPatterns33 = {
-  // eslint-disable-next-line no-misleading-character-class
+   
   narrow: /^[रविसोममंगलबुधगुरुशुक्रशनि]/i,
   short: /^(रवि|सोम|मंगल|बुध|गुरु|शुक्र|शनि)/i,
   abbreviated: /^(रवि|सोम|मंगल|बुध|गुरु|शुक्र|शनि)/i,
@@ -36506,7 +36506,7 @@ var parseQuarterPatterns76 = {
   any: [/1/i, /2/i, /3/i, /4/i]
 };
 var matchMonthPatterns76 = {
-  // eslint-disable-next-line no-misleading-character-class
+   
   narrow: /^[يفمئامئ‍ئاسۆند]/i,
   abbreviated: /^(يانۋار|فېۋىرال|مارت|ئاپرىل|ماي|ئىيۇن|ئىيول|ئاۋغۇست|سىنتەبىر|ئۆكتەبىر|نويابىر|دىكابىر)/i,
   wide: /^(يانۋار|فېۋىرال|مارت|ئاپرىل|ماي|ئىيۇن|ئىيول|ئاۋغۇست|سىنتەبىر|ئۆكتەبىر|نويابىر|دىكابىر)/i

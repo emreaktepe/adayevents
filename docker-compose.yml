@@ -1,0 +1,42 @@
+version: '3.8'
+
+services:
+  # Frontend application
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        VITE_SUPABASE_URL: ${VITE_SUPABASE_URL}
+        VITE_SUPABASE_ANON_KEY: ${VITE_SUPABASE_ANON_KEY}
+    ports:
+      - "80:80"
+    environment:
+      - NODE_ENV=production
+    restart: unless-stopped
+    networks:
+      - bilgi-network
+
+  # Email service (optional)
+  email-service:
+    build:
+      context: .
+      dockerfile: Dockerfile.email
+    ports:
+      - "3001:3001"
+    environment:
+      - EMAIL_SERVER_PORT=3001
+      - VITE_SMTP_HOST=${VITE_SMTP_HOST}
+      - VITE_SMTP_PORT=${VITE_SMTP_PORT}
+      - VITE_SMTP_USER=${VITE_SMTP_USER}
+      - VITE_SMTP_PASS=${VITE_SMTP_PASS}
+      - VITE_SMTP_FROM=${VITE_SMTP_FROM}
+    restart: unless-stopped
+    networks:
+      - bilgi-network
+
+networks:
+  bilgi-network:
+    driver: bridge
+
+

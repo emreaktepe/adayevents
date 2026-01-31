@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
+import { storageService } from '../../services/storageService';
 import { 
   User, 
   Briefcase, 
@@ -23,7 +24,9 @@ import {
   Plus,
   Trash2,
   Edit3,
-  Users
+  Users,
+  Upload,
+  Loader2
 } from 'lucide-react';
 
 interface ProfileData {
@@ -47,6 +50,8 @@ interface ProfileData {
   // Communication Preferences (boolean alanlar)
   alumni_directory_visible: boolean;
   contact_info_visible: boolean;
+  profile_photo_visible: boolean;
+  phone_number_visible: boolean;
   email_notifications: boolean;
   sms_notifications: boolean;
   newsletter_subscription: boolean;
@@ -113,6 +118,8 @@ const ProfileEdit: React.FC = () => {
     youtube_url: '',
     alumni_directory_visible: false,
     contact_info_visible: false,
+    profile_photo_visible: true,
+    phone_number_visible: false,
     email_notifications: true,
     sms_notifications: false,
     newsletter_subscription: true,
@@ -129,6 +136,8 @@ const ProfileEdit: React.FC = () => {
   const [educationItems, setEducationItems] = useState<EducationItem[]>([]);
   const [jobItems, setJobItems] = useState<JobItem[]>([]);
   const [completionPercentage, setCompletionPercentage] = useState(0);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const tabs = [
     { id: 'overview', label: 'Genel Bakış', icon: User, color: 'blue' },
@@ -193,6 +202,8 @@ const ProfileEdit: React.FC = () => {
           youtube_url: alumni.youtube_url || '',
           alumni_directory_visible: commPrefs?.alumni_directory_visible || false,
           contact_info_visible: commPrefs?.contact_info_visible || false,
+          profile_photo_visible: commPrefs?.profile_photo_visible ?? true,
+          phone_number_visible: commPrefs?.phone_number_visible || false,
           email_notifications: commPrefs?.email_notifications ?? true,
           sms_notifications: commPrefs?.sms_notifications || false,
           newsletter_subscription: commPrefs?.newsletter_subscription ?? true,
@@ -259,6 +270,77 @@ const ProfileEdit: React.FC = () => {
     }
   };
 
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    try {
+      setUploadingPhoto(true);
+
+      // Optimize and upload the image
+      const optimizedFile = await storageService.optimizeImage(file, 400, 0.9);
+      const result = await storageService.uploadFile(optimizedFile, { folder: 'profiles' });
+
+      if (result.success && result.url) {
+        // Update local state
+        setProfileData(prev => ({ ...prev, profile_photo: result.url! }));
+
+        // Save to database immediately
+        const { data: { user } } = await supabase.auth.getUser();
+        if (user) {
+          const { error } = await supabase
+            .from('alumni')
+            .update({ profile_photo: result.url })
+            .eq('user_id', user.id);
+
+          if (error) {
+            console.error('Error saving profile photo:', error);
+            alert('Fotoğraf kaydedilirken hata oluştu.');
+          } else {
+            alert('Profil fotoğrafı başarıyla güncellendi!');
+          }
+        }
+      } else {
+        alert(result.error || 'Fotoğraf yüklenirken hata oluştu.');
+      }
+    } catch (error: any) {
+      console.error('Photo upload error:', error);
+      alert('Fotoğraf yüklenirken hata oluştu: ' + (error.message || 'Bilinmeyen hata'));
+    } finally {
+      setUploadingPhoto(false);
+      // Reset input
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleRemovePhoto = async () => {
+    if (!confirm('Profil fotoğrafını kaldırmak istediğinizden emin misiniz?')) return;
+
+    try {
+      setUploadingPhoto(true);
+      const { data: { user } } = await supabase.auth.getUser();
+      if (user) {
+        const { error } = await supabase
+          .from('alumni')
+          .update({ profile_photo: null })
+          .eq('user_id', user.id);
+
+        if (error) {
+          alert('Fotoğraf kaldırılırken hata oluştu.');
+        } else {
+          setProfileData(prev => ({ ...prev, profile_photo: '' }));
+          alert('Profil fotoğrafı kaldırıldı.');
+        }
+      }
+    } catch (error) {
+      console.error('Error removing photo:', error);
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
   const calculateCompletionPercentage = () => {
     let totalFields = 0;
     let completedFields = 0;
@@ -310,7 +392,8 @@ const ProfileEdit: React.FC = () => {
 
       // Ana profil verilerini güncelle (communication preferences alanları hariç)
       const { 
-        alumni_directory_visible, contact_info_visible, email_notifications, sms_notifications,
+        alumni_directory_visible, contact_info_visible, profile_photo_visible, phone_number_visible,
+        email_notifications, sms_notifications,
         newsletter_subscription, event_notifications, job_notifications, profile_public,
         marketing_communications, data_processing_consent, terms_conditions_accepted,
         privacy_policy_accepted, ...profileDataWithoutPrefs 
@@ -330,6 +413,8 @@ const ProfileEdit: React.FC = () => {
       await supabase.from('communication_preferences').upsert({
         alumni_directory_visible: profileData.alumni_directory_visible,
         contact_info_visible: profileData.contact_info_visible,
+        profile_photo_visible: profileData.profile_photo_visible,
+        phone_number_visible: profileData.phone_number_visible,
         user_id: user.id,
         alumni_id: alumniData.id
       });
@@ -346,6 +431,8 @@ const ProfileEdit: React.FC = () => {
         alumni_id: alumniData.id,
         alumni_directory_visible: profileData.alumni_directory_visible,
         contact_info_visible: profileData.contact_info_visible,
+        profile_photo_visible: profileData.profile_photo_visible,
+        phone_number_visible: profileData.phone_number_visible,
         email_notifications: profileData.email_notifications,
         sms_notifications: profileData.sms_notifications,
         newsletter_subscription: profileData.newsletter_subscription,
@@ -523,17 +610,67 @@ const ProfileEdit: React.FC = () => {
           {activeTab === 'overview' && (
             <div className="space-y-6">
               <div className="text-center pb-6 border-b border-gray-200">
-                <div className="w-24 h-24 bg-gray-300 rounded-full mx-auto mb-4 flex items-center justify-center">
-                  {profileData.profile_photo ? (
-                    <img 
-                      src={profileData.profile_photo} 
-                      alt="Profile" 
-                      className="w-24 h-24 rounded-full object-cover"
-                    />
-                  ) : (
-                    <User className="w-8 h-8 text-gray-500" />
+                {/* Profile Photo with Upload */}
+                <div className="relative w-32 h-32 mx-auto mb-4 group">
+                  <div className="w-32 h-32 bg-gray-200 rounded-full overflow-hidden border-4 border-white shadow-lg">
+                    {profileData.profile_photo ? (
+                      <img 
+                        src={profileData.profile_photo} 
+                        alt="Profile" 
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-gray-100 to-gray-200">
+                        <User className="w-12 h-12 text-gray-400" />
+                      </div>
+                    )}
+                  </div>
+                  
+                  {/* Upload Overlay */}
+                  <div 
+                    className="absolute inset-0 bg-black bg-opacity-50 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                    onClick={() => !uploadingPhoto && fileInputRef.current?.click()}
+                  >
+                    {uploadingPhoto ? (
+                      <Loader2 className="w-8 h-8 text-white animate-spin" />
+                    ) : (
+                      <Camera className="w-8 h-8 text-white" />
+                    )}
+                  </div>
+                  
+                  {/* Hidden File Input */}
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/jpeg,image/jpg,image/png,image/webp"
+                    onChange={handlePhotoUpload}
+                    className="hidden"
+                  />
+                </div>
+                
+                {/* Photo Action Buttons */}
+                <div className="flex items-center justify-center gap-2 mb-4">
+                  <button
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={uploadingPhoto}
+                    className="inline-flex items-center px-3 py-1.5 text-sm font-medium text-blue-600 bg-blue-50 rounded-full hover:bg-blue-100 transition-colors disabled:opacity-50"
+                  >
+                    <Upload className="w-4 h-4 mr-1" />
+                    {uploadingPhoto ? 'Yükleniyor...' : 'Fotoğraf Yükle'}
+                  </button>
+                  {profileData.profile_photo && (
+                    <button
+                      onClick={handleRemovePhoto}
+                      disabled={uploadingPhoto}
+                      className="inline-flex items-center px-3 py-1.5 text-sm font-medium text-red-600 bg-red-50 rounded-full hover:bg-red-100 transition-colors disabled:opacity-50"
+                    >
+                      <X className="w-4 h-4 mr-1" />
+                      Kaldır
+                    </button>
                   )}
                 </div>
+                <p className="text-xs text-gray-500 mb-4">JPG, PNG veya WebP (max 5MB)</p>
+                
                 <h3 className="text-xl font-semibold text-gray-900">
                   {profileData.first_name} {profileData.last_name}
                 </h3>
@@ -1084,6 +1221,40 @@ const ProfileEdit: React.FC = () => {
                     checked={profileData.alumni_directory_visible}
                     onChange={(e) => setProfileData({...profileData, alumni_directory_visible: e.target.checked})}
                     className="h-4 w-4 text-indigo-600 rounded border-gray-300 focus:ring-indigo-500"
+                  />
+                </div>
+
+                {/* Profil Fotoğrafı Görünürlüğü */}
+                <div className="flex items-center justify-between p-4 border border-blue-200 rounded-lg bg-blue-50">
+                  <div className="flex items-center gap-3">
+                    <Camera className="w-5 h-5 text-blue-500" />
+                    <div>
+                      <h4 className="font-medium text-gray-900">Profil Fotoğrafımı Göster</h4>
+                      <p className="text-sm text-gray-500">Profil fotoğrafını mezun kütüphanesinde diğer mezunlara göster</p>
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={profileData.profile_photo_visible}
+                    onChange={(e) => setProfileData({...profileData, profile_photo_visible: e.target.checked})}
+                    className="h-4 w-4 text-blue-600 rounded border-gray-300 focus:ring-blue-500"
+                  />
+                </div>
+
+                {/* Cep Telefonu Görünürlüğü */}
+                <div className="flex items-center justify-between p-4 border border-purple-200 rounded-lg bg-purple-50">
+                  <div className="flex items-center gap-3">
+                    <Phone className="w-5 h-5 text-purple-500" />
+                    <div>
+                      <h4 className="font-medium text-gray-900">Cep Telefonu Numaramı Göster</h4>
+                      <p className="text-sm text-gray-500">Cep telefonu numaranı mezun kütüphanesinde diğer mezunlara göster</p>
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={profileData.phone_number_visible}
+                    onChange={(e) => setProfileData({...profileData, phone_number_visible: e.target.checked})}
+                    className="h-4 w-4 text-purple-600 rounded border-gray-300 focus:ring-purple-500"
                   />
                 </div>
               </div>

@@ -11,7 +11,7 @@ const Card = React.forwardRef<HTMLDivElement, CardProps>(
       <div
         ref={ref}
         className={cn(
-          'bg-white rounded-lg border border-gray-200 shadow-sm overflow-hidden',
+          'card-responsive overflow-hidden',
           hoverable && 'transition-shadow hover:shadow-md',
           className
         )}
@@ -30,7 +30,7 @@ const CardHeader = React.forwardRef<HTMLDivElement, CardHeaderProps>(
     return (
       <div
         ref={ref}
-        className={cn('p-6 border-b border-gray-200', className)}
+        className={cn('spacing-responsive border-b border-gray-200', className)}
         {...props}
       />
     );
@@ -46,7 +46,7 @@ const CardTitle = React.forwardRef<HTMLHeadingElement, CardTitleProps>(
     return (
       <h3
         ref={ref}
-        className={cn('text-xl font-semibold text-gray-900', className)}
+        className={cn('text-responsive font-semibold text-gray-900', className)}
         {...props}
       />
     );
@@ -78,7 +78,7 @@ const CardContent = React.forwardRef<HTMLDivElement, CardContentProps>(
     return (
       <div
         ref={ref}
-        className={cn('p-6', className)}
+        className={cn('spacing-responsive', className)}
         {...props}
       />
     );
@@ -94,7 +94,7 @@ const CardFooter = React.forwardRef<HTMLDivElement, CardFooterProps>(
     return (
       <div
         ref={ref}
-        className={cn('p-6 pt-0', className)}
+        className={cn('spacing-responsive pt-0', className)}
         {...props}
       />
     );

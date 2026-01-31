@@ -40,9 +40,9 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     };
     
     const sizes = {
-      sm: 'h-9 px-3 text-sm',
-      md: 'h-10 px-4',
-      lg: 'h-12 px-6 text-lg',
+      sm: 'h-8 sm:h-9 px-2 sm:px-3 text-xs sm:text-sm',
+      md: 'h-9 sm:h-10 px-3 sm:px-4 text-sm sm:text-base',
+      lg: 'h-10 sm:h-12 px-4 sm:px-6 text-base sm:text-lg',
     };
     
     return (

@@ -50,31 +50,56 @@ const EventsSection: React.FC<EventsSectionProps> = ({ events }) => {
 
   // Etkinlik kaydı
   const handleEventRegistration = async (eventId: string, formData: any = {}) => {
-    if (!user) {
-      alert('Etkinliğe kaydolmak için giriş yapmanız gerekiyor.');
-      return;
-    }
-
     try {
       const { data: { user: authUser } } = await supabase.auth.getUser();
       
-      // Check if already registered
-      const { data: existingRegistration } = await supabase
-        .from('event_registrations')
-        .select('id')
-        .eq('event_id', eventId)
-        .eq('user_id', authUser?.id || user.id)
+      // Get event details to check event type
+      const { data: eventData, error: eventError } = await supabase
+        .from('events')
+        .select('type, title')
+        .eq('id', eventId)
         .single();
 
-      if (existingRegistration) {
-        alert('Bu etkinliğe zaten kayıtlısınız.');
+      if (eventError) throw eventError;
+
+      // Check if event is members-only and user is not logged in
+      if (eventData.type === 'members_only' && !authUser) {
+        alert('Bu etkinlik sadece üyeler içindir. Lütfen giriş yapın.');
+        return;
+      }
+
+      // Check if event is private
+      if (eventData.type === 'private' && !authUser) {
+        alert('Bu etkinlik özel davetlidir. Lütfen giriş yapın.');
+        return;
+      }
+      
+      // Check if already registered
+      if (authUser) {
+        const { data: existingRegistration } = await supabase
+          .from('event_registrations')
+          .select('id')
+          .eq('event_id', eventId)
+          .eq('user_id', authUser.id)
+          .maybeSingle();
+
+        if (existingRegistration) {
+          alert('Bu etkinliğe zaten kayıtlısınız.');
+          return;
+        }
+      }
+
+      // For home page, we only support logged-in user registrations
+      // Guest registrations are handled in the main Events page
+      if (!authUser) {
+        alert('Etkinliğe kaydolmak için lütfen giriş yapın.');
         return;
       }
 
       // Prepare registration data
       const registrationData = {
         event_id: eventId,
-        user_id: authUser?.id || user.id,
+        user_id: authUser.id,
         notes: formData.additional_notes || null
       };
 

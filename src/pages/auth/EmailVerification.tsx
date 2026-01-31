@@ -1,19 +1,36 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
+import { supabase } from '../../lib/supabase';
 
 const EmailVerification: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [userEmail, setUserEmail] = useState<string>('');
   
-  const { user, resendEmailVerification } = useAuth();
+  const { supabaseUser, resendEmailVerification } = useAuth();
+
+  // Email adresini localStorage'dan veya supabaseUser'dan al
+  useEffect(() => {
+    if (supabaseUser?.email) {
+      setUserEmail(supabaseUser.email);
+    } else {
+      // Kayıt sırasında email'i localStorage'a kaydet
+      const savedEmail = localStorage.getItem('registration_email');
+      if (savedEmail) {
+        setUserEmail(savedEmail);
+      }
+    }
+  }, [supabaseUser]);
 
   const handleResendEmail = async () => {
-    if (!user?.email) {
-      setError('Kullanıcı bilgisi bulunamadı');
+    const emailToUse = supabaseUser?.email || userEmail;
+    
+    if (!emailToUse) {
+      setError('Email adresi bulunamadı. Lütfen yeniden kayıt olmayı deneyin.');
       return;
     }
 
@@ -22,10 +39,22 @@ const EmailVerification: React.FC = () => {
     setMessage('');
 
     try {
-      await resendEmailVerification();
+      // Supabase'in resend fonksiyonunu doğrudan kullan
+      const { error } = await supabase.auth.resend({
+        type: 'signup',
+        email: emailToUse
+      });
+
+      if (error) throw error;
+      
       setMessage('Doğrulama emaili tekrar gönderildi. Lütfen email kutunuzu kontrol edin.');
     } catch (error: any) {
-      setError(error.message || 'Email gönderilirken bir hata oluştu');
+      console.error('Resend email error:', error);
+      if (error.message?.includes('Invalid Refresh Token') || error.message?.includes('Refresh Token Not Found')) {
+        setError('Oturum süresi dolmuş. Lütfen yeniden kayıt olmayı deneyin.');
+      } else {
+        setError(error.message || 'Email gönderilirken bir hata oluştu');
+      }
     } finally {
       setLoading(false);
     }
@@ -58,7 +87,7 @@ const EmailVerification: React.FC = () => {
                 Email Adresinizi Doğrulayın
               </h3>
               <p className="text-blue-700">
-                <strong>{user?.email}</strong> adresine doğrulama linki gönderildi.
+                <strong>{userEmail || supabaseUser?.email || 'Email adresinize'}</strong> doğrulama linki gönderildi.
               </p>
             </div>
 
@@ -80,7 +109,19 @@ const EmailVerification: React.FC = () => {
 
             {error && (
               <div className="bg-red-50 border border-red-200 text-red-600 px-4 py-3 rounded">
-                {error}
+                <div className="flex items-start">
+                  <svg className="w-5 h-5 text-red-500 mt-0.5 mr-2 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.732-.833-2.5 0L4.314 15.5c-.77.833.192 2.5 1.732 2.5z" />
+                  </svg>
+                  <div>
+                    <p className="font-medium">{error}</p>
+                    {error.includes('Oturum süresi dolmuş') && (
+                      <p className="text-sm mt-1">
+                        Bu durumda aşağıdaki seçenekleri deneyebilirsiniz:
+                      </p>
+                    )}
+                  </div>
+                </div>
               </div>
             )}
 
@@ -90,10 +131,18 @@ const EmailVerification: React.FC = () => {
                 variant="outline"
                 fullWidth
                 isLoading={loading}
-                disabled={loading}
+                disabled={loading || !userEmail}
               >
                 {loading ? 'Gönderiliyor...' : 'Email Tekrar Gönder'}
               </Button>
+
+              {!userEmail && (
+                <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-3">
+                  <p className="text-sm text-yellow-800">
+                    ⚠️ Email adresi bulunamadı. Lütfen yeniden kayıt olmayı deneyin.
+                  </p>
+                </div>
+              )}
 
               <div className="text-center">
                 <p className="text-sm text-gray-600">
@@ -112,6 +161,17 @@ const EmailVerification: React.FC = () => {
                   </Link>
                 </p>
               </div>
+
+              {error?.includes('Oturum süresi dolmuş') && (
+                <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
+                  <h4 className="font-medium text-blue-900 mb-2">💡 Alternatif Çözümler:</h4>
+                  <ul className="text-sm text-blue-800 space-y-1">
+                    <li>• Yeni bir kayıt oluşturun (aynı email ile)</li>
+                    <li>• Email kutunuzdaki eski doğrulama linkini kontrol edin</li>
+                    <li>• Tarayıcınızı yeniden başlatıp tekrar deneyin</li>
+                  </ul>
+                </div>
+              )}
             </div>
           </div>
         </CardContent>

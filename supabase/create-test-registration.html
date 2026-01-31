@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Create Test Registration</title>
+</head>
+<body>
+    <h1>🧪 Create Test Registration</h1>
+    <button onclick="createTestRegistration()">Create Test Registration</button>
+    <div id="result"></div>
+
+    <script type="module">
+        async function createTestRegistration() {
+            const resultDiv = document.getElementById('result');
+            resultDiv.innerHTML = '🔄 Creating test registration...';
+            
+            try {
+                // Import Supabase
+                const { supabase } = await import('./src/lib/supabase.ts');
+                
+                // Event ID for "Kültürel Gezi: Kapadokya"
+                const eventId = 'a4bdff08-5c87-4fda-8bfa-d5c6d91ff968';
+                
+                // Create a guest registration (no user_id needed)
+                const { data, error } = await supabase
+                    .from('event_registrations')
+                    .insert([
+                        {
+                            event_id: eventId,
+                            name: 'Test Kullanıcı',
+                            email: 'emreaktepe25@gmail.com',
+                            phone: '+90 555 123 4567',
+                            organization: 'Test Organizasyon',
+                            dietary_restrictions: 'Yok',
+                            user_id: null // Guest registration
+                        }
+                    ])
+                    .select();
+                
+                if (error) {
+                    resultDiv.innerHTML += `<br>❌ Registration error: ${error.message}`;
+                    return;
+                }
+                
+                resultDiv.innerHTML += '<br>✅ Test registration created successfully!';
+                resultDiv.innerHTML += `<br>📧 Email: emreaktepe25@gmail.com`;
+                resultDiv.innerHTML += `<br>👤 Name: Test Kullanıcı`;
+                resultDiv.innerHTML += `<br>🎯 Event: Kültürel Gezi: Kapadokya`;
+                
+                resultDiv.innerHTML += '<br><br>🚀 Now you can test email sending!';
+                resultDiv.innerHTML += '<br>1. Go to admin panel';
+                resultDiv.innerHTML += '<br>2. Select "Kültürel Gezi: Kapadokya" event';
+                resultDiv.innerHTML += '<br>3. Click "Mail Gönder"';
+                resultDiv.innerHTML += '<br>4. Select recipients and send email';
+                
+            } catch (error) {
+                resultDiv.innerHTML += `<br>❌ Error: ${error.message}`;
+                console.error('Create registration error:', error);
+            }
+        }
+        
+        // Make function global
+        window.createTestRegistration = createTestRegistration;
+    </script>
+</body>
+</html>
+
+

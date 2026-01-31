@@ -18,7 +18,6 @@ export interface Alumni {
   enrollment_year?: number;
   graduation_year?: number;
   degree?: 'bachelor' | 'master' | 'phd';
-  education_level?: 'bachelor' | 'master' | 'phd'; // Added for simplified onboarding
   gpa?: number;
   diploma_number?: string;
   current_job?: any; // JSONB field for current job information
@@ -167,6 +166,8 @@ export interface CommunicationPreference {
   job_notifications: boolean;
   alumni_directory_visible: boolean;
   contact_info_visible: boolean;
+  profile_photo_visible: boolean;
+  phone_number_visible: boolean;
   profile_public: boolean;
   marketing_communications: boolean;
   data_processing_consent: boolean;

@@ -907,7 +907,7 @@ var VFileMessage = class extends Error {
    * @returns
    *   Instance of `VFileMessage`.
    */
-  // eslint-disable-next-line complexity
+   
   constructor(causeOrReason, optionsOrParentOrPlace, origin) {
     super();
     if (typeof optionsOrParentOrPlace === "string") {
@@ -2303,8 +2303,8 @@ function decodeNumericCharacterReference(value, base) {
     code2 < codes.ht || code2 === codes.vt || code2 > codes.cr && code2 < codes.space || // Control character (DEL) of C0, and C1 controls.
     code2 > codes.tilde && code2 < 160 || // Lone high surrogates and low surrogates.
     code2 > 55295 && code2 < 57344 || // Noncharacters.
-    code2 > 64975 && code2 < 65008 || /* eslint-disable no-bitwise */
-    (code2 & 65535) === 65535 || (code2 & 65535) === 65534 || /* eslint-enable no-bitwise */
+    code2 > 64975 && code2 < 65008 ||  
+    (code2 & 65535) === 65535 || (code2 & 65535) === 65534 ||  
     // Out of range
     code2 > 1114111
   ) {

@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { adminService, SystemUser, UserFilters } from '../../services/adminService';
 import Badge from '../ui/Badge';
 import Button from '../ui/Button';
@@ -23,7 +23,10 @@ import {
   Settings,
   DollarSign,
   Clock,
-  XCircle
+  XCircle,
+  FileText,
+  CreditCard,
+  MessageSquare
 } from 'lucide-react';
 
 interface EnhancedUserManagementProps {
@@ -62,13 +65,13 @@ const EnhancedUserManagement: React.FC<EnhancedUserManagementProps> = ({ onUserU
     try {
       setLoading(true);
       setError(null);
-      console.log('🔄 Fetching users with filters:', filters);
-      const userData = await adminService.fetchAllUsers(filters);
-      console.log('📊 Fetched users count:', userData.length);
+      console.log('🔄 Fetching alumni users with filters:', filters);
+      const userData = await adminService.fetchAlumniUsers(filters);
+      console.log('📊 Fetched alumni users count:', userData.length);
       setUsers(userData);
     } catch (error: any) {
-      console.error('Error fetching users:', error);
-      setError('Kullanıcılar yüklenirken hata oluştu: ' + (error?.message || 'Bilinmeyen hata'));
+      console.error('Error fetching alumni users:', error);
+      setError('Mezun kullanıcıları yüklenirken hata oluştu: ' + (error?.message || 'Bilinmeyen hata'));
     } finally {
       setLoading(false);
     }
@@ -144,14 +147,13 @@ const EnhancedUserManagement: React.FC<EnhancedUserManagementProps> = ({ onUserU
 
   const getRoleIcon = (role: string) => {
     switch (role) {
-      case 'admin': return React.createElement(Shield, { className: 'h-3 w-3' });
-      case 'moderator': return React.createElement(Settings, { className: 'h-3 w-3' });
-      case 'alumni': return React.createElement(GraduationCap, { className: 'h-3 w-3' });
-      case 'student': return React.createElement(Users, { className: 'h-3 w-3' });
-      default: return React.createElement(Users, { className: 'h-3 w-3' });
+      case 'admin': return <Shield className="h-3 w-3" />;
+      case 'moderator': return <Settings className="h-3 w-3" />;
+      case 'alumni': return <GraduationCap className="h-3 w-3" />;
+      case 'student': return <Users className="h-3 w-3" />;
+      default: return <Users className="h-3 w-3" />;
     }
   };
-
 
   const getDuesStatusBadge = (duesStatus?: SystemUser['duesStatus']) => {
     if (!duesStatus) return null;
@@ -159,15 +161,15 @@ const EnhancedUserManagement: React.FC<EnhancedUserManagementProps> = ({ onUserU
     // Current year status'u öncelik ver
     switch (duesStatus.currentYearStatus) {
       case 'paid':
-        return React.createElement(Badge, { variant: 'success' }, 'Ödendi');
+        return <Badge variant="success">Ödendi</Badge>;
       case 'pending':
-        return React.createElement(Badge, { variant: 'warning' }, 'Beklemede');
+        return <Badge variant="warning">Beklemede</Badge>;
       case 'not_paid':
         // Current year ödenmedi, ama geçmiş yıl gecikmeleri varsa farklı göster
         if (duesStatus.overdueYears.length > 0) {
-          return React.createElement(Badge, { variant: 'error' }, 'Ödenmedi');
+          return <Badge variant="error">Ödenmedi</Badge>;
         } else {
-          return React.createElement(Badge, { variant: 'secondary' }, 'Ödenmedi');
+          return <Badge variant="secondary">Ödenmedi</Badge>;
         }
       default:
         return null;
@@ -190,419 +192,582 @@ const EnhancedUserManagement: React.FC<EnhancedUserManagementProps> = ({ onUserU
   }, [error]);
 
   if (loading) {
-    return React.createElement(Loading);
+    return <Loading />;
   }
 
+  // İstatistikleri hesapla
   const totalUsers = users.length;
   const activeUsers = users.filter(u => u.is_active).length;
+  const inactiveUsers = users.filter(u => !u.is_active).length;
   const alumniUsers = users.filter(u => u.role === 'alumni').length;
+  const adminUsers = users.filter(u => u.role === 'admin').length;
+  const moderatorUsers = users.filter(u => u.role === 'moderator').length;
+  const studentUsers = users.filter(u => u.role === 'student').length;
+  
+  // Aidat istatistikleri (tüm kullanıcılar için)
   const paidUsers = users.filter(u => u.duesStatus?.currentYearStatus === 'paid').length;
   const notPaidUsers = users.filter(u => 
     u.duesStatus?.currentYearStatus === 'not_paid' || 
-    (u.duesStatus && u.duesStatus.overdueYears.length > 0)
+    (u.duesStatus && u.duesStatus.overdueYears && u.duesStatus.overdueYears.length > 0)
   ).length;
-  const pendingUsers = users.filter(u => u.duesStatus?.currentYearStatus === 'pending').length;
+  const pendingPaymentUsers = users.filter(u => u.duesStatus?.currentYearStatus === 'pending').length;
+  const overdueUsers = users.filter(u => u.duesStatus && u.duesStatus.overdueYears && u.duesStatus.overdueYears.length > 0).length;
 
-  return React.createElement('div', { className: 'space-y-6' }, [
-    // Success/Error Messages
-    success && React.createElement('div', {
-      key: 'success',
-      className: 'bg-green-50 border border-green-200 text-green-700 px-4 py-3 rounded-lg'
-    }, success),
-    
-    error && React.createElement('div', {
-      key: 'error', 
-      className: 'bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg'
-    }, error),
+  return (
+    <div className="space-y-6">
+      {/* Success/Error Messages */}
+      {success && (
+        <div className="bg-green-50 border border-green-200 text-green-700 px-4 py-3 rounded-lg">
+          {success}
+        </div>
+      )}
+      
+      {error && (
+        <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg">
+          {error}
+        </div>
+      )}
 
-    // Stats Cards
-    React.createElement('div', {
-      key: 'stats',
-      className: 'grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4'
-    }, [
-      React.createElement('div', {
-        key: 'total',
-        className: 'bg-blue-500 rounded-lg p-4 text-white'
-      }, React.createElement('div', { className: 'flex items-center justify-between' }, [
-        React.createElement('div', { key: 'content' }, [
-          React.createElement('p', { key: 'label', className: 'text-sm opacity-90' }, 'Toplam'),
-          React.createElement('p', { key: 'value', className: 'text-2xl font-bold' }, totalUsers)
-        ]),
-        React.createElement(Users, { key: 'icon', className: 'h-6 w-6 opacity-80' })
-      ])),
+      {/* Stats Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
+        {/* Genel İstatistikler */}
+        <div className="bg-gradient-to-br from-blue-500 to-blue-600 rounded-xl p-4 sm:p-6 text-white shadow-lg">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-xs sm:text-sm text-blue-100 font-medium">Toplam Kullanıcı</p>
+              <p className="text-2xl sm:text-3xl font-bold mt-1">{totalUsers}</p>
+              <p className="text-xs text-blue-100 mt-1">Onaylanmış mezunlar</p>
+            </div>
+            <Users className="h-8 w-8 sm:h-10 sm:w-10 text-blue-200" />
+          </div>
+        </div>
 
-      React.createElement('div', {
-        key: 'active',
-        className: 'bg-green-500 rounded-lg p-4 text-white'
-      }, React.createElement('div', { className: 'flex items-center justify-between' }, [
-        React.createElement('div', { key: 'content' }, [
-          React.createElement('p', { key: 'label', className: 'text-sm opacity-90' }, 'Aktif'),
-          React.createElement('p', { key: 'value', className: 'text-2xl font-bold' }, activeUsers)
-        ]),
-        React.createElement(Activity, { key: 'icon', className: 'h-6 w-6 opacity-80' })
-      ])),
+        <div className="bg-gradient-to-br from-green-500 to-emerald-600 rounded-xl p-4 sm:p-6 text-white shadow-lg">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-xs sm:text-sm text-green-100 font-medium">Aktif Kullanıcılar</p>
+              <p className="text-2xl sm:text-3xl font-bold mt-1">{activeUsers}</p>
+              <p className="text-xs text-green-100 mt-1">{inactiveUsers} pasif</p>
+            </div>
+            <Activity className="h-8 w-8 sm:h-10 sm:w-10 text-green-200" />
+          </div>
+        </div>
 
-      React.createElement('div', {
-        key: 'alumni',
-        className: 'bg-purple-500 rounded-lg p-4 text-white'
-      }, React.createElement('div', { className: 'flex items-center justify-between' }, [
-        React.createElement('div', { key: 'content' }, [
-          React.createElement('p', { key: 'label', className: 'text-sm opacity-90' }, 'Mezun'),
-          React.createElement('p', { key: 'value', className: 'text-2xl font-bold' }, alumniUsers)
-        ]),
-        React.createElement(GraduationCap, { key: 'icon', className: 'h-6 w-6 opacity-80' })
-      ])),
+        {/* Rol Bazlı İstatistikler */}
+        <div className="bg-gradient-to-br from-purple-500 to-purple-600 rounded-xl p-4 sm:p-6 text-white shadow-lg">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-xs sm:text-sm text-purple-100 font-medium">Roller</p>
+              <div className="mt-2 space-y-1">
+                <p className="text-sm">👨‍🎓 Alumni: <span className="font-bold">{alumniUsers}</span></p>
+                <p className="text-sm">🛡️ Admin: <span className="font-bold">{adminUsers}</span></p>
+                <p className="text-sm">⚙️ Moderatör: <span className="font-bold">{moderatorUsers}</span></p>
+              </div>
+            </div>
+            <Shield className="h-8 w-8 sm:h-10 sm:w-10 text-purple-200" />
+          </div>
+        </div>
 
-      React.createElement('div', {
-        key: 'paid',
-        className: 'bg-emerald-500 rounded-lg p-4 text-white'
-      }, React.createElement('div', { className: 'flex items-center justify-between' }, [
-        React.createElement('div', { key: 'content' }, [
-          React.createElement('p', { key: 'label', className: 'text-sm opacity-90' }, 'Ödedi'),
-          React.createElement('p', { key: 'value', className: 'text-2xl font-bold' }, paidUsers)
-        ]),
-        React.createElement(CheckCircle, { key: 'icon', className: 'h-6 w-6 opacity-80' })
-      ])),
+        {/* Aidat Genel Durum */}
+        <div className="bg-gradient-to-br from-amber-500 to-orange-600 rounded-xl p-4 sm:p-6 text-white shadow-lg">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-xs sm:text-sm text-amber-100 font-medium">Aidat Durumu</p>
+              <div className="mt-2 space-y-1">
+                <p className="text-sm">✅ Ödendi: <span className="font-bold">{paidUsers}</span></p>
+                <p className="text-sm">⏳ Beklemede: <span className="font-bold">{pendingPaymentUsers}</span></p>
+                <p className="text-sm">❌ Ödenmedi: <span className="font-bold">{notPaidUsers}</span></p>
+                {overdueUsers > 0 && (
+                  <p className="text-sm">⚠️ Gecikme: <span className="font-bold">{overdueUsers}</span></p>
+                )}
+              </div>
+            </div>
+            <DollarSign className="h-8 w-8 sm:h-10 sm:w-10 text-amber-200" />
+          </div>
+        </div>
+      </div>
 
-      React.createElement('div', {
-        key: 'not-paid',
-        className: 'bg-red-500 rounded-lg p-4 text-white'
-      }, React.createElement('div', { className: 'flex items-center justify-between' }, [
-        React.createElement('div', { key: 'content' }, [
-          React.createElement('p', { key: 'label', className: 'text-sm opacity-90' }, 'Ödenmedi'),
-          React.createElement('p', { key: 'value', className: 'text-2xl font-bold' }, notPaidUsers)
-        ]),
-        React.createElement(XCircle, { key: 'icon', className: 'h-6 w-6 opacity-80' })
-      ])),
+      {/* Filters */}
+      <div className="bg-white rounded-lg shadow-sm border p-4 sm:p-6">
+        <div className="flex flex-col gap-4">
+          {/* Search and Filter Row */}
+          <div className="flex flex-col sm:flex-row gap-3 sm:gap-4">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4 sm:h-5 sm:w-5" />
+              <input
+                type="text"
+                placeholder="Kullanıcı ara (email, ad, üye ID)..."
+                value={filters.searchTerm || ''}
+                onChange={(e) => handleFilterChange('searchTerm', e.target.value)}
+                className="pl-8 sm:pl-10 pr-4 py-2 sm:py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 w-full text-sm sm:text-base"
+              />
+            </div>
 
-      React.createElement('div', {
-        key: 'pending',
-        className: 'bg-orange-500 rounded-lg p-4 text-white'
-      }, React.createElement('div', { className: 'flex items-center justify-between' }, [
-        React.createElement('div', { key: 'content' }, [
-          React.createElement('p', { key: 'label', className: 'text-sm opacity-90' }, 'Beklemede'),
-          React.createElement('p', { key: 'value', className: 'text-2xl font-bold' }, pendingUsers)
-        ]),
-        React.createElement(Clock, { key: 'icon', className: 'h-6 w-6 opacity-80' })
-      ]))
-    ]),
+            <div className="flex flex-col sm:flex-row gap-2 sm:gap-3">
+              <select
+                value={filters.role || 'all'}
+                onChange={(e) => handleFilterChange('role', e.target.value)}
+                className="px-3 py-2 sm:py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-xs sm:text-sm w-full sm:w-auto"
+              >
+                <option value="all">Tüm Roller</option>
+                <option value="admin">Admin</option>
+                <option value="moderator">Moderatör</option>
+                <option value="alumni">Mezun</option>
+                <option value="student">Öğrenci</option>
+              </select>
 
-    // Filters
-    React.createElement('div', {
-      key: 'filters',
-      className: 'bg-white rounded-lg shadow-sm border p-4'
-    }, React.createElement('div', { className: 'flex flex-col lg:flex-row gap-4 items-center' }, [
-      React.createElement('div', {
-        key: 'search',
-        className: 'relative flex-1 max-w-md'
-      }, [
-        React.createElement(Search, {
-          key: 'search-icon',
-          className: 'absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4'
-        }),
-        React.createElement('input', {
-          key: 'search-input',
-          type: 'text',
-          placeholder: 'Kullanıcı ara (email, ad, üye ID)...',
-          value: filters.searchTerm || '',
-          onChange: (e: React.ChangeEvent<HTMLInputElement>) => handleFilterChange('searchTerm', e.target.value),
-          className: 'pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 w-full'
-        })
-      ]),
+              <select
+                value={filters.status || 'all'}
+                onChange={(e) => handleFilterChange('status', e.target.value)}
+                className="px-3 py-2 sm:py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-xs sm:text-sm w-full sm:w-auto"
+              >
+                <option value="all">Tüm Durumlar</option>
+                <option value="active">Aktif</option>
+                <option value="passive">Pasif</option>
+              </select>
 
-      React.createElement('div', {
-        key: 'filter-controls',
-        className: 'flex gap-2'
-      }, [
-        React.createElement('select', {
-          key: 'role-filter',
-          value: filters.role || 'all',
-          onChange: (e: React.ChangeEvent<HTMLSelectElement>) => handleFilterChange('role', e.target.value),
-          className: 'px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm'
-        }, [
-          React.createElement('option', { key: 'all-roles', value: 'all' }, 'Tüm Roller'),
-          React.createElement('option', { key: 'admin', value: 'admin' }, 'Admin'),
-          React.createElement('option', { key: 'moderator', value: 'moderator' }, 'Moderatör'),
-          React.createElement('option', { key: 'alumni', value: 'alumni' }, 'Mezun'),
-          React.createElement('option', { key: 'student', value: 'student' }, 'Öğrenci')
-        ]),
+              <select
+                value={filters.duesStatus || 'all'}
+                onChange={(e) => handleFilterChange('duesStatus', e.target.value)}
+                className="px-3 py-2 sm:py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-xs sm:text-sm w-full sm:w-auto"
+              >
+                <option value="all">Tüm Aidat</option>
+                <option value="paid">Ödendi</option>
+                <option value="pending">Beklemede</option>
+                <option value="not_paid">Ödenmedi</option>
+                <option value="overdue">Gecikme</option>
+              </select>
+            </div>
+          </div>
 
-        React.createElement('select', {
-          key: 'status-filter',
-          value: filters.status || 'all',
-          onChange: (e: React.ChangeEvent<HTMLSelectElement>) => handleFilterChange('status', e.target.value),
-          className: 'px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm'
-        }, [
-          React.createElement('option', { key: 'all-status', value: 'all' }, 'Tüm Durumlar'),
-          React.createElement('option', { key: 'active', value: 'active' }, 'Aktif'),
-          React.createElement('option', { key: 'passive', value: 'passive' }, 'Pasif')
-        ]),
+          {/* Action Buttons Row */}
+          <div className="flex flex-col sm:flex-row gap-2 sm:gap-3">
+            <Button
+              variant="outline"
+              onClick={fetchUsers}
+              leftIcon={<RefreshCw className="h-3 w-3 sm:h-4 sm:w-4" />}
+              className="text-xs sm:text-sm py-2 sm:py-3 w-full sm:w-auto"
+            >
+              Yenile
+            </Button>
 
-        React.createElement('select', {
-          key: 'dues-filter',
-          value: filters.duesStatus || 'all',
-          onChange: (e: React.ChangeEvent<HTMLSelectElement>) => handleFilterChange('duesStatus', e.target.value),
-          className: 'px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm'
-        }, [
-          React.createElement('option', { key: 'all-dues', value: 'all' }, 'Tüm Aidat'),
-          React.createElement('option', { key: 'paid', value: 'paid' }, 'Ödendi'),
-          React.createElement('option', { key: 'pending', value: 'pending' }, 'Beklemede'),
-          React.createElement('option', { key: 'not-paid', value: 'not_paid' }, 'Ödenmedi'),
-          React.createElement('option', { key: 'overdue', value: 'overdue' }, 'Gecikme')
-        ]),
+            <Button
+              variant="outline"
+              onClick={exportUsers}
+              leftIcon={<Download className="h-3 w-3 sm:h-4 sm:w-4" />}
+              className="text-xs sm:text-sm py-2 sm:py-3 w-full sm:w-auto"
+            >
+              Excel İndir
+            </Button>
+          </div>
+        </div>
+      </div>
 
-        React.createElement(Button, {
-          key: 'refresh-btn',
-          variant: 'outline',
-          onClick: fetchUsers,
-          leftIcon: React.createElement(RefreshCw, { className: 'h-4 w-4' }),
-          size: 'sm'
-        }, 'Yenile'),
+      {/* Users List */}
+      <div className="bg-white rounded-lg shadow-sm border">
+        <div className="p-4 sm:p-6 border-b">
+          <h3 className="text-base sm:text-lg font-semibold text-gray-900 flex items-center">
+            <Users className="h-4 w-4 sm:h-5 sm:w-5 mr-2 text-blue-600" />
+            Kullanıcı Listesi ({users.length})
+          </h3>
+          <p className="text-xs sm:text-sm text-gray-500 mt-1">
+            Admin onayından geçmiş tüm kullanıcılar (Alumni, Admin, Moderatör) - Aidat bilgileri tüm roller için gösterilir
+          </p>
+        </div>
 
-        React.createElement(Button, {
-          key: 'export-btn',
-          variant: 'outline',
-          onClick: exportUsers,
-          leftIcon: React.createElement(Download, { className: 'h-4 w-4' }),
-          size: 'sm'
-        }, 'Excel İndir')
-      ])
-    ])),
+        {users.length === 0 ? (
+          <div className="p-8 sm:p-12 text-center text-gray-500">
+            <Users className="h-8 w-8 sm:h-12 sm:w-12 mx-auto mb-4 text-gray-300" />
+            <p className="text-base sm:text-lg">Onaylanmış kullanıcı bulunamadı</p>
+            <p className="text-xs sm:text-sm">Filtreleme kriterlerinizi değiştirmeyi deneyin.</p>
+          </div>
+        ) : (
+          <div className="divide-y divide-gray-200">
+            {users.map((user) => (
+              <div key={user.id} className="p-4 sm:p-6 hover:bg-gray-50 transition-colors">
+                <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                  <div className="flex items-start sm:items-center space-x-3 sm:space-x-4">
+                    {/* Avatar */}
+                    <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center text-white font-bold text-sm sm:text-base flex-shrink-0">
+                      {user.alumni 
+                        ? user.alumni.first_name[0] + user.alumni.last_name[0]
+                        : user.email[0].toUpperCase()}
+                    </div>
 
-    // Users List
-    React.createElement('div', {
-      key: 'users-list',
-      className: 'bg-white rounded-lg shadow-sm border'
-    }, [
-      React.createElement('div', {
-        key: 'header',
-        className: 'p-4 border-b'
-      }, React.createElement('h3', {
-        className: 'text-lg font-semibold text-gray-900 flex items-center'
-      }, [
-        React.createElement(Users, { key: 'icon', className: 'h-5 w-5 mr-2 text-blue-600' }),
-        'Sistem Kullanıcıları (' + users.length + ')'
-      ])),
+                    {/* User Info */}
+                    <div className="flex-1 min-w-0">
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 mb-2">
+                        <h4 className="font-medium text-gray-900 text-sm sm:text-base truncate">
+                          {user.alumni 
+                            ? user.alumni.first_name + ' ' + user.alumni.last_name
+                            : user.email}
+                        </h4>
+                        
+                        <div className="flex flex-wrap gap-2">
+                          {/* Role Badge */}
+                          <span className={`inline-flex items-center px-2 py-1 rounded-full text-xs font-medium ${getRoleColor(user.role)}`}>
+                            {getRoleIcon(user.role)}
+                            <span className="ml-1">{user.role.toUpperCase()}</span>
+                          </span>
 
-      users.length === 0 ? React.createElement('div', {
-        key: 'empty',
-        className: 'p-12 text-center text-gray-500'
-      }, [
-        React.createElement(Users, { key: 'icon', className: 'h-12 w-12 mx-auto mb-4 text-gray-300' }),
-        React.createElement('p', { key: 'title', className: 'text-lg' }, 'Kullanıcı bulunamadı'),
-        React.createElement('p', { key: 'subtitle', className: 'text-sm' }, 'Filtreleme kriterlerinizi değiştirmeyi deneyin.')
-      ]) : React.createElement('div', {
-        key: 'user-items',
-        className: 'divide-y divide-gray-200'
-      }, users.map((user) => 
-        React.createElement('div', {
-          key: user.id,
-          className: 'p-4 hover:bg-gray-50 transition-colors'
-        }, React.createElement('div', { className: 'flex items-center justify-between' }, [
-          React.createElement('div', {
-            key: 'user-info',
-            className: 'flex items-center space-x-4'
-          }, [
-            // Avatar
-            React.createElement('div', {
-              key: 'avatar',
-              className: 'w-12 h-12 rounded-full bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center text-white font-bold'
-            }, user.alumni 
-              ? user.alumni.first_name[0] + user.alumni.last_name[0]
-              : user.email[0].toUpperCase()),
+                          {/* Status Badge */}
+                          <Badge
+                            variant={user.is_active ? 'success' : 'secondary'}
+                            className="text-xs"
+                          >
+                            {user.is_active ? 'Aktif' : 'Pasif'}
+                          </Badge>
 
-            // User Info
-            React.createElement('div', {
-              key: 'details',
-              className: 'flex-1'
-            }, [
-              React.createElement('div', {
-                key: 'name-badges',
-                className: 'flex items-center space-x-3 mb-1'
-              }, [
-                React.createElement('h4', {
-                  key: 'name',
-                  className: 'font-medium text-gray-900'
-                }, user.alumni 
-                  ? user.alumni.first_name + ' ' + user.alumni.last_name
-                  : user.email),
+                          {/* Verification Badge */}
+                          {user.is_verified && (
+                            <Badge variant="outline" className="text-xs">
+                              Doğrulanmış
+                            </Badge>
+                          )}
 
-                // Role Badge
-                React.createElement('span', {
-                  key: 'role',
-                  className: 'inline-flex items-center px-2 py-1 rounded-full text-xs font-medium ' + getRoleColor(user.role)
-                }, [
-                  React.createElement('span', { key: 'icon' }, getRoleIcon(user.role)),
-                  React.createElement('span', { key: 'text', className: 'ml-1' }, user.role.toUpperCase())
-                ]),
+                          {/* Admin Approval Status Badge */}
+                          {(() => {
+                            console.log('🔍 User approval status debug:', {
+                              email: user.email,
+                              role: user.role,
+                              hasAlumni: !!user.alumni,
+                              approvalStatus: user.alumni?.admin_approval_status
+                            });
+                            return null;
+                          })()}
+                          {user.role === 'alumni' && user.alumni?.admin_approval_status && (
+                            <>
+                              {user.alumni.admin_approval_status === 'pending' && (
+                                <Badge variant="warning" className="text-xs">
+                                  Onay Bekliyor
+                                </Badge>
+                              )}
+                              {user.alumni.admin_approval_status === 'approved' && (
+                                <Badge variant="success" className="text-xs">
+                                  Onaylandı
+                                </Badge>
+                              )}
+                              {user.alumni.admin_approval_status === 'rejected' && (
+                                <Badge variant="error" className="text-xs">
+                                  Reddedildi
+                                </Badge>
+                              )}
+                              {user.alumni.admin_approval_status === 'under_review' && (
+                                <Badge variant="secondary" className="text-xs">
+                                  İnceleniyor
+                                </Badge>
+                              )}
+                            </>
+                          )}
 
-                // Status Badge
-                React.createElement(Badge, {
-                  key: 'status',
-                  variant: user.is_active ? 'success' : 'secondary'
-                }, user.is_active ? 'Aktif' : 'Pasif'),
+                          {/* Dues Status Badge - Tüm kullanıcılar için göster */}
+                          {getDuesStatusBadge(user.duesStatus)}
+                          
+                          {/* Document Status Badges */}
+                          {user.documents && user.documents.length > 0 && (
+                            <>
+                              {(() => {
+                                const verified = user.documents.filter(d => d.verification_status === 'verified').length;
+                                const pending = user.documents.filter(d => d.verification_status === 'pending').length;
+                                const rejected = user.documents.filter(d => d.verification_status === 'rejected').length;
+                                
+                                return (
+                                  <>
+                                    {verified > 0 && (
+                                      <Badge variant="success" className="text-xs">
+                                        📄 {verified} Belge Onaylandı
+                                      </Badge>
+                                    )}
+                                    {pending > 0 && (
+                                      <Badge variant="warning" className="text-xs">
+                                        📋 {pending} Belge Bekliyor
+                                      </Badge>
+                                    )}
+                                    {rejected > 0 && (
+                                      <Badge variant="error" className="text-xs">
+                                        📑 {rejected} Belge Reddedildi
+                                      </Badge>
+                                    )}
+                                  </>
+                                );
+                              })()}
+                            </>
+                          )}
+                        </div>
+                      </div>
 
-                // Verification Badge
-                user.is_verified && React.createElement(Badge, {
-                  key: 'verified',
-                  variant: 'outline'
-                }, 'Doğrulanmış'),
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4 text-xs sm:text-sm text-gray-600">
+                        <div className="flex items-center min-w-0">
+                          <Mail className="h-3 w-3 sm:h-4 sm:w-4 mr-2 flex-shrink-0" />
+                          <span className="truncate">{user.email}</span>
+                        </div>
 
-                // Dues Status Badge
-                user.role === 'alumni' && getDuesStatusBadge(user.duesStatus)
-              ].filter(Boolean)),
+                        {user.alumni && (
+                          <div className="flex items-center min-w-0">
+                            <GraduationCap className="h-3 w-3 sm:h-4 sm:w-4 mr-2 flex-shrink-0" />
+                            <a 
+                              href={`/alumni/view/${user.alumni.member_id}`} 
+                              target="_blank" 
+                              className="text-blue-600 hover:underline truncate"
+                            >
+                              {user.alumni.member_id}
+                            </a>
+                          </div>
+                        )}
 
-              React.createElement('div', {
-                key: 'info-grid',
-                className: 'flex items-center space-x-6 text-sm text-gray-600'
-              }, [
-                React.createElement('div', {
-                  key: 'email',
-                  className: 'flex items-center'
-                }, [
-                  React.createElement(Mail, { key: 'icon', className: 'h-4 w-4 mr-1' }),
-                  user.email
-                ]),
+                        {user.alumni && user.alumni.department && (
+                          <div className="flex items-center min-w-0">
+                            <Building className="h-3 w-3 sm:h-4 sm:w-4 mr-2 flex-shrink-0" />
+                            <span className="truncate">{user.alumni.department}</span>
+                          </div>
+                        )}
 
-                user.alumni && React.createElement('div', {
-                  key: 'member-id',
-                  className: 'flex items-center'
-                }, [
-                  React.createElement(GraduationCap, { key: 'icon', className: 'h-4 w-4 mr-1' }),
-                  React.createElement('a', { href: '/alumni/view/' + user.alumni.member_id, target: '_blank', className: 'text-blue-600 hover:underline' }, user.alumni.member_id)
-                ]),
+                        {user.alumni && user.alumni.graduation_year && (
+                          <div className="flex items-center min-w-0">
+                            <Calendar className="h-3 w-3 sm:h-4 sm:w-4 mr-2 flex-shrink-0" />
+                            <span className="truncate">{user.alumni.graduation_year}</span>
+                          </div>
+                        )}
 
-                user.alumni && user.alumni.department && React.createElement('div', {
-                  key: 'department',
-                  className: 'flex items-center'
-                }, [
-                  React.createElement(Building, { key: 'icon', className: 'h-4 w-4 mr-1' }),
-                  user.alumni.department
-                ]),
+                        <div className="flex items-center min-w-0">
+                          <Calendar className="h-3 w-3 sm:h-4 sm:w-4 mr-2 flex-shrink-0" />
+                          <span className="truncate">Kayıt: {new Date(user.created_at).toLocaleDateString('tr-TR')}</span>
+                        </div>
 
-                // References preview (if any)
-                user.alumni && (user as any).alumni?.reference_member_ids && React.createElement('div', { key: 'refs', className: 'flex items-center' }, [
-                  React.createElement(Users, { key: 'icon', className: 'h-4 w-4 mr-1' }),
-                  React.createElement('span', { key: 'label', className: 'text-xs text-gray-600' }, 'Referanslar: '),
-                  (() => {
-                    try {
-                      const raw: any = (user as any).alumni?.reference_member_ids;
-                      let refs: string[] = [];
-                      if (Array.isArray(raw)) refs = raw as string[]; else refs = JSON.parse(raw as any);
-                      return React.createElement('div', { key: 'chips', className: 'flex gap-1' },
-                        refs.slice(0,3).map((r: string, i: number) => React.createElement('a', { key: i, href: '/alumni/view/' + r, target: '_blank', className: 'px-1 py-0.5 rounded text-xs bg-blue-50 text-blue-700 border border-blue-200' }, '#' + r))
-                      );
-                    } catch (e) {
-                      return null;
-                    }
-                  })()
-                ]),
+                        {/* Referanslar */}
+                        {user.alumni && (
+                          <div className="flex items-center min-w-0 sm:col-span-2 lg:col-span-3">
+                            <Users className="h-3 w-3 sm:h-4 sm:w-4 mr-2 flex-shrink-0" />
+                            <div className="flex flex-wrap gap-1">
+                              <span className="text-xs text-gray-600 mr-2">Referanslar:</span>
+                              {(() => {
+                                try {
+                                  const raw: any = (user.alumni as any)?.reference_member_ids;
+                                  if (!raw || raw === null || raw === undefined) {
+                                    return (
+                                      <span className="text-xs text-gray-500">
+                                        Referans yok
+                                      </span>
+                                    );
+                                  }
+                                  
+                                  let refs: string[] = [];
+                                  if (Array.isArray(raw)) {
+                                    refs = raw as string[];
+                                  } else if (typeof raw === 'string') {
+                                    try {
+                                      refs = JSON.parse(raw);
+                                    } catch (parseError) {
+                                      return (
+                                        <span className="text-xs text-gray-500">
+                                          Referans verisi bozuk
+                                        </span>
+                                      );
+                                    }
+                                  } else {
+                                    return (
+                                      <span className="text-xs text-gray-500">
+                                        Referans verisi beklenmeyen format
+                                      </span>
+                                    );
+                                  }
+                                  
+                                  if (!Array.isArray(refs) || refs.length === 0) {
+                                    return (
+                                      <span className="text-xs text-gray-500">
+                                        Referans yok
+                                      </span>
+                                    );
+                                  }
+                                  
+                                  return refs.slice(0, 3).map((r: string) => (
+                                    <a
+                                      key={r}
+                                      href={`/alumni/view/${r}`}
+                                      target="_blank"
+                                      className="px-1 py-0.5 rounded text-xs bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 transition-colors"
+                                    >
+                                      #{r}
+                                    </a>
+                                  ));
+                                } catch (e) {
+                                  console.error('Referans verisi işlenirken hata:', e);
+                                  return (
+                                    <span className="text-xs text-gray-500">
+                                      Referans bilgisi okunamadı
+                                    </span>
+                                  );
+                                }
+                              })()}
+                            </div>
+                          </div>
+                        )}
+                      </div>
 
-                user.alumni && user.alumni.graduation_year && React.createElement('div', {
-                  key: 'graduation',
-                  className: 'flex items-center'
-                }, [
-                  React.createElement(Calendar, { key: 'icon', className: 'h-4 w-4 mr-1' }),
-                  user.alumni.graduation_year
-                ]),
+                      {/* Aidat Durumu */}
+                      {user.role === 'alumni' && (
+                        <div className="mt-2 p-3 bg-gray-50 rounded-md">
+                          <div className="flex items-center justify-between mb-2">
+                            <div className="text-xs font-medium text-gray-700">Aidat Durumu</div>
+                            <div className="flex gap-2">
+                              {/* Aidat Status Badge */}
+                              {user.duesStatus && user.duesStatus.currentYearStatus === 'paid' && (
+                                <Badge variant="success" className="text-xs">
+                                  <CheckCircle className="h-3 w-3 mr-1" />
+                                  Ödendi
+                                </Badge>
+                              )}
+                              {user.duesStatus && user.duesStatus.currentYearStatus === 'pending' && (
+                                <Badge variant="warning" className="text-xs">
+                                  <Clock className="h-3 w-3 mr-1" />
+                                  Beklemede
+                                </Badge>
+                              )}
+                              {user.duesStatus && user.duesStatus.currentYearStatus === 'not_paid' && (
+                                <Badge 
+                                  variant={(user.duesStatus.overdueYears?.length || 0) > 0 ? 'error' : 'secondary'} 
+                                  className="text-xs"
+                                >
+                                  <XCircle className="h-3 w-3 mr-1" />
+                                  {(user.duesStatus.overdueYears?.length || 0) > 0 ? 'Gecikme' : 'Ödenmedi'}
+                                </Badge>
+                              )}
+                              {(!user.duesStatus || !user.duesStatus.currentYearStatus) && (
+                                <Badge variant="secondary" className="text-xs">
+                                  <Clock className="h-3 w-3 mr-1" />
+                                  Bilinmiyor
+                                </Badge>
+                              )}
+                            </div>
+                          </div>
+                          
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs sm:text-sm">
+                            {user.duesStatus ? (
+                              <>
+                                <div className="flex items-center">
+                                  <DollarSign className="h-3 w-3 sm:h-4 sm:w-4 mr-2 text-gray-500" />
+                                  <span className="font-medium">
+                                    Borç: ₺{user.duesStatus.totalOwed || '0'}
+                                  </span>
+                                </div>
+                                
+                                {user.duesStatus.overdueYears && user.duesStatus.overdueYears.length > 0 && (
+                                  <div className="flex items-center text-red-600">
+                                    <XCircle className="h-3 w-3 sm:h-4 sm:w-4 mr-2" />
+                                    <span>Gecikme: {user.duesStatus.overdueYears.length} yıl</span>
+                                  </div>
+                                )}
+                                
+                                {user.duesStatus.lastPaymentDate && (
+                                  <div className="flex items-center text-green-600">
+                                    <Clock className="h-3 w-3 sm:h-4 sm:w-4 mr-2" />
+                                    <span>Son ödeme: {new Date(user.duesStatus.lastPaymentDate).toLocaleDateString('tr-TR')}</span>
+                                  </div>
+                                )}
 
-                React.createElement('div', {
-                  key: 'created',
-                  className: 'flex items-center'
-                }, [
-                  React.createElement(Calendar, { key: 'icon', className: 'h-4 w-4 mr-1' }),
-                  'Kayıt: ' + new Date(user.created_at).toLocaleDateString('tr-TR')
-                ])
-              ].filter(Boolean)),
+                                {user.duesStatus.overdueYears && user.duesStatus.overdueYears.length > 0 && (
+                                  <div className="flex items-center text-red-500 col-span-full">
+                                    <AlertTriangle className="h-3 w-3 sm:h-4 sm:w-4 mr-2" />
+                                    <span className="text-xs">
+                                      Gecikmiş yıllar: {user.duesStatus.overdueYears.join(', ')}
+                                    </span>
+                                  </div>
+                                )}
 
-              // Aidat Durumu
-              user.role === 'alumni' && user.duesStatus && React.createElement('div', {
-                key: 'dues-info',
-                className: 'mt-2 p-2 bg-gray-50 rounded-md'
-              }, [
-                React.createElement('div', {
-                  key: 'dues-title',
-                  className: 'text-xs text-gray-600 mb-1'
-                }, 'Aidat Durumu'),
-                React.createElement('div', {
-                  key: 'dues-details',
-                  className: 'flex items-center space-x-4 text-sm'
-                }, [
-                  React.createElement('div', {
-                    key: 'debt',
-                    className: 'flex items-center'
-                  }, [
-                    React.createElement(DollarSign, { key: 'icon', className: 'h-4 w-4 mr-1 text-gray-400' }),
-                    React.createElement('span', { key: 'text' }, 'Borç: ₺' + user.duesStatus.totalOwed)
-                  ]),
-                  
-                  user.duesStatus.overdueYears.length > 0 && React.createElement('div', {
-                    key: 'overdue',
-                    className: 'flex items-center text-red-600'
-                  }, [
-                    React.createElement(XCircle, { key: 'icon', className: 'h-4 w-4 mr-1' }),
-                    React.createElement('span', { key: 'text' }, 'Gecikme: ' + user.duesStatus.overdueYears.length + ' yıl')
-                  ]),
-                  
-                  user.duesStatus.lastPaymentDate && React.createElement('div', {
-                    key: 'last-payment',
-                    className: 'flex items-center text-green-600'
-                  }, [
-                    React.createElement(Clock, { key: 'icon', className: 'h-4 w-4 mr-1' }),
-                    React.createElement('span', { key: 'text' }, 'Son ödeme: ' + new Date(user.duesStatus.lastPaymentDate).toLocaleDateString('tr-TR'))
-                  ])
-                ].filter(Boolean))
-              ])
-            ])
-          ]),
+                                {/* Referans Bilgileri */}
+                                {user.duesStatus.referenceNumber && (
+                                  <div className="flex items-center text-blue-600 col-span-full">
+                                    <FileText className="h-3 w-3 sm:h-4 sm:w-4 mr-2" />
+                                    <span className="text-xs">
+                                      Referans: {user.duesStatus.referenceNumber}
+                                    </span>
+                                  </div>
+                                )}
 
-          // Actions
-          React.createElement('div', {
-            key: 'actions',
-            className: 'flex items-center space-x-2'
-          }, [
-            user.alumni && React.createElement(Button, {
-              key: 'profile-btn',
-              variant: 'outline',
-              size: 'sm',
-              onClick: () => window.open('/alumni/view/' + user.alumni?.member_id, '_blank'),
-              leftIcon: React.createElement(Eye, { className: 'h-4 w-4' }),
-              className: 'text-blue-600 border-blue-200 hover:bg-blue-50'
-            }, 'Profil'),
+                                {user.duesStatus.paymentMethod && (
+                                  <div className="flex items-center text-gray-600 col-span-full">
+                                    <CreditCard className="h-3 w-3 sm:h-4 sm:w-4 mr-2" />
+                                    <span className="text-xs">
+                                      Ödeme Yöntemi: {user.duesStatus.paymentMethod}
+                                    </span>
+                                  </div>
+                                )}
 
-            React.createElement('select', {
-              key: 'role-select',
-              value: user.role,
-              onChange: (e: React.ChangeEvent<HTMLSelectElement>) => updateUserRole(user.id, e.target.value),
-              disabled: actionLoading === user.id,
-              className: 'px-3 py-1 border border-gray-300 rounded-md text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500'
-            }, [
-              React.createElement('option', { key: 'admin', value: 'admin' }, 'Admin'),
-              React.createElement('option', { key: 'moderator', value: 'moderator' }, 'Moderatör'),
-              React.createElement('option', { key: 'alumni', value: 'alumni' }, 'Mezun'),
-              React.createElement('option', { key: 'student', value: 'student' }, 'Öğrenci')
-            ]),
+                                {user.duesStatus.paymentNotes && (
+                                  <div className="flex items-start text-gray-600 col-span-full">
+                                    <MessageSquare className="h-3 w-3 sm:h-4 sm:w-4 mr-2 mt-0.5 flex-shrink-0" />
+                                    <span className="text-xs">
+                                      Not: {user.duesStatus.paymentNotes}
+                                    </span>
+                                  </div>
+                                )}
+                              </>
+                            ) : (
+                              <div className="flex items-center text-gray-500 col-span-full">
+                                <AlertTriangle className="h-3 w-3 sm:h-4 sm:w-4 mr-2" />
+                                <span className="text-xs">
+                                  Aidat bilgisi mevcut değil
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
 
-            React.createElement(Button, {
-              key: 'status-btn',
-              variant: user.is_active ? 'outline' : 'primary',
-              size: 'sm',
-              onClick: () => toggleUserStatus(user.id, user.is_active),
-              disabled: actionLoading === user.id,
-              leftIcon: actionLoading === user.id 
-                ? React.createElement(RefreshCw, { className: 'h-4 w-4 animate-spin' })
-                : user.is_active 
-                  ? React.createElement(UserX, { className: 'h-4 w-4' })
-                  : React.createElement(UserCheck, { className: 'h-4 w-4' }),
-              className: user.is_active 
-                ? 'border-red-300 text-red-600 hover:bg-red-50'
-                : 'bg-green-600 hover:bg-green-700'
-            }, user.is_active ? 'Pasif Yap' : 'Aktif Yap')
-          ].filter(Boolean))
-        ]))
-      ))
-    ])
-  ].filter(Boolean));
+                  {/* Actions */}
+                  <div className="flex flex-col sm:flex-row gap-2 sm:gap-3 mt-4 lg:mt-0">
+                    {user.alumni && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => window.open(`/alumni/view/${user.alumni?.member_id}`, '_blank')}
+                        leftIcon={<Eye className="h-3 w-3 sm:h-4 sm:w-4" />}
+                        className="text-blue-600 border-blue-200 hover:bg-blue-50 text-xs sm:text-sm py-2 sm:py-3 w-full sm:w-auto"
+                      >
+                        Profil
+                      </Button>
+                    )}
+
+                    <select
+                      value={user.role}
+                      onChange={(e) => updateUserRole(user.id, e.target.value)}
+                      disabled={actionLoading === user.id}
+                      className="px-3 py-2 sm:py-3 border border-gray-300 rounded-md text-xs sm:text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 w-full sm:w-auto"
+                    >
+                      <option value="admin">Admin</option>
+                      <option value="moderator">Moderatör</option>
+                      <option value="alumni">Mezun</option>
+                      <option value="student">Öğrenci</option>
+                    </select>
+
+                    <Button
+                      variant={user.is_active ? 'outline' : 'primary'}
+                      size="sm"
+                      onClick={() => toggleUserStatus(user.id, user.is_active)}
+                      disabled={actionLoading === user.id}
+                      leftIcon={actionLoading === user.id 
+                        ? <RefreshCw className="h-3 w-3 sm:h-4 sm:w-4 animate-spin" />
+                        : user.is_active 
+                          ? <UserX className="h-3 w-3 sm:h-4 sm:w-4" />
+                          : <UserCheck className="h-3 w-3 sm:h-4 sm:w-4" />
+                      }
+                      className={`${user.is_active 
+                        ? 'border-red-300 text-red-600 hover:bg-red-50' 
+                        : 'bg-green-600 hover:bg-green-700'} text-xs sm:text-sm py-2 sm:py-3 w-full sm:w-auto`}
+                    >
+                      {user.is_active ? 'Pasif Yap' : 'Aktif Yap'}
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
 };
 
 export default EnhancedUserManagement;

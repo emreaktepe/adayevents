@@ -292,7 +292,7 @@ const EmailVerified: React.FC = () => {
           <p className="text-xs text-gray-500">
             Sorularınız mı var?{' '}
             <button
-              onClick={() => window.open('mailto:alumni@bilgi.edu.tr')}
+              onClick={() => window.open('mailto:info@bilgimezun.com')}
               className="text-blue-600 hover:text-blue-500"
             >
               Bizimle iletişime geçin

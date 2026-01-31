@@ -134,7 +134,7 @@ const EventCard = ({ event, isRegistered, onRegister, onViewDetails, onUnregiste
   return (
     <div className="bg-white rounded-lg shadow-md overflow-hidden hover:shadow-lg transition-shadow duration-300">
       {/* Event Image */}
-      <div className="relative h-64 bg-gradient-to-r from-blue-400 to-purple-500">
+      <div className="relative h-48 sm:h-56 lg:h-64 bg-gradient-to-r from-blue-400 to-purple-500">
         {event.image_url ? (
           <img
             src={event.image_url}
@@ -143,7 +143,7 @@ const EventCard = ({ event, isRegistered, onRegister, onViewDetails, onUnregiste
           />
         ) : (
           <div className="w-full h-full flex items-center justify-center">
-            <Calendar className="w-16 h-16 text-white opacity-50" />
+            <Calendar className="w-12 h-12 sm:w-16 sm:h-16 text-white opacity-50" />
           </div>
         )}
         
@@ -185,24 +185,24 @@ const EventCard = ({ event, isRegistered, onRegister, onViewDetails, onUnregiste
         )}
       </div>
 
-      <div className="p-6">
+      <div className="p-4 sm:p-6">
         {/* Event Category and Type */}
         <div className="flex items-center gap-2 mb-3 flex-wrap">
-          <span className={`inline-block px-3 py-1 text-xs font-semibold rounded-full ${getCategoryColor(event.category)}`}>
+          <span className={`inline-block px-2 sm:px-3 py-1 text-xs font-semibold rounded-full ${getCategoryColor(event.category)}`}>
             {getCategoryLabel(event.category)}
           </span>
-          <span className="inline-block px-3 py-1 text-xs font-medium text-gray-600 bg-gray-100 rounded-full">
+          <span className="inline-block px-2 sm:px-3 py-1 text-xs font-medium text-gray-600 bg-gray-100 rounded-full">
             {getTypeLabel(event.type)}
           </span>
           {event.price === 0 && (
-            <span className="inline-block px-3 py-1 text-xs font-medium text-green-600 bg-green-100 rounded-full">
+            <span className="inline-block px-2 sm:px-3 py-1 text-xs font-medium text-green-600 bg-green-100 rounded-full">
               Ücretsiz
             </span>
           )}
         </div>
 
         {/* Event Title */}
-        <h3 className="text-xl font-semibold text-gray-900 mb-2 line-clamp-2">
+        <h3 className="text-lg sm:text-xl font-semibold text-gray-900 mb-2 line-clamp-2">
           {event.title}
         </h3>
 
@@ -282,10 +282,10 @@ const EventCard = ({ event, isRegistered, onRegister, onViewDetails, onUnregiste
         </div>
 
         {/* Action Buttons */}
-        <div className="flex gap-2">
+        <div className="flex flex-col sm:flex-row gap-2">
           <button
             onClick={handleViewDetailsClick}
-            className="flex-1 px-4 py-2 text-sm font-medium text-blue-600 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100 transition-colors duration-200"
+            className="flex-1 px-3 sm:px-4 py-2 text-xs sm:text-sm font-medium text-blue-600 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100 transition-colors duration-200"
           >
             Detayları Gör
           </button>
@@ -295,24 +295,24 @@ const EventCard = ({ event, isRegistered, onRegister, onViewDetails, onUnregiste
               {isRegistered ? (
                 <button
                   onClick={handleUnregisterClick}
-                  className="flex-1 px-4 py-2 text-sm font-medium text-red-600 bg-red-50 border border-red-200 rounded-md hover:bg-red-100 transition-colors duration-200"
+                  className="flex-1 px-3 sm:px-4 py-2 text-xs sm:text-sm font-medium text-red-600 bg-red-50 border border-red-200 rounded-md hover:bg-red-100 transition-colors duration-200"
                 >
-                  <XCircle className="w-4 h-4 mr-1 inline" />
+                  <XCircle className="w-3 h-3 sm:w-4 sm:h-4 mr-1 inline" />
                   Kayıt Sil
                 </button>
               ) : canRegister ? (
                 <button
                   onClick={handleRegisterClick}
-                  className="flex-1 px-4 py-2 text-sm font-medium text-white bg-blue-600 border border-blue-600 rounded-md hover:bg-blue-700 transition-colors duration-200"
+                  className="flex-1 px-3 sm:px-4 py-2 text-xs sm:text-sm font-medium text-white bg-blue-600 border border-blue-600 rounded-md hover:bg-blue-700 transition-colors duration-200"
                 >
                   {event.price && event.price > 0 ? `${formatPrice(event.price)} - Kayıt Ol` : 'Kayıt Ol'}
                 </button>
               ) : (
                 <button
                   disabled
-                  className="flex-1 px-4 py-2 text-sm font-medium text-gray-400 bg-gray-100 border border-gray-200 rounded-md cursor-not-allowed"
+                  className="flex-1 px-3 sm:px-4 py-2 text-xs sm:text-sm font-medium text-gray-400 bg-gray-100 border border-gray-200 rounded-md cursor-not-allowed"
                 >
-                  <XCircle className="w-4 h-4 mr-1 inline" />
+                  <XCircle className="w-3 h-3 sm:w-4 sm:h-4 mr-1 inline" />
                   {isPastEvent ? 'Süresi Doldu' : 
                    isEventFull ? 'Dolu' : 
                    registrationDeadlinePassed ? 'Kayıt Kapandı' : 'Kayıt Kapalı'}

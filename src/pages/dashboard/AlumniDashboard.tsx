@@ -40,7 +40,8 @@ import {
   BarChart3,
   MessageSquare,
   Briefcase,
-  CreditCard
+  CreditCard,
+  Download
 } from 'lucide-react';
 
 interface DashboardData {
@@ -251,10 +252,9 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
   const { duesInfo, loading: duesLoading, refreshDuesStatus } = useDuesStatus();
   const [searchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState(() => {
-    // Check for tab query parameter
     const tabParam = searchParams.get('tab');
-    if (tabParam === 'profile') return 3; // Profile Edit tab
-    return 0; // Default to Overview
+    if (tabParam === 'profile') return 1; // Profil (Genel Bakış'tan sonra)
+    return 0; // Genel Bakış
   });
   const [isEditing, setIsEditing] = useState(false);
   const [dashboardData, setDashboardData] = useState<DashboardData>(data);
@@ -361,11 +361,25 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
     }
   };
 
+  const getDocumentStatusColor = (status: string) => {
+    switch (status) {
+      case 'verified':
+        return 'bg-green-100 text-green-800';
+      case 'rejected':
+        return 'bg-red-100 text-red-800';
+      case 'requires_update':
+        return 'bg-orange-100 text-orange-800';
+      default:
+        return 'bg-yellow-100 text-yellow-800';
+    }
+  };
+
   const getStatusText = (status: string) => {
     switch (status) {
       case 'completed':
         return 'Tamamlandı';
       case 'approved':
+      case 'verified':
         return 'Onaylandı';
       case 'pending':
         return 'Beklemede';
@@ -375,8 +389,65 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
         return 'Reddedildi';
       case 'under_review':
         return 'İnceleniyor';
+      case 'requires_update':
+        return 'Güncelleme Gerekli';
       default:
         return 'Bilinmiyor';
+    }
+  };
+
+  const handleDocumentView = async (document: ApplicationDocument) => {
+    try {
+      console.log('👀 Viewing document:', document.document_name);
+      const { data, error } = await supabase.storage
+        .from('graduation-documents')
+        .createSignedUrl(document.file_path, 3600);
+
+      if (error) {
+        console.error('❌ Storage error:', error);
+        alert(`Belge görüntülenirken hata: ${error.message}`);
+        return;
+      }
+
+      if (data?.signedUrl) {
+        window.open(data.signedUrl, '_blank');
+      } else {
+        alert('Belge URL oluşturulamadı.');
+      }
+    } catch (error) {
+      console.error('Error viewing document:', error);
+      alert('Belge görüntülenirken hata oluştu.');
+    }
+  };
+
+  const handleDocumentDownload = async (doc: ApplicationDocument) => {
+    try {
+      console.log('💾 Downloading document:', doc.document_name);
+      const { data, error } = await supabase.storage
+        .from('graduation-documents')
+        .download(doc.file_path);
+
+      if (error) {
+        console.error('❌ Download error:', error);
+        alert(`Belge indirilemedi: ${error.message}`);
+        return;
+      }
+
+      if (data) {
+        const url = URL.createObjectURL(data);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = doc.document_name;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      } else {
+        alert('Belge verisi alınamadı.');
+      }
+    } catch (error) {
+      console.error('Error downloading document:', error);
+      alert('Belge indirilirken hata oluştu.');
     }
   };
 
@@ -469,7 +540,7 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
             </div>
           </div>
           <button
-            onClick={() => setActiveTab(5)}
+            onClick={() => setActiveTab(4)}
             className="mt-3 w-full bg-white bg-opacity-20 hover:bg-opacity-30 rounded-lg py-2 px-4 text-sm font-medium transition-colors"
           >
             Aidat Bilgilerine Git
@@ -639,56 +710,6 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
     </div>
   );
 
-  const renderOnboardingTab = () => (
-    <div className="bg-white rounded-xl shadow-sm border border-gray-200">
-      <div className="p-6 border-b border-gray-200">
-        <h3 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
-          <CheckCircle className="w-5 h-5 text-blue-600" />
-          Onboarding Adımları
-        </h3>
-      </div>
-      <div className="p-6">
-        <div className="space-y-4">
-          {dashboardData.onboardingSteps.length > 0 ? (
-            dashboardData.onboardingSteps.map((step) => (
-              <div
-                key={step.id}
-                className="flex items-center justify-between p-4 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors"
-              >
-                <div className="flex items-center gap-4">
-                  <div className={`w-10 h-10 rounded-full flex items-center justify-center ${
-                    step.is_completed ? 'bg-green-100 text-green-600' : 'bg-gray-100 text-gray-400'
-                  }`}>
-                    {step.is_completed ? <CheckCircle className="w-5 h-5" /> : <Clock className="w-5 h-5" />}
-                  </div>
-                  <div>
-                    <h4 className="font-medium text-gray-900">{step.step_name}</h4>
-                    <p className="text-sm text-gray-500">Adım {step.step_order}</p>
-                  </div>
-                </div>
-                <div className="flex items-center">
-                  <span className={`px-3 py-1 rounded-full text-sm font-medium ${
-                    step.is_completed 
-                      ? 'bg-green-100 text-green-800' 
-                      : 'bg-yellow-100 text-yellow-800'
-                  }`}>
-                    {step.is_completed ? 'Tamamlandı' : 'Beklemede'}
-                  </span>
-                </div>
-              </div>
-            ))
-          ) : (
-            <div className="text-center py-8">
-              <CheckCircle className="w-12 h-12 text-green-500 mx-auto mb-4" />
-              <h4 className="text-lg font-medium text-gray-900 mb-2">Onboarding Tamamlandı</h4>
-              <p className="text-gray-600">Tüm onboarding adımlarınız başarıyla tamamlanmıştır.</p>
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-
   const renderDocumentsTab = () => (
     <div className="space-y-6">
       {/* CV Management Section */}
@@ -698,50 +719,109 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
       <div className="bg-white rounded-xl shadow-sm border border-gray-200">
         <div className="p-6 border-b border-gray-200">
           <h3 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
-            <FileText className="w-5 h-5 text-blue-600" />
+            <FileText className="w-5 h-5 text-indigo-600" />
             Onboarding Belgeleri
           </h3>
         </div>
         <div className="p-6">
-          <div className="space-y-4">
-            {dashboardData.documents.length > 0 ? (
-              dashboardData.documents.map((doc) => (
-                <div
-                  key={doc.id}
-                  className="flex items-center justify-between p-4 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors"
-                >
-                  <div className="flex items-center gap-4">
-                    <div className="w-10 h-10 bg-blue-100 text-blue-600 rounded-lg flex items-center justify-center">
-                      <FileText className="w-5 h-5" />
+          {dashboardData.documents.length > 0 ? (
+            <>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {dashboardData.documents
+                  .filter((doc, index, arr) => arr.findIndex(d => d.id === doc.id) === index)
+                  .map((doc) => (
+                    <div
+                      key={doc.id}
+                      className="border border-gray-200 rounded-lg p-4 hover:border-gray-300 transition-colors"
+                    >
+                      <div className="flex items-start justify-between mb-3">
+                        <div className="w-10 h-10 bg-indigo-100 text-indigo-600 rounded-lg flex items-center justify-center flex-shrink-0">
+                          <FileText className="w-5 h-5" />
+                        </div>
+                        <span className={`px-2 py-1 rounded-full text-xs font-medium ${getDocumentStatusColor(doc.verification_status)}`}>
+                          {getStatusText(doc.verification_status)}
+                        </span>
+                      </div>
+                      
+                      <h4 className="font-medium text-gray-900 mb-2 line-clamp-2">
+                        {doc.document_name}
+                      </h4>
+                      
+                      <div className="space-y-1 text-sm text-gray-500 mb-4">
+                        <p>Tür: {doc.document_type === 'membershipForm' ? 'Üyelik Formu' : 
+                                doc.document_type === 'diplomaDocument' ? 'Mezuniyet Belgesi' : 
+                                doc.document_type}</p>
+                        <p>Boyut: {doc.file_size ? Math.round(doc.file_size / 1024) + ' KB' : 'Bilinmiyor'}</p>
+                        <p>Yüklenme: {new Date(doc.upload_date).toLocaleDateString('tr-TR')}</p>
+                        {doc.verified_at && (
+                          <p>Onaylanma: {new Date(doc.verified_at).toLocaleDateString('tr-TR')}</p>
+                        )}
+                      </div>
+
+                      {doc.rejection_reason && (
+                        <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-md">
+                          <p className="text-sm text-red-700">
+                            <strong>Ret Nedeni:</strong> {doc.rejection_reason}
+                          </p>
+                        </div>
+                      )}
+
+                      <div className="flex space-x-2">
+                        <button
+                          onClick={() => handleDocumentView(doc)}
+                          className="flex-1 flex items-center justify-center gap-2 px-3 py-2 border border-gray-300 rounded-md text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition-colors"
+                        >
+                          <Eye className="w-4 h-4" />
+                          Görüntüle
+                        </button>
+                        <button
+                          onClick={() => handleDocumentDownload(doc)}
+                          className="flex-1 flex items-center justify-center gap-2 px-3 py-2 border border-gray-300 rounded-md text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition-colors"
+                        >
+                          <Download className="w-4 h-4" />
+                          İndir
+                        </button>
+                      </div>
                     </div>
-                    <div>
-                      <h4 className="font-medium text-gray-900">{doc.document_name}</h4>
-                      <p className="text-sm text-gray-500">
-                        {doc.document_type === 'membershipForm' ? 'Üyelik Formu' : 
-                         doc.document_type === 'diplomaDocument' ? 'Mezuniyet Belgesi' : 
-                         doc.document_type}
-                      </p>
-                    </div>
+                  ))}
+              </div>
+
+              {/* Document Statistics */}
+              <div className="mt-6 pt-6 border-t border-gray-200">
+                <h4 className="text-sm font-semibold text-gray-900 mb-4">İstatistikler</h4>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  <div className="text-center p-4 bg-gray-50 rounded-lg">
+                    <p className="text-2xl font-bold text-gray-900">{dashboardData.documents.length}</p>
+                    <p className="text-sm text-gray-600">Toplam Belge</p>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span className={`px-3 py-1 rounded-full text-sm font-medium ${
-                      doc.verification_status === 'verified' ? 'bg-green-100 text-green-800' :
-                      doc.verification_status === 'rejected' ? 'bg-red-100 text-red-800' :
-                      'bg-yellow-100 text-yellow-800'
-                    }`}>
-                      {getStatusText(doc.verification_status)}
-                    </span>
+                  <div className="text-center p-4 bg-green-50 rounded-lg">
+                    <p className="text-2xl font-bold text-green-600">
+                      {dashboardData.documents.filter(doc => doc.verification_status === 'verified').length}
+                    </p>
+                    <p className="text-sm text-gray-600">Onaylandı</p>
+                  </div>
+                  <div className="text-center p-4 bg-yellow-50 rounded-lg">
+                    <p className="text-2xl font-bold text-yellow-600">
+                      {dashboardData.documents.filter(doc => doc.verification_status === 'pending').length}
+                    </p>
+                    <p className="text-sm text-gray-600">Beklemede</p>
+                  </div>
+                  <div className="text-center p-4 bg-red-50 rounded-lg">
+                    <p className="text-2xl font-bold text-red-600">
+                      {dashboardData.documents.filter(doc => doc.verification_status === 'rejected').length}
+                    </p>
+                    <p className="text-sm text-gray-600">Reddedildi</p>
                   </div>
                 </div>
-              ))
-            ) : (
-              <div className="text-center py-8">
-                <FileText className="w-12 h-12 text-gray-400 mx-auto mb-4" />
-                <h4 className="text-lg font-medium text-gray-900 mb-2">Onboarding Belgesi Bulunamadı</h4>
-                <p className="text-gray-600">Henüz onboarding sürecinden belge bulunmamaktadır.</p>
               </div>
-            )}
-          </div>
+            </>
+          ) : (
+            <div className="text-center py-8">
+              <FileText className="w-12 h-12 text-gray-400 mx-auto mb-4" />
+              <h4 className="text-lg font-medium text-gray-900 mb-2">Onboarding Belgesi Bulunamadı</h4>
+              <p className="text-gray-600">Henüz onboarding sürecinden belge bulunmamaktadır.</p>
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -789,7 +869,7 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
                 İş ilanlarına erişmek için aidat borcunuzu ödemeniz gerekmektedir.
               </p>
               <button
-                onClick={() => setActiveTab(5)}
+                onClick={() => setActiveTab(4)}
                 className="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg font-medium"
               >
                 Aidat Ödemesi Yap
@@ -834,12 +914,51 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
     );
   };
 
+  // Aidat durumu kontrolü
+  const hasDuesRestriction = duesInfo.hasOverduePayment || !duesInfo.currentYearPaid || !duesInfo.isActive;
+
   return (
     <div className="min-h-screen bg-gray-50">
+      {/* Aidat Uyarı Banner - En üstte sabit */}
+      {hasDuesRestriction && (
+        <div className="bg-gradient-to-r from-red-600 to-red-700 text-white sticky top-16 z-30">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3">
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 bg-white/20 rounded-full flex items-center justify-center">
+                  <CreditCard className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="font-bold">Aidat Ödemeniz Bekleniyor</p>
+                  <p className="text-sm text-red-100">
+                    {duesInfo.overdueYears?.length > 0 
+                      ? `${duesInfo.overdueYears.join(', ')} yıllarına ait aidat borcunuz bulunmaktadır.`
+                      : `${new Date().getFullYear()} yılı aidat ödemeniz bekleniyor.`
+                    }
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setActiveTab(4)}
+                className="bg-white text-red-600 hover:bg-red-50 px-6 py-2 rounded-lg font-bold text-sm transition-colors whitespace-nowrap"
+              >
+                Ödeme Yap →
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Header */}
       <div className="bg-white border-b border-gray-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="py-3 flex items-center justify-end">
+          <div className="py-3 flex items-center justify-end gap-3">
+            {hasDuesRestriction && (
+              <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-red-100 text-red-700 border border-red-200">
+                <AlertCircle className="w-4 h-4" />
+                <span className="text-sm font-medium">Erişim Kısıtlı</span>
+              </div>
+            )}
             <div className={`flex items-center gap-2 px-4 py-2 rounded-full border ${getStatusColor(dashboardData.alumni?.admin_approval_status || '')}`}>
               {getStatusIcon(dashboardData.alumni?.admin_approval_status || '')}
               <span className="font-medium">{getStatusText(dashboardData.alumni?.admin_approval_status || '')}</span>
@@ -854,11 +973,10 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
           <nav className="flex flex-wrap gap-2 py-3">
             {[
               { id: 0, name: 'Genel Bakış', icon: Eye },
-              { id: 1, name: 'Onboarding', icon: CheckCircle },
+              { id: 1, name: 'Profil', icon: Edit3 },
               { id: 2, name: 'Belgeler', icon: FileText },
-              { id: 3, name: 'Profil', icon: Edit3 },
-              { id: 4, name: 'İş İlanları', icon: Briefcase },
-              { id: 5, name: 'Aidat', icon: CreditCard }
+              { id: 3, name: 'İş İlanları', icon: Briefcase },
+              { id: 4, name: 'Aidat', icon: CreditCard }
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -879,15 +997,8 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
 
       {/* Main Content */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {/* Aidat Uyarısı */}
-        {console.log('PaymentWarning Debug:', {
-          hasOverduePayment: duesInfo.hasOverduePayment,
-          currentYearPaid: duesInfo.currentYearPaid,
-          isActive: duesInfo.isActive,
-          overdueYears: duesInfo.overdueYears,
-          shouldShow: duesInfo.hasOverduePayment || !duesInfo.currentYearPaid || !duesInfo.isActive
-        })}
-        {(duesInfo.hasOverduePayment || !duesInfo.currentYearPaid || !duesInfo.isActive) && (
+        {/* Detaylı Aidat Uyarısı (sadece Overview tab'ında göster) */}
+        {hasDuesRestriction && activeTab === 0 && (
           <PaymentWarning 
             duesInfo={duesInfo} 
             onPaymentConfirmed={refreshDuesStatus}
@@ -895,11 +1006,10 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
         )}
 
         {activeTab === 0 && renderOverviewTab()}
-        {activeTab === 1 && renderOnboardingTab()}
+        {activeTab === 1 && renderProfileCompletionTab()}
         {activeTab === 2 && renderDocumentsTab()}
-        {activeTab === 3 && renderProfileCompletionTab()}
-        {activeTab === 4 && renderJobPostingsTab()}
-        {activeTab === 5 && (
+        {activeTab === 3 && renderJobPostingsTab()}
+        {activeTab === 4 && (
           <div className="space-y-6">
             <DuesStatus />
           </div>
