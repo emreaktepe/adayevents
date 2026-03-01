@@ -289,10 +289,10 @@ const DuesBlockedView: React.FC<DuesBlockedViewProps> = ({ duesInfo, onPaymentCo
                 <label className="block text-sm font-medium text-gray-700 mb-2">IBAN</label>
                 <div className="flex items-center justify-between bg-white rounded-lg p-3">
                   <span className="font-mono font-semibold text-blue-900">
-                    TR45 0006 2000 6650 0006 2966 39
+                    TR52 0006 2000 3400 0006 2911 54
                   </span>
                   <button
-                    onClick={() => copyToClipboard('TR45 0006 2000 6650 0006 2966 39', 'iban')}
+                    onClick={() => copyToClipboard('TR52 0006 2000 3400 0006 2911 54', 'iban')}
                     className="text-blue-600 hover:text-blue-700 p-1"
                   >
                     {copiedField === 'iban' ? <CheckCircle className="h-5 w-5 text-green-500" /> : <Copy className="h-5 w-5" />}
@@ -303,19 +303,19 @@ const DuesBlockedView: React.FC<DuesBlockedViewProps> = ({ duesInfo, onPaymentCo
               <div className="grid grid-cols-2 gap-3">
                 <div className="bg-gray-50 p-3 rounded-lg">
                   <p className="text-xs text-gray-500 mb-1">Banka</p>
-                  <p className="font-semibold">Garanti Bankası</p>
+                  <p className="font-semibold">Garanti BBVA</p>
                 </div>
                 <div className="bg-gray-50 p-3 rounded-lg">
                   <p className="text-xs text-gray-500 mb-1">Şube</p>
-                  <p className="font-semibold">Acarkent – 665</p>
+                  <p className="font-semibold">Etiler – 340</p>
                 </div>
                 <div className="bg-gray-50 p-3 rounded-lg">
                   <p className="text-xs text-gray-500 mb-1">Hesap No</p>
-                  <p className="font-semibold">6296639</p>
+                  <p className="font-semibold">6291154</p>
                 </div>
                 <div className="bg-gray-50 p-3 rounded-lg">
                   <p className="text-xs text-gray-500 mb-1">Alıcı</p>
-                  <p className="font-semibold text-sm">Bilgi Üniv. Mezunlar Derneği</p>
+                  <p className="font-semibold text-sm">İstanbul Bilgi Üniv. Mezunlar Derneği</p>
                 </div>
               </div>
             </div>

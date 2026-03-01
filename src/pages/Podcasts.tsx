@@ -31,9 +31,9 @@ const Podcasts: React.FC = () => {
   );
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-purple-50 to-indigo-50">
+    <div className="min-h-screen bg-gradient-to-br from-red-50 to-orange-50">
       {/* Hero Section */}
-      <div className="bg-gradient-to-r from-purple-600 to-indigo-600 py-16">
+      <div className="bg-gradient-to-r from-primary-600 to-red-700 py-16">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center">
             <div className="flex items-center justify-center mb-6">
@@ -44,7 +44,7 @@ const Podcasts: React.FC = () => {
             <h1 className="text-4xl md:text-5xl font-extrabold text-white mb-4">
               Bilgi Alumni Podcast
             </h1>
-            <p className="text-xl text-purple-100 max-w-3xl mx-auto">
+            <p className="text-xl text-red-100 max-w-3xl mx-auto">
               Mezunlarımızın başarı hikayelerini, sektör deneyimlerini ve ilham verici anlatımlarını dinleyin.
               Her bölümde yeni perspektifler ve değerli bilgiler sizi bekliyor.
             </p>
@@ -63,14 +63,14 @@ const Podcasts: React.FC = () => {
               placeholder="Podcast ara..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-12 pr-4 py-3 rounded-xl border border-gray-200 focus:border-purple-500 focus:ring-2 focus:ring-purple-200 transition-all"
+              className="w-full pl-12 pr-4 py-3 rounded-xl border border-gray-200 focus:border-primary-500 focus:ring-2 focus:ring-red-200 transition-all"
             />
           </div>
         </div>
 
         {/* Stats */}
         <div className="text-center mb-10">
-          <span className="inline-flex items-center px-4 py-2 rounded-full bg-purple-100 text-purple-700 text-sm font-medium">
+          <span className="inline-flex items-center px-4 py-2 rounded-full bg-red-100 text-primary-700 text-sm font-medium">
             <Music className="h-4 w-4 mr-2" />
             {filteredPodcasts.length} Podcast Bölümü
           </span>
@@ -79,7 +79,7 @@ const Podcasts: React.FC = () => {
         {/* Loading State */}
         {loading ? (
           <div className="flex items-center justify-center py-20">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-purple-600"></div>
+            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary-600"></div>
           </div>
         ) : filteredPodcasts.length === 0 ? (
           <div className="text-center py-20">
@@ -125,14 +125,19 @@ const Podcasts: React.FC = () => {
                     </div>
                   </div>
                   
-                  <p className="text-gray-600 text-sm mb-6 line-clamp-3 flex-grow">
+                  <p className="text-gray-600 text-sm mb-6 flex-grow">
                     {podcast.description}
                   </p>
                   
                   <div className="mt-auto">
                     <div 
-                      className="w-full rounded-lg overflow-hidden"
-                      dangerouslySetInnerHTML={{ __html: podcast.spotifyEmbedHtml }}
+                      className="w-full rounded-lg overflow-hidden spotify-embed-container"
+                      dangerouslySetInnerHTML={{ 
+                        __html: podcast.spotifyEmbedHtml
+                          .replace(/width="[^"]*"/gi, 'width="100%"')
+                          .replace(/width:'[^']*'/gi, "width:'100%'")
+                          .replace(/width:[^;"]*/gi, 'width:100%')
+                      }}
                     />
                   </div>
                 </CardContent>

@@ -25,7 +25,9 @@ import {
   Edit,
   Trash2,
   Plus,
-  UserPlus
+  UserPlus,
+  Receipt,
+  ExternalLink
 } from 'lucide-react';
 
 const DuesManagement: React.FC = () => {
@@ -48,6 +50,9 @@ const DuesManagement: React.FC = () => {
   const [rejectionReason, setRejectionReason] = useState('');
   const [showAddPaymentModal, setShowAddPaymentModal] = useState(false);
   const [showEditPaymentModal, setShowEditPaymentModal] = useState(false);
+  const [showReceiptModal, setShowReceiptModal] = useState(false);
+  const [receiptUrl, setReceiptUrl] = useState<string | null>(null);
+  const [receiptLoading, setReceiptLoading] = useState(false);
   const [paymentForm, setPaymentForm] = useState({
     user_email: '',
     amount: '',
@@ -252,6 +257,58 @@ const DuesManagement: React.FC = () => {
       notes: payment.notes || ''
     });
     setShowEditPaymentModal(true);
+  };
+
+  // Dekont görüntüleme
+  const handleViewReceipt = async (paymentId: string) => {
+    try {
+      setReceiptLoading(true);
+      
+      // Önce ödeme kaydından receipt_file_path'i al
+      const { data: paymentData, error: paymentError } = await supabase
+        .from('dues_payments')
+        .select('receipt_file_path')
+        .eq('id', paymentId)
+        .single();
+
+      if (paymentError || !paymentData?.receipt_file_path) {
+        alert('Bu ödeme için dekont bulunamadı.');
+        return;
+      }
+
+      // Signed URL oluştur
+      const { data: urlData, error: urlError } = await supabase.storage
+        .from('graduation-documents')
+        .createSignedUrl(paymentData.receipt_file_path, 3600); // 1 saat geçerli
+
+      if (urlError || !urlData?.signedUrl) {
+        alert('Dekont dosyası açılırken hata oluştu.');
+        return;
+      }
+
+      setReceiptUrl(urlData.signedUrl);
+      setShowReceiptModal(true);
+    } catch (error) {
+      console.error('Dekont görüntüleme hatası:', error);
+      alert('Dekont görüntülenirken hata oluştu.');
+    } finally {
+      setReceiptLoading(false);
+    }
+  };
+
+  // Dekont olup olmadığını kontrol et
+  const checkReceiptExists = async (paymentId: string): Promise<boolean> => {
+    try {
+      const { data, error } = await supabase
+        .from('dues_payments')
+        .select('receipt_file_path')
+        .eq('id', paymentId)
+        .single();
+
+      return !error && !!data?.receipt_file_path;
+    } catch {
+      return false;
+    }
   };
 
   const handleExportData = async () => {
@@ -581,6 +638,21 @@ const DuesManagement: React.FC = () => {
 
                   {/* Action Buttons */}
                   <div className="flex items-center gap-2 ml-4">
+                    {/* Dekont Görüntüleme Butonu */}
+                    {payment.payment_id && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleViewReceipt(payment.payment_id!)}
+                        disabled={receiptLoading}
+                        leftIcon={<Receipt className="w-4 h-4" />}
+                        className="text-purple-600 border-purple-200 hover:bg-purple-50"
+                        title="Dekont Görüntüle"
+                      >
+                        Dekont
+                      </Button>
+                    )}
+
                     {/* Edit Button - Always visible */}
                     <Button
                       size="sm"
@@ -839,6 +911,56 @@ const DuesManagement: React.FC = () => {
               >
                 Güncelle
               </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Receipt Modal */}
+      {showReceiptModal && receiptUrl && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-lg p-6 w-full max-w-4xl max-h-[90vh] overflow-auto">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-semibold text-gray-900 flex items-center">
+                <Receipt className="w-5 h-5 mr-2 text-purple-600" />
+                Ödeme Dekontu
+              </h3>
+              <div className="flex items-center gap-2">
+                <a
+                  href={receiptUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center gap-1 text-blue-600 hover:text-blue-700 text-sm"
+                >
+                  <ExternalLink className="w-4 h-4" />
+                  Yeni Sekmede Aç
+                </a>
+                <button
+                  onClick={() => {
+                    setShowReceiptModal(false);
+                    setReceiptUrl(null);
+                  }}
+                  className="text-gray-400 hover:text-gray-600"
+                >
+                  <XCircle className="w-6 h-6" />
+                </button>
+              </div>
+            </div>
+            
+            <div className="border rounded-lg overflow-hidden bg-gray-100">
+              {receiptUrl.toLowerCase().includes('.pdf') ? (
+                <iframe
+                  src={receiptUrl}
+                  className="w-full h-[70vh]"
+                  title="Ödeme Dekontu"
+                />
+              ) : (
+                <img
+                  src={receiptUrl}
+                  alt="Ödeme Dekontu"
+                  className="max-w-full h-auto mx-auto"
+                />
+              )}
             </div>
           </div>
         </div>

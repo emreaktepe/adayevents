@@ -1292,6 +1292,11 @@
           "type": "text"
         },
         {
+          "name": "receipt_file_path",
+          "type": "text",
+          "description": "Ödeme dekontu dosya yolu (Supabase Storage)"
+        },
+        {
           "name": "created_at",
           "type": "timestamptz",
           "notNull": true,
@@ -1451,6 +1456,11 @@
         {
           "name": "rejection_reason",
           "type": "text"
+        },
+        {
+          "name": "receipt_file_path",
+          "type": "text",
+          "description": "Ödeme dekontu dosya yolu (Supabase Storage)"
         },
         {
           "name": "created_at",

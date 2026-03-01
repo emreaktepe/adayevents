@@ -34,7 +34,9 @@ import {
   Search,
   Briefcase,
   CreditCard,
-  Calendar as CalendarIcon
+  Calendar as CalendarIcon,
+  Receipt,
+  ExternalLink
 } from 'lucide-react';
 
 interface PendingAlumni {
@@ -65,6 +67,13 @@ interface PendingAlumni {
     totalOwed: number;
     overdueYears: number[];
     lastPaymentDate?: string;
+  };
+  receiptInfo?: {
+    paymentId: string;
+    receiptFilePath: string;
+    paymentDate: string;
+    amount: number;
+    status: string;
   };
 }
 
@@ -126,6 +135,11 @@ const AdminDashboard: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [isBatchRejectModalOpen, setIsBatchRejectModalOpen] = useState(false);
+  
+  // Dekont görüntüleme state'leri
+  const [showReceiptModal, setShowReceiptModal] = useState(false);
+  const [receiptUrl, setReceiptUrl] = useState<string | null>(null);
+  const [receiptLoading, setReceiptLoading] = useState(false);
   
 
   // Combined loading state
@@ -314,6 +328,7 @@ const AdminDashboard: React.FC = () => {
         
         // Fetch dues status for this user
         let duesStatus = undefined;
+        let receiptInfo = undefined;
         if (alumni.user_id) {
           try {
             const { data: duesData } = await supabase
@@ -331,6 +346,25 @@ const AdminDashboard: React.FC = () => {
                 lastPaymentDate: latestDues.payment_date
               };
             }
+
+            // Dekont bilgisini çek
+            const { data: paymentData } = await supabase
+              .from('dues_payments')
+              .select('id, receipt_file_path, payment_date, amount, status')
+              .eq('user_id', alumni.user_id)
+              .order('created_at', { ascending: false })
+              .limit(1)
+              .maybeSingle();
+
+            if (paymentData?.receipt_file_path) {
+              receiptInfo = {
+                paymentId: paymentData.id,
+                receiptFilePath: paymentData.receipt_file_path,
+                paymentDate: paymentData.payment_date,
+                amount: paymentData.amount,
+                status: paymentData.status
+              };
+            }
           } catch (duesError) {
             console.error(`Error fetching dues for alumni ${alumni.id}:`, duesError);
           }
@@ -342,7 +376,8 @@ const AdminDashboard: React.FC = () => {
           reference_alumni: referenceAlumni,
           reference_member_ids: referenceMemberIds, // This is the parsed array
           documents: documents,
-          duesStatus: duesStatus
+          duesStatus: duesStatus,
+          receiptInfo: receiptInfo
         };
         
         transformedData.push(transformedAlumni);
@@ -395,6 +430,31 @@ const AdminDashboard: React.FC = () => {
         stack: error?.stack
       });
       setError(`İstatistikler yüklenirken hata oluştu: ${error?.message || 'Bilinmeyen hata'}`);
+    }
+  };
+
+  // Dekont görüntüleme fonksiyonu
+  const handleViewReceipt = async (receiptFilePath: string) => {
+    try {
+      setReceiptLoading(true);
+
+      // Signed URL oluştur
+      const { data: urlData, error: urlError } = await supabase.storage
+        .from('graduation-documents')
+        .createSignedUrl(receiptFilePath, 3600); // 1 saat geçerli
+
+      if (urlError || !urlData?.signedUrl) {
+        alert('Dekont dosyası açılırken hata oluştu.');
+        return;
+      }
+
+      setReceiptUrl(urlData.signedUrl);
+      setShowReceiptModal(true);
+    } catch (error) {
+      console.error('Dekont görüntüleme hatası:', error);
+      alert('Dekont görüntülenirken hata oluştu.');
+    } finally {
+      setReceiptLoading(false);
     }
   };
 
@@ -1556,6 +1616,100 @@ const AdminDashboard: React.FC = () => {
                               </div>
                             </div>
                           ))}
+
+                          {/* Ödeme Dekontu Bölümü */}
+                          {modalData.alumni.receiptInfo && (
+                            <div className="bg-white rounded-lg p-4 shadow-sm border border-purple-200 hover:shadow-md transition-shadow mt-4">
+                              <div className="flex items-start justify-between mb-3">
+                                <div className="flex items-center space-x-2">
+                                  <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-purple-500 to-pink-600 flex items-center justify-center flex-shrink-0">
+                                    <Receipt className="w-5 h-5 text-white" />
+                                  </div>
+                                  <div>
+                                    <h5 className="text-sm font-semibold text-gray-900">
+                                      Ödeme Dekontu
+                                    </h5>
+                                    <p className="text-xs text-gray-500">
+                                      {new Date(modalData.alumni.receiptInfo.paymentDate).toLocaleDateString('tr-TR')} tarihli ödeme
+                                    </p>
+                                  </div>
+                                </div>
+                                <Badge 
+                                  variant={modalData.alumni.receiptInfo.status === 'approved' ? 'success' : 
+                                          modalData.alumni.receiptInfo.status === 'rejected' ? 'error' : 'warning'}
+                                  className="text-xs"
+                                >
+                                  {modalData.alumni.receiptInfo.status === 'approved' ? '✓ Onaylandı' : 
+                                   modalData.alumni.receiptInfo.status === 'rejected' ? '✗ Reddedildi' : '⏳ Beklemede'}
+                                </Badge>
+                              </div>
+                              
+                              <div className="flex items-center text-xs text-gray-500 mb-3 space-x-3">
+                                <span className="flex items-center">
+                                  <CreditCard className="w-3 h-3 mr-1" />
+                                  {new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' }).format(modalData.alumni.receiptInfo.amount)}
+                                </span>
+                                <span className="flex items-center">
+                                  <Calendar className="w-3 h-3 mr-1" />
+                                  {new Date(modalData.alumni.receiptInfo.paymentDate).toLocaleDateString('tr-TR')}
+                                </span>
+                              </div>
+                              
+                              <div className="grid grid-cols-2 gap-2">
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => handleViewReceipt(modalData.alumni!.receiptInfo!.receiptFilePath)}
+                                  disabled={receiptLoading}
+                                  className="text-xs border-purple-300 text-purple-600 hover:bg-purple-50 flex items-center justify-center w-full"
+                                >
+                                  {receiptLoading ? (
+                                    <>
+                                      <RefreshCw className="w-4 h-4 mr-1 animate-spin" />
+                                      Yükleniyor...
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Eye className="w-4 h-4 mr-1" />
+                                      Görüntüle
+                                    </>
+                                  )}
+                                </Button>
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={async () => {
+                                    try {
+                                      const { data } = await supabase.storage
+                                        .from('graduation-documents')
+                                        .createSignedUrl(modalData.alumni!.receiptInfo!.receiptFilePath, 3600);
+                                      if (data?.signedUrl) {
+                                        window.open(data.signedUrl, '_blank');
+                                      }
+                                    } catch (e) {
+                                      alert('Dekont indirilemedi');
+                                    }
+                                  }}
+                                  className="text-xs border-indigo-300 text-indigo-600 hover:bg-indigo-50 flex items-center justify-center w-full"
+                                >
+                                  <Download className="w-4 h-4 mr-1" />
+                                  İndir
+                                </Button>
+                              </div>
+                            </div>
+                          )}
+
+                          {!modalData.alumni.receiptInfo && (
+                            <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 mt-4">
+                              <div className="flex items-center text-yellow-800">
+                                <AlertCircle className="w-5 h-5 mr-2" />
+                                <span className="text-sm font-medium">Ödeme dekontu henüz yüklenmemiş</span>
+                              </div>
+                              <p className="text-xs text-yellow-600 mt-1">
+                                Üye henüz ödeme bildirimi yapmamış veya dekont yüklememiş olabilir.
+                              </p>
+                            </div>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -2108,6 +2262,56 @@ const AdminDashboard: React.FC = () => {
           {renderContent()}
         </div>
       </main>
+
+      {/* Dekont Görüntüleme Modal */}
+      {showReceiptModal && receiptUrl && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-lg p-6 w-full max-w-4xl max-h-[90vh] overflow-auto mx-4">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-semibold text-gray-900 flex items-center">
+                <Receipt className="w-5 h-5 mr-2 text-purple-600" />
+                Ödeme Dekontu
+              </h3>
+              <div className="flex items-center gap-2">
+                <a
+                  href={receiptUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center gap-1 text-blue-600 hover:text-blue-700 text-sm"
+                >
+                  <ExternalLink className="w-4 h-4" />
+                  Yeni Sekmede Aç
+                </a>
+                <button
+                  onClick={() => {
+                    setShowReceiptModal(false);
+                    setReceiptUrl(null);
+                  }}
+                  className="text-gray-400 hover:text-gray-600"
+                >
+                  <X className="w-6 h-6" />
+                </button>
+              </div>
+            </div>
+            
+            <div className="border rounded-lg overflow-hidden bg-gray-100">
+              {receiptUrl.toLowerCase().includes('.pdf') ? (
+                <iframe
+                  src={receiptUrl}
+                  className="w-full h-[70vh]"
+                  title="Ödeme Dekontu"
+                />
+              ) : (
+                <img
+                  src={receiptUrl}
+                  alt="Ödeme Dekontu"
+                  className="max-w-full h-auto mx-auto"
+                />
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

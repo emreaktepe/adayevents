@@ -81,6 +81,7 @@ export interface CreatePaymentForm {
   payment_method?: PaymentMethod;
   reference_number?: string;
   notes?: string;
+  receipt_file_path?: string;
 }
 
 // Dashboard için istatistik interface'i

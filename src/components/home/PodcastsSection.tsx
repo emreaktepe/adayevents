@@ -44,11 +44,11 @@ const PodcastsSection: React.FC<PodcastsSectionProps> = ({ podcasts }) => {
   }
 
   return (
-    <section className="py-16 bg-gradient-to-br from-purple-50 to-indigo-50">
+    <section className="py-16 bg-gradient-to-br from-red-50 to-orange-50">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="text-center mb-12">
           <div className="flex items-center justify-center mb-4">
-            <div className="bg-gradient-to-r from-purple-600 to-indigo-600 rounded-full p-3">
+            <div className="bg-gradient-to-r from-primary-600 to-red-700 rounded-full p-3">
               <Headphones className="h-8 w-8 text-white" />
             </div>
           </div>
@@ -66,17 +66,17 @@ const PodcastsSection: React.FC<PodcastsSectionProps> = ({ podcasts }) => {
               <button
                 onClick={prevPodcasts}
                 disabled={currentIndex === 0}
-                className="absolute left-0 top-1/2 -translate-y-1/2 -translate-x-4 z-10 bg-white rounded-full p-2 shadow-lg hover:shadow-xl transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="absolute left-0 top-1/2 -translate-y-1/2 -translate-x-4 z-10 bg-white rounded-full p-2 shadow-lg hover:shadow-xl hover:bg-red-50 transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                <ChevronLeft className="h-6 w-6 text-gray-600" />
+                <ChevronLeft className="h-6 w-6 text-gray-600 hover:text-primary-600" />
               </button>
               
               <button
                 onClick={nextPodcasts}
                 disabled={currentIndex + 3 >= publishedPodcasts.length}
-                className="absolute right-0 top-1/2 -translate-y-1/2 translate-x-4 z-10 bg-white rounded-full p-2 shadow-lg hover:shadow-xl transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="absolute right-0 top-1/2 -translate-y-1/2 translate-x-4 z-10 bg-white rounded-full p-2 shadow-lg hover:shadow-xl hover:bg-red-50 transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                <ChevronRight className="h-6 w-6 text-gray-600" />
+                <ChevronRight className="h-6 w-6 text-gray-600 hover:text-primary-600" />
               </button>
             </>
           )}
@@ -119,14 +119,19 @@ const PodcastsSection: React.FC<PodcastsSectionProps> = ({ podcasts }) => {
                     </div>
                   </div>
                   
-                  <p className="text-gray-600 text-sm mb-6 line-clamp-3">
+                  <p className="text-gray-600 text-sm mb-6">
                     {podcast.description}
                   </p>
                   
                   <div className="mt-auto">
                     <div 
-                      className="w-full"
-                      dangerouslySetInnerHTML={{ __html: podcast.spotifyEmbedHtml }}
+                      className="w-full rounded-lg overflow-hidden spotify-embed-container"
+                      dangerouslySetInnerHTML={{ 
+                        __html: podcast.spotifyEmbedHtml
+                          .replace(/width="[^"]*"/gi, 'width="100%"')
+                          .replace(/width:'[^']*'/gi, "width:'100%'")
+                          .replace(/width:[^;"]*/gi, 'width:100%')
+                      }}
                     />
                   </div>
                 </CardContent>
@@ -140,7 +145,7 @@ const PodcastsSection: React.FC<PodcastsSectionProps> = ({ podcasts }) => {
             <Button 
               variant="outline" 
               size="lg"
-              className="bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white border-transparent shadow-lg hover:shadow-xl transform hover:scale-105 transition-all duration-200"
+              className="bg-gradient-to-r from-primary-600 to-red-700 hover:from-primary-700 hover:to-red-800 text-white border-transparent shadow-lg hover:shadow-xl transform hover:scale-105 transition-all duration-200"
             >
               Tüm Podcast'leri Dinle
             </Button>

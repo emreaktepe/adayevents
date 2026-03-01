@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { AlertTriangle, CreditCard, X, CheckCircle, Copy } from 'lucide-react';
+import React, { useState, useRef } from 'react';
+import { AlertTriangle, CreditCard, X, CheckCircle, Copy, Upload, FileText } from 'lucide-react';
 import { UserDuesInfo } from '../../hooks/useDuesStatus';
 import { useAuthStore } from '../../store/authStore';
 import { DuesService } from '../../services/duesService';
@@ -15,6 +15,12 @@ const PaymentWarning: React.FC<PaymentWarningProps> = ({ duesInfo, onPaymentConf
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [confirmingPayment, setConfirmingPayment] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
+  
+  // Dekont yükleme state'leri
+  const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const [receiptUploading, setReceiptUploading] = useState(false);
+  const [receiptError, setReceiptError] = useState<string | null>(null);
+  const receiptInputRef = useRef<HTMLInputElement>(null);
 
   const copyToClipboard = async (text: string, field: string) => {
     try {
@@ -26,8 +32,73 @@ const PaymentWarning: React.FC<PaymentWarningProps> = ({ duesInfo, onPaymentConf
     }
   };
 
+  // Dekont dosyası seçme
+  const handleReceiptSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    // Dosya tipi kontrolü (PDF, JPG, PNG)
+    const allowedTypes = ['application/pdf', 'image/jpeg', 'image/png', 'image/jpg'];
+    if (!allowedTypes.includes(file.type)) {
+      setReceiptError('Sadece PDF, JPG veya PNG formatında dosya yükleyebilirsiniz.');
+      return;
+    }
+
+    // Dosya boyutu kontrolü (max 10MB)
+    if (file.size > 10 * 1024 * 1024) {
+      setReceiptError('Dosya boyutu 10MB\'dan küçük olmalıdır.');
+      return;
+    }
+
+    setReceiptError(null);
+    setReceiptFile(file);
+  };
+
+  // Dekont dosyası kaldırma
+  const handleReceiptRemove = () => {
+    setReceiptFile(null);
+    setReceiptError(null);
+    if (receiptInputRef.current) {
+      receiptInputRef.current.value = '';
+    }
+  };
+
+  // Dekont yükleme
+  const uploadReceipt = async (): Promise<string | null> => {
+    if (!receiptFile || !user) return null;
+
+    try {
+      setReceiptUploading(true);
+      const fileExt = receiptFile.name.split('.').pop();
+      const fileName = `${user.id}/dekont/${Date.now()}.${fileExt}`;
+
+      const { error: uploadError } = await supabase.storage
+        .from('graduation-documents')
+        .upload(fileName, receiptFile, {
+          cacheControl: '3600',
+          upsert: false
+        });
+
+      if (uploadError) throw uploadError;
+
+      return fileName;
+    } catch (error) {
+      console.error('Dekont yükleme hatası:', error);
+      setReceiptError('Dekont yüklenirken hata oluştu. Lütfen tekrar deneyin.');
+      return null;
+    } finally {
+      setReceiptUploading(false);
+    }
+  };
+
   const handlePaymentConfirmation = async () => {
     if (!user) return;
+
+    // Dekont zorunluluğu kontrolü
+    if (!receiptFile) {
+      setReceiptError('Ödeme bildirimi için dekont yüklemeniz zorunludur.');
+      return;
+    }
 
     try {
       setConfirmingPayment(true);
@@ -67,7 +138,14 @@ const PaymentWarning: React.FC<PaymentWarningProps> = ({ duesInfo, onPaymentConf
         return;
       }
 
-      // Yeni ödeme kaydı oluştur
+      // Önce dekontu yükle
+      const receiptPath = await uploadReceipt();
+      if (!receiptPath) {
+        alert('Dekont yüklenirken hata oluştu. Lütfen tekrar deneyin.');
+        return;
+      }
+
+      // Yeni ödeme kaydı oluştur (dekont yolu ile birlikte)
       await DuesService.createPayment({
         user_id: user.id,
         dues_period_id: targetPeriod.id,
@@ -75,11 +153,13 @@ const PaymentWarning: React.FC<PaymentWarningProps> = ({ duesInfo, onPaymentConf
         payment_date: new Date().toISOString().split('T')[0],
         payment_method: 'bank_transfer',
         reference_number: `YEARLY-${currentYear}-${Date.now()}`,
-        notes: `${currentYear} yılı aidat ödemesi bildirimi`
+        notes: `${currentYear} yılı aidat ödemesi bildirimi`,
+        receipt_file_path: receiptPath
       });
 
-      alert('Ödeme bildiriminiz alındı! Yöneticiler tarafından onaylandıktan sonra üyeliğiniz yeniden aktifleştirilecektir.');
+      alert('Ödeme bildiriminiz ve dekontunuz alındı! Yöneticiler tarafından onaylandıktan sonra üyeliğiniz yeniden aktifleştirilecektir.');
       setShowPaymentModal(false);
+      setReceiptFile(null);
       onPaymentConfirmed();
       
     } catch (error: any) {
@@ -190,13 +270,27 @@ const PaymentWarning: React.FC<PaymentWarningProps> = ({ duesInfo, onPaymentConf
             <div className="space-y-4 mb-6">
               <h4 className="font-semibold text-gray-900">Banka Bilgileri</h4>
               
+              {/* Alıcı Adı Soyadı - Öne çıkarılmış */}
+              <div className="bg-green-50 border-2 border-green-200 p-3 rounded-lg">
+                <label className="block text-sm font-medium text-green-700 mb-1">Alıcı Adı Soyadı</label>
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-green-900">İSTANBUL BİLGİ ÜNİVERSİTESİ MEZUNLAR DERNEĞİ</span>
+                  <button
+                    onClick={() => copyToClipboard('İSTANBUL BİLGİ ÜNİVERSİTESİ MEZUNLAR DERNEĞİ', 'recipient')}
+                    className="text-green-600 hover:text-green-700"
+                  >
+                    {copiedField === 'recipient' ? <CheckCircle className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="bg-gray-50 p-3 rounded-lg">
                   <label className="block text-sm font-medium text-gray-700 mb-1">Banka</label>
                   <div className="flex items-center justify-between">
-                    <span className="font-semibold text-gray-900">Garanti Bankası</span>
+                    <span className="font-semibold text-gray-900">Garanti BBVA</span>
                     <button
-                      onClick={() => copyToClipboard('Garanti Bankası', 'bank')}
+                      onClick={() => copyToClipboard('Garanti BBVA', 'bank')}
                       className="text-blue-600 hover:text-blue-700"
                     >
                       {copiedField === 'bank' ? <CheckCircle className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
@@ -207,9 +301,9 @@ const PaymentWarning: React.FC<PaymentWarningProps> = ({ duesInfo, onPaymentConf
                 <div className="bg-gray-50 p-3 rounded-lg">
                   <label className="block text-sm font-medium text-gray-700 mb-1">Şube</label>
                   <div className="flex items-center justify-between">
-                    <span className="font-semibold text-gray-900">Acarkent – 665</span>
+                    <span className="font-semibold text-gray-900">Etiler – 340</span>
                     <button
-                      onClick={() => copyToClipboard('Acarkent – 665', 'branch')}
+                      onClick={() => copyToClipboard('Etiler – 340', 'branch')}
                       className="text-blue-600 hover:text-blue-700"
                     >
                       {copiedField === 'branch' ? <CheckCircle className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
@@ -220,9 +314,9 @@ const PaymentWarning: React.FC<PaymentWarningProps> = ({ duesInfo, onPaymentConf
                 <div className="bg-gray-50 p-3 rounded-lg">
                   <label className="block text-sm font-medium text-gray-700 mb-1">Hesap No</label>
                   <div className="flex items-center justify-between">
-                    <span className="font-semibold text-gray-900">6296639</span>
+                    <span className="font-semibold text-gray-900">6291154</span>
                     <button
-                      onClick={() => copyToClipboard('6296639', 'account')}
+                      onClick={() => copyToClipboard('6291154', 'account')}
                       className="text-blue-600 hover:text-blue-700"
                     >
                       {copiedField === 'account' ? <CheckCircle className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
@@ -248,10 +342,10 @@ const PaymentWarning: React.FC<PaymentWarningProps> = ({ duesInfo, onPaymentConf
                 <label className="block text-sm font-medium text-gray-700 mb-1">IBAN</label>
                 <div className="flex items-center justify-between">
                   <span className="text-lg font-mono font-semibold text-blue-900 tracking-wider">
-                    TR45 0006 2000 6650 0006 2966 39
+                    TR52 0006 2000 3400 0006 2911 54
                   </span>
                   <button
-                    onClick={() => copyToClipboard('TR45 0006 2000 6650 0006 2966 39', 'iban')}
+                    onClick={() => copyToClipboard('TR52 0006 2000 3400 0006 2911 54', 'iban')}
                     className="text-blue-600 hover:text-blue-700"
                   >
                     {copiedField === 'iban' ? <CheckCircle className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
@@ -264,27 +358,93 @@ const PaymentWarning: React.FC<PaymentWarningProps> = ({ duesInfo, onPaymentConf
               <h5 className="font-medium text-yellow-800 mb-2">Ödeme Talimatları:</h5>
               <ul className="text-sm text-yellow-700 space-y-1">
                 <li>• Ödeme açıklamasına adınızı, soyadınızı ve yılı yazın</li>
-                <li>• Havale/EFT dekontunu saklayın</li>
-                <li>• Ödeme yaptıktan sonra aşağıdaki butona tıklayın</li>
+                <li>• Havale/EFT dekontunuzu aşağıya yükleyin</li>
+                <li>• Dekont yükledikten sonra "Ödemeyi Yaptım" butonuna tıklayın</li>
               </ul>
+            </div>
+
+            {/* Dekont Yükleme Alanı */}
+            <div className="mb-6 p-4 bg-blue-50 border border-blue-200 rounded-lg">
+              <h5 className="font-medium text-blue-800 mb-3 flex items-center">
+                <Upload className="h-4 w-4 mr-2" />
+                Ödeme Dekontu Yükle <span className="text-red-500 ml-1">*</span>
+              </h5>
+              
+              <input
+                ref={receiptInputRef}
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png"
+                onChange={handleReceiptSelect}
+                className="hidden"
+                id="receipt-upload-warning"
+              />
+              
+              {!receiptFile ? (
+                <label
+                  htmlFor="receipt-upload-warning"
+                  className="flex flex-col items-center justify-center w-full h-24 border-2 border-dashed border-blue-300 rounded-lg cursor-pointer bg-white hover:bg-blue-50 transition-colors"
+                >
+                  <div className="flex flex-col items-center justify-center py-3">
+                    <FileText className="w-8 h-8 mb-2 text-blue-400" />
+                    <p className="text-sm text-blue-600">
+                      <span className="font-semibold">Dekont dosyasını seçin</span>
+                    </p>
+                    <p className="text-xs text-blue-500">PDF, JPG veya PNG (max. 10MB)</p>
+                  </div>
+                </label>
+              ) : (
+                <div className="flex items-center justify-between p-3 bg-white rounded-lg border border-blue-200">
+                  <div className="flex items-center">
+                    <FileText className="w-6 h-6 text-blue-500 mr-2" />
+                    <div>
+                      <p className="font-medium text-gray-900 text-sm">{receiptFile.name}</p>
+                      <p className="text-xs text-gray-500">
+                        {(receiptFile.size / 1024 / 1024).toFixed(2)} MB
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleReceiptRemove}
+                    className="p-1 text-red-500 hover:text-red-700 hover:bg-red-50 rounded-full transition-colors"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              )}
+              
+              {receiptError && (
+                <p className="mt-2 text-sm text-red-600 flex items-center">
+                  <AlertTriangle className="h-4 w-4 mr-1" />
+                  {receiptError}
+                </p>
+              )}
+              
+              <p className="mt-2 text-xs text-blue-600">
+                * Dekont yüklemek zorunludur.
+              </p>
             </div>
 
             <div className="flex justify-end gap-3">
               <button
-                onClick={() => setShowPaymentModal(false)}
+                onClick={() => {
+                  setShowPaymentModal(false);
+                  setReceiptFile(null);
+                  setReceiptError(null);
+                }}
                 className="px-4 py-2 text-gray-600 hover:text-gray-800 font-medium"
               >
                 İptal
               </button>
               <button
                 onClick={handlePaymentConfirmation}
-                disabled={confirmingPayment}
-                className="bg-green-600 hover:bg-green-700 disabled:bg-green-400 text-white px-6 py-2 rounded-lg font-semibold transition-colors"
+                disabled={confirmingPayment || receiptUploading || !receiptFile}
+                className="bg-green-600 hover:bg-green-700 disabled:bg-gray-400 disabled:cursor-not-allowed text-white px-6 py-2 rounded-lg font-semibold transition-colors"
               >
-                {confirmingPayment ? (
+                {confirmingPayment || receiptUploading ? (
                   <div className="flex items-center">
                     <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div>
-                    Bildiriliyor...
+                    {receiptUploading ? 'Dekont yükleniyor...' : 'Bildiriliyor...'}
                   </div>
                 ) : (
                   'Ödemeyi Yaptım'

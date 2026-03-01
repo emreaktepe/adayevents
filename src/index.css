@@ -2,6 +2,26 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Scrollbar gizleme utility */
+.scrollbar-hide {
+  -ms-overflow-style: none;  /* IE and Edge */
+  scrollbar-width: none;  /* Firefox */
+}
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;  /* Chrome, Safari, Opera */
+}
+
+/* Spotify embed scrollbar gizleme */
+.spotify-embed-container,
+.spotify-embed-container * {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.spotify-embed-container::-webkit-scrollbar,
+.spotify-embed-container *::-webkit-scrollbar {
+  display: none;
+}
+
 /* Responsive Design Utilities */
 @layer utilities {
   /* Container responsive utilities */
