@@ -4,19 +4,19 @@ import Badge from '../ui/Badge';
 import Button from '../ui/Button';
 import Loading from '../ui/Loading';
 import { ExcelExportService } from '../../utils/excelExport';
-import { 
-  Users, 
-  Activity, 
-  CheckCircle, 
-  AlertTriangle, 
-  Search, 
-  RefreshCw, 
-  Download, 
+import {
+  Users,
+  Activity,
+  CheckCircle,
+  AlertTriangle,
+  Search,
+  RefreshCw,
+  Download,
   Eye,
-  UserCheck, 
-  UserX, 
-  Mail, 
-  GraduationCap, 
+  UserCheck,
+  UserX,
+  Mail,
+  GraduationCap,
   Calendar,
   Building,
   Shield,
@@ -26,15 +26,21 @@ import {
   XCircle,
   FileText,
   CreditCard,
-  MessageSquare
+  MessageSquare,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
 
 interface EnhancedUserManagementProps {
   onUserUpdate?: () => void;
 }
 
+const PAGE_SIZE = 25;
+
 const EnhancedUserManagement: React.FC<EnhancedUserManagementProps> = ({ onUserUpdate }) => {
   const [users, setUsers] = useState<SystemUser[]>([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [page, setPage] = useState(0);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -50,31 +56,36 @@ const EnhancedUserManagement: React.FC<EnhancedUserManagementProps> = ({ onUserU
   });
 
   useEffect(() => {
-    fetchUsers();
+    fetchUsers(0);
   }, []);
 
   useEffect(() => {
     const delayedFetch = setTimeout(() => {
-      fetchUsers();
-    }, 300);
+      setPage(0);
+      fetchUsers(0);
+    }, 500);
 
     return () => clearTimeout(delayedFetch);
   }, [filters]);
 
-  const fetchUsers = async () => {
+  const fetchUsers = async (p: number) => {
     try {
       setLoading(true);
       setError(null);
-      console.log('🔄 Fetching alumni users with filters:', filters);
-      const userData = await adminService.fetchAlumniUsers(filters);
-      console.log('📊 Fetched alumni users count:', userData.length);
-      setUsers(userData);
+      const result = await adminService.fetchAlumniUsers(filters, p, PAGE_SIZE);
+      setUsers(result.users);
+      setTotalCount(result.totalCount);
     } catch (error: any) {
       console.error('Error fetching alumni users:', error);
       setError('Mezun kullanıcıları yüklenirken hata oluştu: ' + (error?.message || 'Bilinmeyen hata'));
     } finally {
       setLoading(false);
     }
+  };
+
+  const handlePageChange = (newPage: number) => {
+    setPage(newPage);
+    fetchUsers(newPage);
   };
 
   const updateUserRole = async (userId: string, newRole: string) => {
@@ -84,7 +95,7 @@ const EnhancedUserManagement: React.FC<EnhancedUserManagementProps> = ({ onUserU
       
       await adminService.updateUserRole(userId, newRole);
       setSuccess('Kullanıcı rolü ' + newRole + ' olarak güncellendi!');
-      await fetchUsers();
+      await fetchUsers(page);
       onUserUpdate?.();
     } catch (error: any) {
       console.error('Error updating user role:', error);
@@ -102,7 +113,7 @@ const EnhancedUserManagement: React.FC<EnhancedUserManagementProps> = ({ onUserU
       
       await adminService.toggleUserStatus(userId, newStatus);
       setSuccess('Kullanıcı ' + (newStatus ? 'aktif' : 'pasif') + ' hale getirildi!');
-      await fetchUsers();
+      await fetchUsers(page);
       onUserUpdate?.();
     } catch (error: any) {
       console.error('Error updating user status:', error);
@@ -235,7 +246,7 @@ const EnhancedUserManagement: React.FC<EnhancedUserManagementProps> = ({ onUserU
           <div className="flex items-center justify-between">
             <div>
               <p className="text-xs sm:text-sm text-blue-100 font-medium">Toplam Kullanıcı</p>
-              <p className="text-2xl sm:text-3xl font-bold mt-1">{totalUsers}</p>
+              <p className="text-2xl sm:text-3xl font-bold mt-1">{totalCount}</p>
               <p className="text-xs text-blue-100 mt-1">Onaylanmış mezunlar</p>
             </div>
             <Users className="h-8 w-8 sm:h-10 sm:w-10 text-blue-200" />
@@ -344,7 +355,7 @@ const EnhancedUserManagement: React.FC<EnhancedUserManagementProps> = ({ onUserU
           <div className="flex flex-col sm:flex-row gap-2 sm:gap-3">
             <Button
               variant="outline"
-              onClick={fetchUsers}
+              onClick={() => fetchUsers(page)}
               leftIcon={<RefreshCw className="h-3 w-3 sm:h-4 sm:w-4" />}
               className="text-xs sm:text-sm py-2 sm:py-3 w-full sm:w-auto"
             >
@@ -368,7 +379,7 @@ const EnhancedUserManagement: React.FC<EnhancedUserManagementProps> = ({ onUserU
         <div className="p-4 sm:p-6 border-b">
           <h3 className="text-base sm:text-lg font-semibold text-gray-900 flex items-center">
             <Users className="h-4 w-4 sm:h-5 sm:w-5 mr-2 text-blue-600" />
-            Kullanıcı Listesi ({users.length})
+            Kullanıcı Listesi ({totalCount})
           </h3>
           <p className="text-xs sm:text-sm text-gray-500 mt-1">
             Admin onayından geçmiş tüm kullanıcılar (Alumni, Admin, Moderatör) - Aidat bilgileri tüm roller için gösterilir
@@ -425,16 +436,6 @@ const EnhancedUserManagement: React.FC<EnhancedUserManagementProps> = ({ onUserU
                             </Badge>
                           )}
 
-                          {/* Admin Approval Status Badge */}
-                          {(() => {
-                            console.log('🔍 User approval status debug:', {
-                              email: user.email,
-                              role: user.role,
-                              hasAlumni: !!user.alumni,
-                              approvalStatus: user.alumni?.admin_approval_status
-                            });
-                            return null;
-                          })()}
                           {user.role === 'alumni' && user.alumni?.admin_approval_status && (
                             <>
                               {user.alumni.admin_approval_status === 'pending' && (
@@ -763,6 +764,38 @@ const EnhancedUserManagement: React.FC<EnhancedUserManagementProps> = ({ onUserU
                 </div>
               </div>
             ))}
+          </div>
+        )}
+
+        {/* Pagination */}
+        {totalCount > PAGE_SIZE && (
+          <div className="flex items-center justify-between p-4 border-t">
+            <p className="text-sm text-gray-600">
+              {page * PAGE_SIZE + 1}-{Math.min((page + 1) * PAGE_SIZE, totalCount)} / {totalCount} kullanıcı
+            </p>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => handlePageChange(page - 1)}
+                disabled={page === 0 || loading}
+                leftIcon={<ChevronLeft className="h-4 w-4" />}
+              >
+                Önceki
+              </Button>
+              <span className="text-sm text-gray-700 px-2">
+                {page + 1} / {Math.ceil(totalCount / PAGE_SIZE)}
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => handlePageChange(page + 1)}
+                disabled={(page + 1) * PAGE_SIZE >= totalCount || loading}
+                leftIcon={<ChevronRight className="h-4 w-4" />}
+              >
+                Sonraki
+              </Button>
+            </div>
           </div>
         )}
       </div>
