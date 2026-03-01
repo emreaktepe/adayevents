@@ -1,15 +1,15 @@
 /**
- * Basit Email Gönderme Backend Server
- * 
- * Bu server tarayıcıdan gelen email isteklerini alır ve SMTP ile gerçek mail gönderir
- * 
+ * Email Gönderme Backend Server (Resend API)
+ *
+ * Bu server tarayıcıdan gelen email isteklerini alır ve Resend API ile mail gönderir
+ *
  * Kullanım: node email-server.js
  */
 
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
-import nodemailer from 'nodemailer';
+import { Resend } from 'resend';
 
 // .env dosyasını yükle
 dotenv.config();
@@ -17,63 +17,45 @@ dotenv.config();
 const app = express();
 const PORT = process.env.EMAIL_SERVER_PORT || 3001;
 
+const resend = new Resend(process.env.RESEND_API_KEY);
+const FROM_EMAIL = process.env.RESEND_FROM_EMAIL || 'noreply@notify.bilgimezun.com.tr';
+
 // Middleware
-app.use(cors()); // Tüm origin'lere izin ver
-app.use(express.json()); // JSON parse et
-
-// SMTP Transporter oluştur
-const createTransporter = () => {
-  const config = {
-    host: process.env.VITE_SMTP_HOST || 'smtp.gmail.com',
-    port: parseInt(process.env.VITE_SMTP_PORT || '587'),
-    secure: process.env.VITE_SMTP_PORT === '465',
-    auth: {
-      user: process.env.VITE_SMTP_USER || '',
-      pass: process.env.VITE_SMTP_PASS || '',
-    },
-    tls: {
-      rejectUnauthorized: false
-    }
-  };
-
-  console.log('📧 SMTP Config:', {
-    host: config.host,
-    port: config.port,
-    secure: config.secure,
-    user: config.auth.user,
-    pass: config.auth.pass ? '***' : 'MISSING'
-  });
-
-  return nodemailer.createTransport(config);
-};
+app.use(cors());
+app.use(express.json());
 
 // Health check endpoint
 app.get('/health', (req, res) => {
-  res.json({ 
-    status: 'ok', 
+  res.json({
+    status: 'ok',
     message: 'Email server is running',
+    provider: 'resend',
     timestamp: new Date().toISOString()
   });
 });
 
-// SMTP connection test endpoint
+// Resend API connection test endpoint
 app.get('/api/test-connection', async (req, res) => {
   try {
-    console.log('🔌 Testing SMTP connection...');
-    
-    const transporter = createTransporter();
-    await transporter.verify();
-    
-    console.log('✅ SMTP connection successful');
-    res.json({ 
-      success: true, 
-      message: 'SMTP connection successful' 
+    console.log('🔌 Testing Resend API connection...');
+
+    if (!process.env.RESEND_API_KEY) {
+      throw new Error('RESEND_API_KEY is not configured');
+    }
+
+    // Resend API'yi test et - domains listesini çek
+    await resend.domains.list();
+
+    console.log('✅ Resend API connection successful');
+    res.json({
+      success: true,
+      message: 'Resend API connection successful'
     });
   } catch (error) {
-    console.error('❌ SMTP connection failed:', error.message);
-    res.status(500).json({ 
-      success: false, 
-      error: error.message 
+    console.error('❌ Resend API connection failed:', error.message);
+    res.status(500).json({
+      success: false,
+      error: error.message
     });
   }
 });
@@ -110,15 +92,13 @@ app.post('/api/send-email', async (req, res) => {
       });
     }
 
-    // SMTP ayarları kontrolü
-    if (!process.env.VITE_SMTP_USER || !process.env.VITE_SMTP_PASS) {
+    if (!process.env.RESEND_API_KEY) {
       return res.status(500).json({
         success: false,
-        error: 'SMTP credentials not configured in .env file'
+        error: 'RESEND_API_KEY not configured in .env file'
       });
     }
 
-    const transporter = createTransporter();
     const results = [];
     let sentCount = 0;
     let failedCount = 0;
@@ -128,32 +108,34 @@ app.post('/api/send-email', async (req, res) => {
       try {
         console.log(`📧 Sending email to: ${recipient.email}`);
 
-        const mailOptions = {
-          from: `"Bilgi Mezun Derneği" <${process.env.VITE_SMTP_FROM || process.env.VITE_SMTP_USER}>`,
-          to: recipient.email,
+        const { data, error } = await resend.emails.send({
+          from: `Bilgi Mezun Derneği <${FROM_EMAIL}>`,
+          to: [recipient.email],
           subject: subject,
           html: html || text,
-          text: text || ''
-        };
+          text: text || undefined
+        });
 
-        const info = await transporter.sendMail(mailOptions);
-        
+        if (error) {
+          throw new Error(error.message);
+        }
+
         results.push({
           email: recipient.email,
           name: recipient.name,
           status: 'sent',
-          messageId: info.messageId
+          messageId: data?.id
         });
 
         sentCount++;
-        console.log(`✅ Email sent to: ${recipient.email} (${info.messageId})`);
+        console.log(`✅ Email sent to: ${recipient.email} (${data?.id})`);
 
-        // Rate limiting - 1 saniye bekle
-        await new Promise(resolve => setTimeout(resolve, 1000));
+        // Rate limiting - 100ms bekle (Resend rate limit'e uyum)
+        await new Promise(resolve => setTimeout(resolve, 100));
 
       } catch (error) {
         console.error(`❌ Failed to send email to ${recipient.email}:`, error.message);
-        
+
         results.push({
           email: recipient.email,
           name: recipient.name,
@@ -197,52 +179,52 @@ app.post('/api/send-test-email', async (req, res) => {
 
     console.log(`🧪 Sending test email to: ${to}`);
 
-    const transporter = createTransporter();
-    
-    const mailOptions = {
-      from: `"Bilgi Mezun Derneği Test" <${process.env.VITE_SMTP_FROM || process.env.VITE_SMTP_USER}>`,
-      to: to,
-      subject: '🧪 SMTP Test Email - Bilgi Mezun Derneği',
+    const { data, error } = await resend.emails.send({
+      from: `Bilgi Mezun Derneği Test <${FROM_EMAIL}>`,
+      to: [to],
+      subject: '🧪 Resend API Test Email - Bilgi Mezun Derneği',
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
           <h2 style="color: #007bff;">🎉 Backend Server Test Başarılı!</h2>
-          <p>Bu email backend server (email-server.js) üzerinden başarıyla gönderildi!</p>
+          <p>Bu email Resend API üzerinden başarıyla gönderildi!</p>
           <div style="background: #f8f9fa; padding: 15px; border-radius: 5px; margin: 20px 0;">
             <h3>📊 Test Bilgileri:</h3>
             <ul>
               <li><strong>Server:</strong> Email Backend API</li>
               <li><strong>Port:</strong> ${PORT}</li>
-              <li><strong>SMTP Host:</strong> ${process.env.VITE_SMTP_HOST}</li>
-              <li><strong>SMTP Port:</strong> ${process.env.VITE_SMTP_PORT}</li>
+              <li><strong>Provider:</strong> Resend</li>
+              <li><strong>From:</strong> ${FROM_EMAIL}</li>
               <li><strong>Test Zamanı:</strong> ${new Date().toLocaleString('tr-TR')}</li>
             </ul>
           </div>
-          <p style="color: #28a745;">✅ Backend email sistemi çalışıyor!</p>
+          <p style="color: #28a745;">✅ Resend API email sistemi çalışıyor!</p>
         </div>
       `,
       text: `
 Backend Server Test Başarılı!
 
-Bu email backend server üzerinden başarıyla gönderildi!
+Bu email Resend API üzerinden başarıyla gönderildi!
 
 Test Bilgileri:
 - Server: Email Backend API
 - Port: ${PORT}
-- SMTP Host: ${process.env.VITE_SMTP_HOST}
-- SMTP Port: ${process.env.VITE_SMTP_PORT}
+- Provider: Resend
+- From: ${FROM_EMAIL}
 - Test Zamanı: ${new Date().toLocaleString('tr-TR')}
 
-✅ Backend email sistemi çalışıyor!
+✅ Resend API email sistemi çalışıyor!
       `
-    };
+    });
 
-    const info = await transporter.sendMail(mailOptions);
-    
-    console.log(`✅ Test email sent successfully: ${info.messageId}`);
-    
+    if (error) {
+      throw new Error(error.message);
+    }
+
+    console.log(`✅ Test email sent successfully: ${data?.id}`);
+
     res.json({
       success: true,
-      messageId: info.messageId,
+      messageId: data?.id,
       message: 'Test email sent successfully'
     });
 
@@ -274,11 +256,9 @@ app.listen(PORT, () => {
   console.log(`🧪 Test connection: http://localhost:${PORT}/api/test-connection`);
   console.log(`📧 Send email: POST http://localhost:${PORT}/api/send-email`);
   console.log('='.repeat(60));
-  console.log('\n📧 SMTP Configuration:');
-  console.log(`   Host: ${process.env.VITE_SMTP_HOST || 'NOT SET'}`);
-  console.log(`   Port: ${process.env.VITE_SMTP_PORT || 'NOT SET'}`);
-  console.log(`   User: ${process.env.VITE_SMTP_USER || 'NOT SET'}`);
-  console.log(`   Pass: ${process.env.VITE_SMTP_PASS ? '***' : 'NOT SET'}`);
+  console.log('\n📧 Resend Configuration:');
+  console.log(`   API Key: ${process.env.RESEND_API_KEY ? '***' + process.env.RESEND_API_KEY.slice(-6) : 'NOT SET'}`);
+  console.log(`   From: ${FROM_EMAIL}`);
   console.log('='.repeat(60) + '\n');
   console.log('✅ Ready to send emails!\n');
 });
@@ -293,4 +273,3 @@ process.on('SIGINT', () => {
   console.log('\n👋 Email server shutting down...');
   process.exit(0);
 });
-

@@ -196,12 +196,6 @@ class EmailService {
         text: this.generateTextEmailContent(functionData.event, functionData.type)
       };
 
-      // Test connection first
-      const connectionTest = await emailAPI.testConnection();
-      if (!connectionTest) {
-        throw new Error('SMTP bağlantısı başarısız. .env dosyasındaki SMTP ayarlarını kontrol edin.');
-      }
-
       // Send emails
       const result = await emailAPI.sendEmails(requestBody);
 

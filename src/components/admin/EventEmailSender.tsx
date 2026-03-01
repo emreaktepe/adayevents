@@ -13,6 +13,7 @@ import {
   UserX
 } from 'lucide-react';
 import { emailService, EmailRecipient } from '../../services/emailService';
+import { emailAPI } from '../../api/emailAPI';
 import Button from '../ui/Button';
 import Badge from '../ui/Badge';
 
@@ -108,15 +109,32 @@ const EventEmailSender: React.FC<EventEmailSenderProps> = ({ event, onClose }) =
       setLoading(true);
       setSendingResults(null);
 
-      const emailRequest = {
-        eventId: event.id,
-        recipients: selectedRecipients,
-        subject: emailType === 'custom' ? customSubject : '',
-        htmlContent: emailType === 'custom' ? customContent : undefined,
-        type: emailType
-      };
+      // Seçilen alıcıları doğrudan email/name ile hazırla
+      const selectedRecipientData = recipients
+        .filter(r => selectedRecipients.includes(r.id))
+        .map(r => ({ email: r.email, name: r.name }));
 
-      const result = await emailService.sendEventEmail(emailRequest);
+      // Konu belirle
+      let subject = customSubject;
+      if (emailType === 'event_notification') {
+        subject = `🎉 Yeni Etkinlik: ${event.title}`;
+      } else if (emailType === 'event_reminder') {
+        subject = `⏰ Hatırlatma: ${event.title}`;
+      } else if (!subject) {
+        subject = `📅 ${event.title} Hakkında`;
+      }
+
+      // HTML içerik — özel mesajda kullanıcı içeriği, diğerlerinde otomatik şablon
+      const templates = emailService.generateEmailTemplates();
+      const html = emailType === 'custom'
+        ? customContent
+        : templates[emailType]?.template || '';
+
+      const result = await emailAPI.sendEmails({
+        recipients: selectedRecipientData,
+        subject,
+        html,
+      });
       setSendingResults(result);
 
       if (result.success) {
