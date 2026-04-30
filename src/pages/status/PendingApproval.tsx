@@ -21,6 +21,8 @@ interface AlumniProfile {
 const PendingApproval: React.FC = () => {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const initialMembershipFee = DuesService.getInitialMembershipFee();
+  const annualMembershipDues = DuesService.getAnnualMembershipDues();
   const [profile, setProfile] = useState<AlumniProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [paymentConfirmed, setPaymentConfirmed] = useState(false);
@@ -220,11 +222,11 @@ const PendingApproval: React.FC = () => {
       await DuesService.createPayment({
         user_id: user.id,
         dues_period_id: activePeriod.id,
-        amount: activePeriod.amount,
+        amount: initialMembershipFee,
         payment_date: new Date().toISOString().split('T')[0],
         payment_method: 'bank_transfer',
         reference_number: `PENDING-${Date.now()}`,
-        notes: 'Onboarding sırasında yapılan ödeme bildirimi',
+        notes: 'İlk üyelik giriş aidatı ödeme bildirimi',
         receipt_file_path: receiptPath
       });
 
@@ -441,11 +443,11 @@ const PendingApproval: React.FC = () => {
                     <p className="font-medium text-amber-800 mb-2">Önemli Bilgilendirme:</p>
                     <p className="mb-2">
                       "Dernekler Kanununa göre üye olmamda herhangi bir sakınca yoktur. İlk sefere mahsus olmak üzere giriş 
-                      ödentisi olarak <strong>1.000 TL</strong> ve gelecek yılların Dernek Yönetim Kurulu tarafından belirlenecek aidatlarını 
+                      ödentisi olarak <strong>{initialMembershipFee.toLocaleString('tr-TR')} TL</strong> ve gelecek yılların Dernek Yönetim Kurulu tarafından belirlenecek aidatlarını 
                       ödemeyi kabul ve taahhüt ederim."
                     </p>
                     <p className="text-xs text-gray-500 mt-2">
-                      * Yıllık üyelik aidatı: 500 TL (mevcut üyeler için)
+                      * Üyelik yenileme/yıllık aidat: {annualMembershipDues.toLocaleString('tr-TR')} TL (mevcut üyeler için)
                     </p>
                   </div>
                 </div>
@@ -512,9 +514,9 @@ const PendingApproval: React.FC = () => {
                     <div className="bg-gray-50 p-4 rounded-lg">
                       <label className="block text-sm font-medium text-gray-700 mb-1">Giriş Aidatı</label>
                       <div className="flex items-center justify-between">
-                        <span className="text-xl font-bold text-green-600">1.000 TL</span>
+                        <span className="text-xl font-bold text-green-600">{initialMembershipFee.toLocaleString('tr-TR')} TL</span>
                         <button
-                          onClick={() => copyToClipboard('1000', 'amount')}
+                          onClick={() => copyToClipboard(initialMembershipFee.toString(), 'amount')}
                           className="text-blue-600 hover:text-blue-700"
                         >
                           {copiedField === 'amount' ? <CheckCircle className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
@@ -668,7 +670,7 @@ const PendingApproval: React.FC = () => {
                       Aidat Ödemenizi Yapın
                     </p>
                     <p className="text-sm text-green-700">
-                      1.000 TL giriş ödentisini yukarıdaki bilgilerle yapın
+                      {initialMembershipFee.toLocaleString('tr-TR')} TL giriş ödentisini yukarıdaki bilgilerle yapın
                     </p>
                   </div>
                 </div>

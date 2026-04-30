@@ -62,32 +62,43 @@ const EventCard = ({ event, isRegistered, onRegister, onViewDetails, onUnregiste
     return labels[type] || type;
   };
 
-  // Safe date formatting
-  const formatEventDate = (dateString) => {
+  const parseEventDateParts = (dateString) => {
+    if (!dateString) return null;
+
     try {
-      return format(new Date(dateString), 'dd MMMM yyyy', { locale: tr });
+      const [datePart, timePart = ''] = String(dateString).split('T');
+      const [year, month, day] = datePart.split('-').map(Number);
+
+      if (!year || !month || !day) return null;
+
+      return {
+        date: new Date(year, month - 1, day),
+        time: timePart.slice(0, 5)
+      };
     } catch (error) {
-      console.error('Date formatting error:', error);
-      return 'Tarih bilgisi yok';
+      console.error('Event date parse error:', error);
+      return null;
     }
+  };
+
+  // Keep event wall-clock time as entered in admin panel; do not shift by browser timezone.
+  const formatEventDate = (dateString) => {
+    const parts = parseEventDateParts(dateString);
+    if (!parts) return 'Tarih bilgisi yok';
+
+    return format(parts.date, 'dd MMMM yyyy', { locale: tr });
   };
 
   const formatEventTime = (dateString) => {
-    try {
-      return format(new Date(dateString), 'HH:mm');
-    } catch (error) {
-      console.error('Time formatting error:', error);
-      return '--:--';
-    }
+    const parts = parseEventDateParts(dateString);
+    return parts?.time || '--:--';
   };
 
   const formatRegistrationDeadline = (dateString) => {
-    try {
-      return format(new Date(dateString), 'dd MMMM yyyy HH:mm', { locale: tr });
-    } catch (error) {
-      console.error('Registration deadline formatting error:', error);
-      return 'Tarih bilgisi yok';
-    }
+    const parts = parseEventDateParts(dateString);
+    if (!parts) return 'Tarih bilgisi yok';
+
+    return `${format(parts.date, 'dd MMMM yyyy', { locale: tr })} ${parts.time || ''}`.trim();
   };
 
   const formatPrice = (price) => {
@@ -139,7 +150,7 @@ const EventCard = ({ event, isRegistered, onRegister, onViewDetails, onUnregiste
           <img
             src={event.image_url}
             alt={event.title}
-            className="w-full h-full object-cover"
+            className="w-full h-full object-contain bg-gray-900"
           />
         ) : (
           <div className="w-full h-full flex items-center justify-center">

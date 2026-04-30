@@ -4,6 +4,7 @@ import { useAuth } from '../../hooks/useAuth.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import { Eye, EyeOff, Check, X } from 'lucide-react';
+import { emailService } from '../../services/emailService';
 
 const Register = () => {
   const [formData, setFormData] = useState({
@@ -59,6 +60,8 @@ const Register = () => {
 
   const handleSubmit = async (e: any) => {
     e.preventDefault();
+    if (loading) return;
+
     setError('');
     setLoading(true);
 
@@ -76,10 +79,19 @@ const Register = () => {
     }
 
     try {
-      await register({
+      const result = await register({
         email: formData.email,
         password: formData.password,
         role: 'alumni'
+      });
+
+      if (result?.error) throw result.error;
+
+      emailService.sendOnboardingEmail({
+        type: 'registration_started',
+        email: formData.email
+      }).catch((mailError) => {
+        console.error('Registration onboarding email error:', mailError);
       });
 
       // Email'i localStorage'a kaydet (email verification sayfası için)
@@ -90,7 +102,18 @@ const Register = () => {
 
     } catch (error: any) {
       console.error('Register error:', error);
-      setError(error.message || 'Kayıt sırasında bir hata oluştu');
+      const message = error?.message || '';
+      const status = error?.status || error?.code;
+
+      if (
+        status === 429 ||
+        message.toLowerCase().includes('too many requests') ||
+        message.toLowerCase().includes('rate limit')
+      ) {
+        setError('Çok fazla kayıt denemesi yapıldı. Lütfen birkaç dakika bekleyip tekrar deneyin. E-posta geldiyse spam/gereksiz klasörünü de kontrol edin.');
+      } else {
+        setError(message || 'Kayıt sırasında bir hata oluştu');
+      }
     } finally {
       setLoading(false);
     }

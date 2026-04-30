@@ -4,7 +4,7 @@ import { supabase } from '../../lib/supabase';
 import Loading from '../../components/ui/Loading';
 import { format, formatDistanceToNow } from 'date-fns';
 import { tr } from 'date-fns/locale';
-import { Calendar, Tag, User, Search, Newspaper, Star } from 'lucide-react';
+import { Calendar, Search, Newspaper, Star } from 'lucide-react';
 
 interface NewsArticle {
   id: string;
@@ -117,10 +117,6 @@ const News: React.FC = () => {
                   </p>
                   <div className="mt-6 flex items-center gap-4 text-sm text-gray-500">
                     <div className="flex items-center gap-2">
-                      <User className="h-4 w-4" />
-                      <span>{featuredArticle.author_name}</span>
-                    </div>
-                    <div className="flex items-center gap-2">
                       <Calendar className="h-4 w-4" />
                       <time dateTime={featuredArticle.published_at}>
                         {formatDistanceToNow(new Date(featuredArticle.published_at), { addSuffix: true, locale: tr })}
@@ -154,10 +150,6 @@ const News: React.FC = () => {
                         {article.title}
                       </h3>
                       <div className="mt-4 flex items-center gap-4 text-xs text-gray-500">
-                        <div className="flex items-center gap-1">
-                          <User className="h-3 w-3" />
-                          <span>{article.author_name}</span>
-                        </div>
                         <div className="flex items-center gap-1">
                           <Calendar className="h-3 w-3" />
                           <time dateTime={article.published_at}>

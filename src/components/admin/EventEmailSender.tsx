@@ -124,16 +124,19 @@ const EventEmailSender: React.FC<EventEmailSenderProps> = ({ event, onClose }) =
         subject = `📅 ${event.title} Hakkında`;
       }
 
-      // HTML içerik — özel mesajda kullanıcı içeriği, diğerlerinde otomatik şablon
-      const templates = emailService.generateEmailTemplates();
+      // HTML içerik — özel mesajda kullanıcı içeriği, diğerlerinde etkinlik detaylı şablon
       const html = emailType === 'custom'
         ? customContent
-        : templates[emailType]?.template || '';
+        : emailService.generateEventEmailHtml(event, emailType, subject);
+      const text = emailType === 'custom'
+        ? undefined
+        : emailService.generateEventEmailText(event, emailType);
 
       const result = await emailAPI.sendEmails({
         recipients: selectedRecipientData,
         subject,
         html,
+        text,
       });
       setSendingResults(result);
 

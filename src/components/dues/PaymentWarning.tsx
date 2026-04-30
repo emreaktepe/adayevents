@@ -149,7 +149,7 @@ const PaymentWarning: React.FC<PaymentWarningProps> = ({ duesInfo, onPaymentConf
       await DuesService.createPayment({
         user_id: user.id,
         dues_period_id: targetPeriod.id,
-        amount: targetPeriod.amount,
+        amount: getCurrentYearAmount(),
         payment_date: new Date().toISOString().split('T')[0],
         payment_method: 'bank_transfer',
         reference_number: `YEARLY-${currentYear}-${Date.now()}`,
@@ -196,9 +196,7 @@ const PaymentWarning: React.FC<PaymentWarningProps> = ({ duesInfo, onPaymentConf
   };
 
   const getCurrentYearAmount = () => {
-    // Mevcut üyeler için yıllık aidat: 500 TL
-    // Yeni üyeler için giriş aidatı: 1000 TL (PendingApproval sayfasında)
-    return 500;
+    return DuesService.getAnnualMembershipDues();
   };
 
   return (

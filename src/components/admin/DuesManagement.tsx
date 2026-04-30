@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { DuesService } from '../../services/duesService';
 import { UserDuesStatus, DuesStatistics, PaymentStatus, DuesPaymentFilters } from '../../types/dues';
 import { ExcelExportService } from '../../utils/excelExport';
+import { emailService } from '../../services/emailService';
 import { Card } from '../ui/Card';
 import Badge from '../ui/Badge';
 import Button from '../ui/Button';
@@ -114,11 +115,26 @@ const DuesManagement: React.FC = () => {
   const handleUpdatePaymentStatus = async (paymentId: string, status: PaymentStatus, reason?: string) => {
     try {
       setActionLoading(paymentId);
+      const payment = duesPayments.find(item => item.payment_id === paymentId);
+
       await DuesService.updatePaymentStatus({
         payment_id: paymentId,
         status,
         rejection_reason: reason
       });
+
+      if (payment && (status === 'approved' || status === 'rejected')) {
+        const result = await emailService.sendOnboardingEmail({
+          type: status === 'approved' ? 'dues_approved' : 'dues_rejected',
+          email: payment.email,
+          name: `${payment.first_name || ''} ${payment.last_name || ''}`.trim() || payment.email,
+          reason
+        });
+
+        if (!result.success) {
+          console.error('Dues status email failed:', result.error);
+        }
+      }
       
       setSuccess(`Ödeme durumu ${status === 'approved' ? 'onaylandı' : status === 'rejected' ? 'reddedildi' : 'güncellendi'}.`);
       await fetchData();
@@ -250,11 +266,11 @@ const DuesManagement: React.FC = () => {
     setSelectedPayment(payment);
     setPaymentForm({
       user_email: payment.email,
-      amount: payment.amount?.toString() || '',
+      amount: (payment.paid_amount || payment.dues_amount)?.toString() || '',
       payment_date: payment.payment_date || new Date().toISOString().split('T')[0],
       payment_method: payment.payment_method || 'bank_transfer',
       reference_number: payment.reference_number || '',
-      notes: payment.notes || ''
+      notes: payment.payment_notes || ''
     });
     setShowEditPaymentModal(true);
   };
@@ -613,7 +629,7 @@ const DuesManagement: React.FC = () => {
                       </div>
                       <div>
                         <p><span className="font-medium">Aidat Yılı:</span> {payment.dues_year}</p>
-                        <p><span className="font-medium">Tutar:</span> {formatCurrency(payment.dues_amount)}</p>
+                        <p><span className="font-medium">Tutar:</span> {formatCurrency(payment.paid_amount || payment.dues_amount)}</p>
                       </div>
                       <div>
                         <p><span className="font-medium">Ödeme Tarihi:</span> {formatDate(payment.payment_date)}</p>

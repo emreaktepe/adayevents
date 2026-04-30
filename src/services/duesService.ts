@@ -12,6 +12,17 @@ import {
 } from '../types/dues';
 
 export class DuesService {
+  static readonly INITIAL_MEMBERSHIP_FEE = 1000;
+  static readonly ANNUAL_MEMBERSHIP_DUES = 500;
+
+  static getInitialMembershipFee(): number {
+    return this.INITIAL_MEMBERSHIP_FEE;
+  }
+
+  static getAnnualMembershipDues(): number {
+    return this.ANNUAL_MEMBERSHIP_DUES;
+  }
+
   // Aidat dönemleri yönetimi
   static async getDuesPeriods(): Promise<DuesPeriod[]> {
     const { data, error } = await supabase

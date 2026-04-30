@@ -12,7 +12,8 @@ import {
   Newspaper,
   Headphones,
   Image,
-  Mail
+  Mail,
+  Eye
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../hooks/useAuth.jsx';
@@ -121,25 +122,18 @@ const ModerationDashboard = () => {
     try {
       const { data, error } = await supabase
         .from('events')
-        .select('*')
+        .select(`
+          *,
+          event_registrations(*)
+        `)
         .order('created_at', { ascending: false });
 
       if (error) throw error;
 
-      // Her etkinlik için kayıt sayısını ayrıca getir
-      const eventsWithCounts = await Promise.all(
-        (data || []).map(async (event) => {
-          const { count } = await supabase
-            .from('event_registrations')
-            .select('*', { count: 'exact', head: true })
-            .eq('event_id', event.id);
-
-          return {
-            ...event,
-            registration_count: count || 0
-          };
-        })
-      );
+      const eventsWithCounts = (data || []).map((event: any) => ({
+        ...event,
+        registration_count: event.event_registrations?.length || 0
+      }));
 
       setEvents(eventsWithCounts);
     } catch (error) {
@@ -155,14 +149,19 @@ const ModerationDashboard = () => {
           *,
           events(title)
         `)
-        .order('registration_date', { ascending: false })
         .limit(50);
 
       if (error) throw error;
 
       // Her kayıt için user ve alumni bilgilerini al
       const registrationsWithUserData = await Promise.all(
-        (data || []).map(async (registration) => {
+        [...(data || [])]
+          .sort((a, b) => {
+            const aDate = a.registered_at || a.registration_date || a.created_at || '';
+            const bDate = b.registered_at || b.registration_date || b.created_at || '';
+            return new Date(bDate).getTime() - new Date(aDate).getTime();
+          })
+          .map(async (registration) => {
           let userData = null;
           let alumniData = null;
 
@@ -208,14 +207,19 @@ const ModerationDashboard = () => {
       const { data, error } = await supabase
         .from('event_registrations')
         .select('*')
-        .eq('event_id', eventId)
-        .order('registration_date', { ascending: false });
+        .eq('event_id', eventId);
 
       if (error) throw error;
 
       // Alumni bilgilerini manuel olarak al
       const registrationsWithAlumni = await Promise.all(
-        (data || []).map(async (registration) => {
+        [...(data || [])]
+          .sort((a, b) => {
+            const aDate = a.registered_at || a.registration_date || a.created_at || '';
+            const bDate = b.registered_at || b.registration_date || b.created_at || '';
+            return new Date(bDate).getTime() - new Date(aDate).getTime();
+          })
+          .map(async (registration) => {
           // Önce user_id var mı kontrol et
           if (!registration.user_id) {
             return {
@@ -274,18 +278,27 @@ const ModerationDashboard = () => {
   // Kayıt durumunu güncelle
   const handleUpdateRegistrationStatus = async (registrationId: string, status: string) => {
     try {
-      const { error } = await supabase
+      let { error } = await supabase
         .from('event_registrations')
-        .update({ attendance_status: status })
+        .update({ status })
         .eq('id', registrationId);
+
+      if (error) {
+        const fallbackResult = await supabase
+          .from('event_registrations')
+          .update({ attendance_status: status })
+          .eq('id', registrationId);
+
+        error = fallbackResult.error;
+      }
 
       if (error) throw error;
 
       // Listeyi güncelle
-      setSelectedEventRegistrations(prev => 
-        prev.map(reg => 
-          reg.id === registrationId 
-            ? { ...reg, attendance_status: status }
+      setSelectedEventRegistrations(prev =>
+        prev.map(reg =>
+          reg.id === registrationId
+            ? { ...reg, status, attendance_status: status }
             : reg
         )
       );
@@ -330,6 +343,24 @@ const ModerationDashboard = () => {
     });
   };
 
+  const formatEventDateTime = (dateString: string) => {
+    if (!dateString) return 'Tarih bilgisi yok';
+
+    const [datePart, timePart = ''] = String(dateString).split('T');
+    const [year, month, day] = datePart.split('-').map(Number);
+
+    if (!year || !month || !day) return 'Tarih bilgisi yok';
+
+    const date = new Date(year, month - 1, day);
+    const formattedDate = date.toLocaleDateString('tr-TR', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric'
+    });
+
+    return `${formattedDate} ${timePart.slice(0, 5)}`.trim();
+  };
+
   // Excel export fonksiyonu - Düzgün formatlı Excel dosyası
   const exportRegistrationsToExcel = async () => {
     if (!selectedEventRegistrations.length) {
@@ -357,9 +388,9 @@ const ModerationDashboard = () => {
         'Mezuniyet Yılı': reg.alumni?.graduation_year || '-',
         'Organizasyon': reg.organization || '-',
         'Diyet Kısıtlamaları': reg.dietary_restrictions || '-',
-        'Kayıt Tarihi': formatDate(reg.registration_date || reg.created_at),
-        'Durum': reg.attendance_status === 'attended' ? 'Katıldı' : 
-                 reg.attendance_status === 'no_show' ? 'Katılmadı' : 'Kayıtlı',
+        'Kayıt Tarihi': formatDate(reg.registered_at || reg.registration_date || reg.created_at),
+        'Durum': (reg.status || reg.attendance_status) === 'attended' ? 'Katıldı' :
+                 (reg.status || reg.attendance_status) === 'cancelled' ? 'İptal' : 'Kayıtlı',
         'Notlar': reg.notes || '-'
       }));
 
@@ -531,7 +562,7 @@ const ModerationDashboard = () => {
       
       setEvents(prev => [data, ...prev]);
       setShowEventForm(false);
-      fetchModerationStats();
+      loadModerationData();
       alert('Etkinlik başarıyla oluşturuldu!');
     } catch (error: any) {
       console.error('Error creating event:', error);
@@ -578,7 +609,7 @@ const ModerationDashboard = () => {
       if (error) throw error;
       
       setEvents(prev => prev.filter(event => event.id !== eventId));
-      fetchModerationStats();
+      loadModerationData();
     } catch (error: any) {
       console.error('Error deleting event:', error);
       alert('Etkinlik silinirken hata oluştu.');
@@ -703,7 +734,7 @@ const ModerationDashboard = () => {
                               {formatDate(event.created_at)}
                             </p>
                             <p className="text-xs sm:text-sm text-gray-700 mb-2 truncate">
-                              📅 {formatDate(event.start_date || event.date)} • 📍 {
+                              📅 {formatEventDateTime(event.start_date || event.date)} • 📍 {
                                 typeof event.location === 'string' ? event.location : 
                                 typeof event.location === 'object' && event.location?.address ? event.location.address :
                                 'Konum bilgisi yok'
@@ -804,15 +835,15 @@ const ModerationDashboard = () => {
                             }
                           </p>
                           <p className="text-sm text-gray-600">
-                            {registration.events?.title} • {formatDate(registration.registration_date)}
+                            {registration.events?.title} • {formatDate(registration.registered_at || registration.registration_date)}
                           </p>
                         </div>
                         <Badge variant={
-                          registration.status === 'registered' ? 'success' :
-                          registration.status === 'attended' ? 'success' : 'secondary'
+                          (registration.status || registration.attendance_status) === 'registered' ? 'success' :
+                          (registration.status || registration.attendance_status) === 'attended' ? 'success' : 'secondary'
                         }>
-                          {registration.status === 'registered' ? 'Kayıtlı' :
-                           registration.status === 'attended' ? 'Katıldı' : 'İptal'}
+                          {(registration.status || registration.attendance_status) === 'registered' ? 'Kayıtlı' :
+                           (registration.status || registration.attendance_status) === 'attended' ? 'Katıldı' : 'İptal'}
                         </Badge>
                       </div>
                     ))}
@@ -1198,7 +1229,7 @@ const ModerationDashboard = () => {
                                   )}
                                 </>
                               )}
-                              <p>⏰ Kayıt: {formatDate(registration.registration_date)}</p>
+                              <p>⏰ Kayıt: {formatDate(registration.registered_at || registration.registration_date)}</p>
                               {registration.notes && (
                                 <p>📝 Not: {registration.notes}</p>
                               )}
@@ -1220,13 +1251,12 @@ const ModerationDashboard = () => {
                           )}
                           
                           <select
-                            value={registration.attendance_status || 'registered'}
+                            value={registration.status || registration.attendance_status || 'registered'}
                             onChange={(e) => handleUpdateRegistrationStatus(registration.id, e.target.value)}
                             className="text-sm border border-gray-300 rounded px-2 py-1"
                           >
                             <option value="registered">Kayıtlı</option>
                             <option value="attended">Katıldı</option>
-                            <option value="no_show">Gelmedi</option>
                             <option value="cancelled">İptal</option>
                           </select>
 

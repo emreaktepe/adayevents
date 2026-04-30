@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabaseClient';
 import LegalTextModal from './LegalTextModal';
 import { KVKKText, TermsAndConditionsText, PrivacyPolicyText } from './LegalTexts';
+import { emailService } from '../../services/emailService';
 
 interface FormData {
   firstName: string;
@@ -124,6 +125,35 @@ const QuickOnboardingForm: React.FC = () => {
     membershipForm: null,
     diplomaDocument: null,
   });
+
+  const sendOnboardingTransactionalEmail = async (
+    payload: Parameters<typeof emailService.sendOnboardingEmail>[0],
+    logLabel: string
+  ) => {
+    try {
+      const result = await emailService.sendOnboardingEmail(payload);
+      if (!result.success) {
+        console.error(`${logLabel} email failed:`, result.error);
+      }
+    } catch (mailError) {
+      console.error(`${logLabel} email error:`, mailError);
+    }
+  };
+
+  const sendApplicationSubmissionEmails = (email: string, name: string) => {
+    void Promise.all([
+      sendOnboardingTransactionalEmail({
+        type: 'application_received',
+        email,
+        name
+      }, 'Application received'),
+      sendOnboardingTransactionalEmail({
+        type: 'payment_instructions',
+        email,
+        name
+      }, 'Payment instructions')
+    ]);
+  };
 
   // Load existing profile data for reapplication
   useEffect(() => {
@@ -482,6 +512,12 @@ const QuickOnboardingForm: React.FC = () => {
         // Mevcut profil güncellendikten sonra belgeleri yükle
         try {
           const uploadedDocs = await uploadDocuments(updatedProfile.id, user.id, updatedProfile.member_id);
+          if (user.email) {
+            sendApplicationSubmissionEmails(
+              user.email,
+              `${updatedProfile.first_name} ${updatedProfile.last_name}`.trim()
+            );
+          }
           alert(`Yeniden başvurunuz başarıyla güncellendi! ${uploadedDocs.length} belge yüklendi. Başvurunuz yöneticiler tarafından değerlendirilecektir.`);
         } catch (uploadError) {
           console.error('Belge yükleme hatası:', uploadError);
@@ -559,6 +595,12 @@ const QuickOnboardingForm: React.FC = () => {
         // Yeni profil oluşturulduktan sonra belgeleri yükle
         try {
           const uploadedDocs = await uploadDocuments(newProfile.id, user.id, newProfile.member_id);
+          if (user.email) {
+            sendApplicationSubmissionEmails(
+              user.email,
+              `${newProfile.first_name} ${newProfile.last_name}`.trim()
+            );
+          }
           alert(`Üyelik başvurunuz başarıyla tamamlandı! ${uploadedDocs.length} belge yüklendi. Başvurunuz yöneticiler tarafından değerlendirilecektir.`);
         } catch (uploadError) {
           console.error('Belge yükleme hatası:', uploadError);

@@ -4,6 +4,7 @@ import { supabase } from '../../lib/supabase';
 import { Card } from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import { CheckCircle, ArrowRight, RefreshCw, AlertCircle, Mail, User } from 'lucide-react';
+import { emailService } from '../../services/emailService';
 
 const EmailVerified: React.FC = () => {
   const navigate = useNavigate();
@@ -49,6 +50,20 @@ const EmailVerified: React.FC = () => {
         if (updateError) {
           console.error('EmailVerified: User verification update error:', updateError);
         } else {
+        }
+
+        const mailStorageKey = `onboarding_email_verified_sent_${user.id}`;
+        if (!localStorage.getItem(mailStorageKey) && user.email) {
+          emailService.sendOnboardingEmail({
+            type: 'email_verified',
+            email: user.email
+          }).then((result) => {
+            if (result.success) {
+              localStorage.setItem(mailStorageKey, 'true');
+            }
+          }).catch((mailError) => {
+            console.error('Email verification onboarding email error:', mailError);
+          });
         }
 
         // Auto redirect after 3 seconds

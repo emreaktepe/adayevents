@@ -13,6 +13,8 @@ const Events = () => {
   const [loading, setLoading] = useState(true);
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [showEventDetail, setShowEventDetail] = useState(false);
+  const [registrationNoticeEvent, setRegistrationNoticeEvent] = useState(null);
+  const [openRegistrationFormOnDetail, setOpenRegistrationFormOnDetail] = useState(false);
   const [authUserId, setAuthUserId] = useState(null);
   const [filters, setFilters] = useState({
     category: '',
@@ -184,7 +186,7 @@ const Events = () => {
     try {
       console.log('=== DEBUG EVENT REGISTRATION ===');
       console.log('user object:', user);
-      console.log('user.id:', user.id);
+      console.log('user.id:', user?.id);
       
       const { data: { user: authUser } } = await supabase.auth.getUser();
       console.log('supabase auth user:', authUser);
@@ -244,7 +246,7 @@ const Events = () => {
       // Prepare registration data
       const registrationData: any = {
         event_id: eventId,
-        notes: formData.additional_notes || null
+        notes: formData.additional_notes || formData.notes || null
       };
 
       if (authUser?.id) {
@@ -325,7 +327,24 @@ const Events = () => {
   };
 
   const handleViewDetails = (event) => {
+    setOpenRegistrationFormOnDetail(false);
     setSelectedEvent(event);
+    setShowEventDetail(true);
+  };
+
+  const handleRegisterClick = (event) => {
+    if (!user) {
+      setRegistrationNoticeEvent(event);
+      return;
+    }
+
+    handleEventRegistration(event.id);
+  };
+
+  const handlePublicRegistrationContinue = () => {
+    setSelectedEvent(registrationNoticeEvent);
+    setRegistrationNoticeEvent(null);
+    setOpenRegistrationFormOnDetail(true);
     setShowEventDetail(true);
   };
 
@@ -447,7 +466,7 @@ const Events = () => {
             key={event.id}
             event={event}
             isRegistered={isUserRegistered(event)}
-            onRegister={() => handleEventRegistration(event.id)}
+            onRegister={() => handleRegisterClick(event)}
             onUnregister={() => handleEventUnregister(event.id)}
             onViewDetails={() => handleViewDetails(event)}
           />
@@ -475,10 +494,81 @@ const Events = () => {
           onClose={() => {
             setShowEventDetail(false);
             setSelectedEvent(null);
+            setOpenRegistrationFormOnDetail(false);
           }}
           onRegister={handleEventRegistration}
           onUnregister={handleEventUnregister}
+          initialShowRegistrationForm={openRegistrationFormOnDetail}
         />
+      )}
+
+      {registrationNoticeEvent && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="mb-4 flex items-start justify-between gap-4">
+              <div>
+                <h3 className="text-base font-semibold text-gray-900">
+                  {registrationNoticeEvent.type !== 'public' ? 'Üyelik Gerekli' : 'Kayıt Bilgilendirmesi'}
+                </h3>
+                <p className="mt-1 text-xs text-gray-500">{registrationNoticeEvent.title}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRegistrationNoticeEvent(null)}
+                className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+                aria-label="Kapat"
+              >
+                ×
+              </button>
+            </div>
+
+            {registrationNoticeEvent.type !== 'public' ? (
+              <>
+                <p className="text-sm leading-6 text-gray-600">
+                  {registrationNoticeEvent.type === 'members_only'
+                    ? 'Bu etkinlik için lütfen üye olunuz veya üye girişi yapınız.'
+                    : 'Bu etkinliğe kayıt olmak için lütfen üye girişi yapınız.'}
+                </p>
+                <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <a
+                    href="/login"
+                    className="inline-flex items-center justify-center rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
+                  >
+                    Üye Girişi
+                  </a>
+                  <a
+                    href="/register"
+                    className="inline-flex items-center justify-center rounded-xl border border-gray-200 px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50"
+                  >
+                    Üye Ol
+                  </a>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="text-sm leading-6 text-gray-600">
+                  Bu etkinlik herkese açıktır. Kayıt formunda iletişim bilgilerinizi paylaşarak misafir kaydınızı tamamlayabilirsiniz.
+                </p>
+                <div className="mt-5 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setRegistrationNoticeEvent(null)}
+                    className="rounded-xl border border-gray-200 px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50"
+                  >
+                    Vazgeç
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handlePublicRegistrationContinue}
+                    className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
+                  >
+                    Kayıt Formuna Devam Et
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );

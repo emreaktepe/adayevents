@@ -118,6 +118,26 @@ const DuesStatus: React.FC<DuesStatusProps> = ({ userId }) => {
     }).format(amount);
   };
 
+  const isInitialMembershipPayment = (payment: UserDuesStatus) => {
+    const notes = payment.payment_notes?.toLocaleLowerCase('tr-TR') || '';
+    const referenceNumber = payment.reference_number || '';
+
+    return (
+      referenceNumber.startsWith('PENDING-') ||
+      notes.includes('onboarding') ||
+      notes.includes('ilk üyelik') ||
+      payment.paid_amount === DuesService.getInitialMembershipFee()
+    );
+  };
+
+  const getDisplayDuesAmount = (payment: UserDuesStatus) => {
+    if (isInitialMembershipPayment(payment)) {
+      return DuesService.getInitialMembershipFee();
+    }
+
+    return payment.dues_amount;
+  };
+
   if (loading) {
     return (
       <Card className="p-6">
@@ -181,7 +201,9 @@ const DuesStatus: React.FC<DuesStatusProps> = ({ userId }) => {
                   </div>
                   <div>
                     <h3 className="text-lg font-semibold text-gray-900">
-                      {payment.dues_year} Yılı Aidatı
+                      {isInitialMembershipPayment(payment)
+                        ? `${payment.dues_year} İlk Üyelik/Giriş Aidatı`
+                        : `${payment.dues_year} Yılı Aidatı`}
                     </h3>
                     <p className="text-sm text-gray-600">
                       Dönem: {formatDate(payment.period_start_date)} - {formatDate(payment.period_end_date)}
@@ -202,7 +224,7 @@ const DuesStatus: React.FC<DuesStatusProps> = ({ userId }) => {
                     <DollarSign className="w-4 h-4 text-gray-400" />
                     <span className="text-sm text-gray-600">Aidat Tutarı:</span>
                     <span className="font-semibold text-gray-900">
-                      {formatCurrency(payment.dues_amount)}
+                      {formatCurrency(getDisplayDuesAmount(payment))}
                     </span>
                   </div>
 

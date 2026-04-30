@@ -31,7 +31,54 @@ export interface EmailResponse {
   error?: string;
 }
 
+type OnboardingEmailType =
+  | 'registration_started'
+  | 'email_verified'
+  | 'application_received'
+  | 'application_approved'
+  | 'application_rejected'
+  | 'payment_instructions'
+  | 'dues_approved'
+  | 'dues_rejected'
+  | 'document_approved'
+  | 'document_rejected';
+
+interface OnboardingEmailPayload {
+  type: OnboardingEmailType;
+  email: string;
+  name?: string;
+  reason?: string;
+  actionUrl?: string;
+  documentName?: string;
+}
+
 class EmailService {
+  async sendOnboardingEmail(payload: OnboardingEmailPayload): Promise<EmailResponse> {
+    try {
+      const { emailAPI } = await import('../api/emailAPI');
+      const template = this.getOnboardingTemplate(payload);
+
+      return await emailAPI.sendEmails({
+        recipients: [{
+          email: payload.email,
+          name: payload.name || payload.email
+        }],
+        subject: template.subject,
+        html: this.generateOnboardingHtml(payload, template),
+        text: this.generateOnboardingText(payload, template)
+      });
+    } catch (error: any) {
+      console.error('❌ Onboarding email error:', error);
+      return {
+        success: false,
+        results: [],
+        totalSent: 0,
+        totalFailed: 1,
+        error: error.message || 'Onboarding e-postası gönderilemedi'
+      };
+    }
+  }
+
   /**
    * Send emails for an event to selected recipients
    */
@@ -236,37 +283,100 @@ class EmailService {
   /**
    * Generate HTML email content
    */
-  private generateHTMLEmailContent(event: any, type: string, subject: string): string {
-    const eventDate = new Date(event.date).toLocaleDateString('tr-TR', {
+  generateEventEmailHtml(event: any, type: string, subject: string): string {
+    return this.generateHTMLEmailContent(event, type, subject);
+  }
+
+  generateEventEmailText(event: any, type: string): string {
+    return this.generateTextEmailContent(event, type);
+  }
+
+  private getEventDateValue(event: any): string | undefined {
+    return event?.start_date || event?.date;
+  }
+
+  private parseEventDateParts(dateString: string | undefined) {
+    if (!dateString) return null;
+
+    const normalizedDate = String(dateString).trim().replace(' ', 'T');
+    const [datePart, timePart = ''] = normalizedDate.split('T');
+    const [year, month, day] = datePart.split('-').map(Number);
+
+    if (!year || !month || !day) return null;
+
+    return {
+      date: new Date(year, month - 1, day),
+      time: timePart.slice(0, 5)
+    };
+  }
+
+  private formatEventDate(dateString: string | undefined): string {
+    const parts = this.parseEventDateParts(dateString);
+    if (!parts) return 'Tarih bilgisi yok';
+
+    return parts.date.toLocaleDateString('tr-TR', {
       weekday: 'long',
       year: 'numeric',
       month: 'long',
       day: 'numeric'
     });
-    
-    const eventTime = new Date(event.date).toLocaleTimeString('tr-TR', {
-      hour: '2-digit',
-      minute: '2-digit'
-    });
+  }
 
-    let headerColor = '#667eea';
-    let headerTitle = 'Bilgi Mezun Derneği';
-    let icon = '🎓';
+  private formatEventTime(dateString: string | undefined): string {
+    const parts = this.parseEventDateParts(dateString);
+    return parts?.time || '--:--';
+  }
+
+  private escapeHtml(value: unknown): string {
+    return String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
+  }
+
+  private generateHTMLEmailContent(event: any, type: string, subject: string): string {
+    const eventDateValue = this.getEventDateValue(event);
+    const eventDate = this.formatEventDate(eventDateValue);
+    const eventTime = this.formatEventTime(eventDateValue);
+    const eventTitle = this.escapeHtml(event.title);
+    const eventLocation = this.escapeHtml(event.location);
+    const eventVenue = this.escapeHtml(event.venue);
+    const eventDescription = this.escapeHtml(event.description).replace(/\n/g, '<br>');
+
+    let accentColor = '#E30613';
+    let accentSoftColor = '#FFF7F7';
+    let accentBorderColor = '#FFDADA';
+    let headerTitle = 'Etkinlik Bilgilendirmesi';
+    let icon = '📅';
+    let introTitle = 'Etkinlik hakkında bilgilendirme';
+    let introText = 'Aşağıdaki etkinlik detaylarını inceleyebilirsiniz.';
 
     switch (type) {
       case 'event_notification':
-        headerColor = '#28a745';
+        accentColor = '#E30613';
+        accentSoftColor = '#FFF7F7';
+        accentBorderColor = '#FFDADA';
         icon = '🎉';
         headerTitle = 'Yeni Etkinlik Duyurusu';
+        introTitle = 'Size yeni bir etkinlik duyurusu var! 🎉';
+        introText = 'Etkinliğimize katılımınızı bekliyoruz. Detayları inceleyerek kayıt olabilir veya daha fazla bilgi alabilirsiniz.';
         break;
       case 'event_reminder':
-        headerColor = '#ffc107';
+        accentColor = '#D4AF37';
+        accentSoftColor = '#FCF8E9';
+        accentBorderColor = '#F3E3A7';
         icon = '⏰';
         headerTitle = 'Etkinlik Hatırlatması';
+        introTitle = 'Kayıt olduğunuz etkinlik yaklaşıyor! ⏰';
+        introText = 'Etkinliği unutmayın ve zamanında katılım sağlayın. Etkinlik detaylarını aşağıda bulabilirsiniz.';
         break;
       default:
-        headerColor = '#007bff';
-        icon = '📧';
+        accentColor = '#003A70';
+        accentSoftColor = '#E6EEF5';
+        accentBorderColor = '#CCDCEB';
+        icon = '📅';
         headerTitle = 'Bilgi Mezun Derneği';
     }
 
@@ -278,75 +388,74 @@ class EmailService {
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <title>${subject}</title>
       </head>
-      <body style="margin: 0; padding: 0; font-family: Arial, sans-serif; background-color: #f4f4f4;">
-        <div style="max-width: 600px; margin: 0 auto; background-color: white;">
-          <!-- Header -->
-          <div style="background: linear-gradient(135deg, ${headerColor} 0%, #764ba2 100%); color: white; padding: 30px; text-align: center;">
-            <h1 style="margin: 0; font-size: 24px;">${icon} ${headerTitle}</h1>
-            <p style="margin: 10px 0 0 0; opacity: 0.9;">Bilgi Mezun Derneği</p>
+      <body style="margin:0; padding:0; background:#f7f7f8; font-family:Inter, Arial, Helvetica, sans-serif; color:#1f2937;">
+        <div style="max-width:600px; margin:0 auto; padding:24px;">
+          <div style="background:#ffffff; border:1px solid #e5e7eb; border-radius:18px; overflow:hidden; box-shadow:0 12px 30px rgba(0, 58, 112, 0.10);">
+          <div style="background:linear-gradient(135deg, #E30613 0%, #003A70 100%); padding:28px; color:#ffffff;">
+            <img src="https://bilgimezun.com/logo.jpg" alt="Bilgi Mezun Derneği" style="height:56px; width:auto; margin-bottom:16px; border-radius:12px; background:#ffffff; padding:6px;" />
+            <p style="margin:0 0 10px; color:#E6EEF5; font-size:13px; font-weight:700; letter-spacing:.04em;">${icon} ${headerTitle}</p>
+            <h1 style="margin:0; color:#ffffff; font-size:26px; line-height:1.25; font-weight:800;">${eventTitle}</h1>
           </div>
-          
-          <!-- Content -->
-          <div style="padding: 30px;">
-            <h2 style="color: #333; margin-top: 0;">${event.title}</h2>
-            
-            ${this.getEmailContentByType(type)}
-            
-            <!-- Event Details -->
-            <div style="background: #f8f9fa; padding: 20px; border-radius: 8px; margin: 20px 0;">
-              <h3 style="color: #333; margin-top: 0;">📅 Etkinlik Detayları</h3>
-              <table style="width: 100%; border-collapse: collapse;">
+
+          <div style="padding:30px;">
+            <div style="background:${accentSoftColor}; border:1px solid ${accentBorderColor}; border-left:4px solid ${accentColor}; border-radius:14px; padding:18px 20px; margin:0 0 22px;">
+              <p style="margin:0 0 8px; color:${accentColor}; font-size:16px; line-height:1.6; font-weight:800;">${introTitle}</p>
+              <p style="margin:0; color:#4b5563; font-size:15px; line-height:1.7;">${introText}</p>
+            </div>
+
+            <div style="background:#F9FAFB; border:1px solid #e5e7eb; border-radius:14px; padding:22px 24px; margin:0 0 22px;">
+              <h2 style="margin:0 0 18px; color:#003A70; font-size:20px; line-height:1.35;">📅 Etkinlik Detayları</h2>
+              <table role="presentation" style="width:100%; border-collapse:collapse;">
                 <tr>
-                  <td style="padding: 8px 0; color: #666; width: 100px;"><strong>📌 Etkinlik:</strong></td>
-                  <td style="padding: 8px 0; color: #333;">${event.title}</td>
+                  <td style="padding:8px 14px 8px 0; color:#6b7280; width:110px; font-weight:700;">📌 Etkinlik:</td>
+                  <td style="padding:8px 0; color:#111827; font-weight:600;">${eventTitle}</td>
                 </tr>
                 <tr>
-                  <td style="padding: 8px 0; color: #666;"><strong>📅 Tarih:</strong></td>
-                  <td style="padding: 8px 0; color: #333;">${eventDate}</td>
+                  <td style="padding:8px 14px 8px 0; color:#6b7280; font-weight:700;">📅 Tarih:</td>
+                  <td style="padding:8px 0; color:#111827;">${eventDate}</td>
                 </tr>
                 <tr>
-                  <td style="padding: 8px 0; color: #666;"><strong>⏰ Saat:</strong></td>
-                  <td style="padding: 8px 0; color: #333;">${eventTime}</td>
+                  <td style="padding:8px 14px 8px 0; color:#6b7280; font-weight:700;">⏰ Saat:</td>
+                  <td style="padding:8px 0; color:#003A70; font-weight:700;">${eventTime}</td>
                 </tr>
                 ${event.location ? `
                 <tr>
-                  <td style="padding: 8px 0; color: #666;"><strong>📍 Konum:</strong></td>
-                  <td style="padding: 8px 0; color: #333;">${event.location}</td>
+                  <td style="padding:8px 14px 8px 0; color:#6b7280; font-weight:700;">📍 Konum:</td>
+                  <td style="padding:8px 0; color:#111827;">${eventLocation}</td>
                 </tr>
                 ` : ''}
                 ${event.venue ? `
                 <tr>
-                  <td style="padding: 8px 0; color: #666;"><strong>🏢 Mekan:</strong></td>
-                  <td style="padding: 8px 0; color: #333;">${event.venue}</td>
+                  <td style="padding:8px 14px 8px 0; color:#6b7280; font-weight:700;">🏢 Mekan:</td>
+                  <td style="padding:8px 0; color:#111827;">${eventVenue}</td>
                 </tr>
                 ` : ''}
               </table>
             </div>
-            
+
             ${event.description ? `
-            <div style="background: #e9ecef; padding: 15px; border-radius: 8px; margin: 20px 0;">
-              <h4 style="color: #333; margin-top: 0;">📝 Açıklama</h4>
-              <p style="color: #666; line-height: 1.6; margin: 0;">${event.description}</p>
+            <div style="background:#ffffff; border:1px solid #e5e7eb; border-top:3px solid #D4AF37; border-radius:14px; padding:20px 22px; margin:0 0 28px;">
+              <h2 style="margin:0 0 14px; color:#003A70; font-size:18px; line-height:1.35;">📝 Açıklama</h2>
+              <p style="margin:0; color:#4b5563; font-size:15px; line-height:1.7;">${eventDescription}</p>
             </div>
             ` : ''}
-            
-            <!-- CTA Button -->
-            <div style="text-align: center; margin: 30px 0;">
+
+            <div style="text-align:center; margin:32px 0 28px;">
               <a href="https://bilgimezun.com/events" 
-                 style="display: inline-block; background: ${headerColor}; color: white; padding: 15px 30px; 
-                        text-decoration: none; border-radius: 5px; font-weight: bold;">
+                 style="display:inline-block; background:#E30613; color:#ffffff; padding:15px 32px; text-decoration:none; border-radius:12px; font-weight:800; font-size:15px; box-shadow:0 8px 18px rgba(227, 6, 19, 0.22);">
                 🔗 Etkinlikleri Görüntüle
               </a>
             </div>
+
           </div>
-          
-          <!-- Footer -->
-          <div style="background: #f8f9fa; padding: 20px; text-align: center; color: #666; font-size: 14px;">
-            <p style="margin: 0 0 10px 0;">Bu e-posta Bilgi Mezun Derneği tarafından gönderilmiştir.</p>
-            <p style="margin: 0;">
-              📧 <a href="mailto:info@bilgimezun.com.tr" style="color: #007bff;">info@bilgimezun.com.tr</a> | 
-              🌐 <a href="https://bilgimezun.com" style="color: #007bff;">bilgimezun.com</a>
+
+          <div style="background:#003A70; padding:20px 28px; text-align:center; color:#E6EEF5; font-size:13px; line-height:1.6;">
+            <p style="margin:0 0 8px;">Bu e-posta Bilgi Mezun Derneği tarafından gönderilmiştir.</p>
+            <p style="margin:0;">
+              📧 <a href="mailto:info@bilgimezun.com.tr" style="color:#ffffff; text-decoration:none;">info@bilgimezun.com.tr</a> |
+              🌐 <a href="https://bilgimezun.com" style="color:#ffffff; text-decoration:none;">bilgimezun.com</a>
             </p>
+          </div>
           </div>
         </div>
       </body>
@@ -358,17 +467,9 @@ class EmailService {
    * Generate text email content
    */
   private generateTextEmailContent(event: any, type: string): string {
-    const eventDate = new Date(event.date).toLocaleDateString('tr-TR', {
-      weekday: 'long',
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric'
-    });
-    
-    const eventTime = new Date(event.date).toLocaleTimeString('tr-TR', {
-      hour: '2-digit',
-      minute: '2-digit'
-    });
+    const eventDateValue = this.getEventDateValue(event);
+    const eventDate = this.formatEventDate(eventDateValue);
+    const eventTime = this.formatEventTime(eventDateValue);
 
     let content = 'BILGI MEZUN DERNEĞI\n\n';
 
@@ -444,6 +545,174 @@ class EmailService {
           </p>
         `;
     }
+  }
+
+  private getOnboardingTemplate(payload: OnboardingEmailPayload) {
+    const baseUrl = typeof window !== 'undefined' ? window.location.origin : 'https://bilgimezun.com';
+    const templates = {
+      registration_started: {
+        subject: 'Bilgi Mezun üyelik başvurunuz başladı',
+        eyebrow: 'Başvurunuzu aldık',
+        title: 'Aramıza hoş geldiniz',
+        body: 'Üyelik hesabınız oluşturuldu. Devam etmek için e-posta adresinizi doğrulayın ve ardından profil bilgilerinizi tamamlayın.',
+        actionText: 'E-postamı Doğrula',
+        actionUrl: `${baseUrl}/email-verification`,
+        note: 'Doğrulama e-postasını göremiyorsanız spam veya gereksiz klasörünü de kontrol edebilirsiniz.'
+      },
+      email_verified: {
+        subject: 'E-postanız doğrulandı, sıradaki adım profiliniz',
+        eyebrow: 'E-posta doğrulandı',
+        title: 'Profilinizi tamamlayabilirsiniz',
+        body: 'E-posta adresiniz başarıyla doğrulandı. Başvurunuzu değerlendirebilmemiz için kısa üyelik formunu ve gerekli belgeleri tamamlamanız gerekiyor.',
+        actionText: 'Başvurumu Tamamla',
+        actionUrl: `${baseUrl}/onboarding`,
+        note: 'Formu tamamladıktan sonra başvurunuz yönetim ekibimize iletilecektir.'
+      },
+      application_received: {
+        subject: 'Üyelik başvurunuz incelemeye alındı',
+        eyebrow: 'Başvuru tamamlandı',
+        title: 'Bilgileriniz bize ulaştı',
+        body: 'Üyelik formunuz ve belgeleriniz alınmıştır. Yönetim ekibimiz başvurunuzu inceleyecek ve sonuç hakkında sizi bilgilendirecektir.',
+        actionText: 'Başvuru Durumumu Gör',
+        actionUrl: `${baseUrl}/pending-approval`,
+        note: 'İnceleme sürecinde ek bilgi gerekirse sizinle iletişime geçeceğiz.'
+      },
+      application_approved: {
+        subject: 'Onboarding süreciniz onaylandı',
+        eyebrow: 'Başvuru onaylandı',
+        title: 'Onboarding süreciniz onaylanmıştır',
+        body: 'Üyelik başvurunuz yönetim ekibimiz tarafından onaylandı. Aidat ödeme/dekont işlemleri ve ödeme onayı tamamlandıktan sonra üyeliğiniz aktif hale gelecektir.',
+        actionText: 'Ödeme Bilgilerini Gör',
+        actionUrl: `${baseUrl}/pending-approval`,
+        note: 'Ödeme bildiriminizi yaptıysanız dekontunuz yöneticilerimiz tarafından kontrol edilecektir.'
+      },
+      application_rejected: {
+        subject: 'Üyelik başvurunuz hakkında bilgilendirme',
+        eyebrow: 'Başvuru durumu',
+        title: 'Başvurunuz için ek düzenleme gerekiyor',
+        body: payload.reason
+          ? `Başvurunuz şu nedenle onaylanamadı: ${payload.reason}. Gerekli düzenlemeleri yaptıktan sonra tekrar başvurabilirsiniz.`
+          : 'Başvurunuz şu aşamada onaylanamadı. Gerekli düzenlemeleri yaptıktan sonra tekrar başvurabilirsiniz.',
+        actionText: 'Başvurumu Güncelle',
+        actionUrl: `${baseUrl}/onboarding`,
+        note: 'Sorularınız için bizimle iletişime geçebilirsiniz.'
+      },
+      payment_instructions: {
+        subject: 'Üyelik işlemleriniz için ödeme bilgisi',
+        eyebrow: 'Ödeme adımı',
+        title: 'Üyelik işleminizi tamamlayın',
+        body: 'Üyelik sürecinizin tamamlanması için ilk üyelik giriş aidatı olan 1.000 TL ödeme/dekont adımını tamamlamanız gerekiyor. Üyelik yenileme aidatı mevcut üyeler için 500 TL olarak uygulanır.',
+        actionText: 'Ödeme Bilgilerini Gör',
+        actionUrl: `${baseUrl}/pending-approval`,
+        note: 'Dekontunuz iletildikten sonra yöneticilerimiz ödeme durumunuzu kontrol edecektir.'
+      },
+      dues_approved: {
+        subject: 'Aidat ödemeniz onaylandı',
+        eyebrow: 'Aidat onaylandı',
+        title: 'Aidat ödemeniz onaylanmıştır',
+        body: 'Aidat/dekont ödemeniz yönetim ekibimiz tarafından onaylandı. Üyeliğiniz artık aktiftir; platform özelliklerini kullanmaya başlayabilirsiniz.',
+        actionText: 'Üye Paneline Git',
+        actionUrl: `${baseUrl}/dashboard`,
+        note: 'Bilgi Mezun ağına hoş geldiniz. Profilinizi güncel tutmanızı öneririz.'
+      },
+      dues_rejected: {
+        subject: 'Aidat ödemeniz hakkında bilgilendirme',
+        eyebrow: 'Aidat durumu',
+        title: 'Aidat ödemeniz reddedilmiştir',
+        body: payload.reason
+          ? `Aidat/dekont bildiriminiz şu nedenle onaylanamadı: ${payload.reason}. Lütfen ödeme bilgilerinizi kontrol ederek yeniden dekont yükleyin.`
+          : 'Aidat/dekont bildiriminiz şu aşamada onaylanamadı. Lütfen ödeme bilgilerinizi kontrol ederek yeniden dekont yükleyin.',
+        actionText: 'Ödeme Bilgilerini Gör',
+        actionUrl: `${baseUrl}/pending-approval`,
+        note: 'Sorularınız için bizimle iletişime geçebilirsiniz.'
+      },
+      document_approved: {
+        subject: 'Belgeniz onaylandı',
+        eyebrow: 'Belge onayı',
+        title: 'Belgeniz onaylanmıştır',
+        body: `${payload.documentName || 'Yüklediğiniz belge'} yönetim ekibimiz tarafından onaylandı. Başvuru sürecinizdeki diğer adımları sistem üzerinden takip edebilirsiniz.`,
+        actionText: 'Başvuru Durumumu Gör',
+        actionUrl: `${baseUrl}/pending-approval`,
+        note: 'Tüm kontroller tamamlandığında üyelik durumunuz ayrıca bildirilecektir.'
+      },
+      document_rejected: {
+        subject: 'Belgeniz hakkında bilgilendirme',
+        eyebrow: 'Belge durumu',
+        title: 'Belgeniz reddedilmiştir',
+        body: payload.reason
+          ? `${payload.documentName || 'Yüklediğiniz belge'} şu nedenle onaylanamadı: ${payload.reason}. Lütfen ilgili belgeyi güncelleyerek tekrar yükleyin.`
+          : `${payload.documentName || 'Yüklediğiniz belge'} şu aşamada onaylanamadı. Lütfen ilgili belgeyi güncelleyerek tekrar yükleyin.`,
+        actionText: 'Başvurumu Güncelle',
+        actionUrl: `${baseUrl}/onboarding`,
+        note: 'Eksik veya hatalı belgeyi düzelttikten sonra başvurunuz tekrar değerlendirilecektir.'
+      }
+    };
+
+    const template = templates[payload.type];
+    return {
+      ...template,
+      actionUrl: payload.actionUrl || template.actionUrl
+    };
+  }
+
+  private generateOnboardingHtml(payload: OnboardingEmailPayload, template: ReturnType<EmailService['getOnboardingTemplate']>): string {
+    const name = payload.name || 'Değerli mezunumuz';
+
+    return `
+      <!DOCTYPE html>
+      <html lang="tr">
+      <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>${template.subject}</title>
+      </head>
+      <body style="margin:0; padding:0; background:#f7f7f8; font-family:Inter, Arial, sans-serif; color:#111827;">
+        <div style="max-width:600px; margin:0 auto; padding:24px;">
+          <div style="background:white; border-radius:18px; overflow:hidden; border:1px solid #e5e7eb; box-shadow:0 12px 30px rgba(0,58,112,0.10);">
+            <div style="background:linear-gradient(135deg, #E30613 0%, #003A70 100%); padding:28px; color:white;">
+              <img src="https://bilgimezun.com/logo.jpg" alt="Bilgi Mezun Derneği" style="height:56px; width:auto; margin-bottom:16px; border-radius:12px; background:#ffffff; padding:6px;" />
+              <p style="margin:0 0 8px; color:#F9F1D3; font-size:12px; font-weight:700; letter-spacing:.08em; text-transform:uppercase;">${template.eyebrow}</p>
+              <h1 style="margin:0; font-size:24px; line-height:1.25; color:white;">${template.title}</h1>
+            </div>
+            <div style="padding:28px;">
+              <p style="margin:0 0 16px; font-size:16px; line-height:1.7;">Merhaba ${name},</p>
+              <p style="margin:0 0 24px; font-size:15px; line-height:1.7; color:#374151;">${template.body}</p>
+              <div style="text-align:center; margin:28px 0;">
+                <a href="${template.actionUrl}" style="display:inline-block; background:#E30613; color:white; text-decoration:none; padding:13px 22px; border-radius:12px; font-weight:700; font-size:14px;">
+                  ${template.actionText}
+                </a>
+              </div>
+              <div style="background:#FFF7F7; border:1px solid #FFDADA; border-left:4px solid #E30613; border-radius:14px; padding:14px 16px;">
+                <p style="margin:0; color:#74030A; font-size:13px; line-height:1.6;">${template.note}</p>
+              </div>
+            </div>
+            <div style="padding:18px 28px; background:#003A70; color:#E6EEF5; font-size:12px; line-height:1.6;">
+              <p style="margin:0;">Bilgi Mezun Derneği</p>
+              <p style="margin:4px 0 0;">Sorularınız için <a href="mailto:info@bilgimezun.com.tr" style="color:#ffffff;">info@bilgimezun.com.tr</a></p>
+            </div>
+          </div>
+        </div>
+      </body>
+      </html>
+    `;
+  }
+
+  private generateOnboardingText(payload: OnboardingEmailPayload, template: ReturnType<EmailService['getOnboardingTemplate']>): string {
+    const name = payload.name || 'Değerli mezunumuz';
+
+    return [
+      `Merhaba ${name},`,
+      '',
+      template.title,
+      template.body,
+      '',
+      `${template.actionText}: ${template.actionUrl}`,
+      '',
+      template.note,
+      '',
+      'Bilgi Mezun Derneği',
+      'info@bilgimezun.com.tr'
+    ].join('\n');
   }
 
   /**
@@ -529,20 +798,30 @@ class EmailService {
 
       if (userIds.length > 0) {
         // Fetch all users at once
-        const { data: users } = await supabase
+        const { data: users, error: usersError } = await supabase
           .from('users')
           .select('id, email')
           .in('id', userIds);
+
+        if (usersError) {
+          console.error('❌ Error fetching recipient users:', usersError);
+          throw usersError;
+        }
 
         users?.forEach(user => {
           usersMap.set(user.id, user);
         });
 
         // Fetch all alumni at once
-        const { data: alumni } = await supabase
+        const { data: alumni, error: alumniError } = await supabase
           .from('alumni')
           .select('id, user_id, first_name, last_name')
           .in('user_id', userIds);
+
+        if (alumniError) {
+          console.error('❌ Error fetching recipient alumni:', alumniError);
+          throw alumniError;
+        }
 
         alumni?.forEach(alumnus => {
           alumniMap.set(alumnus.user_id, alumnus);
@@ -613,10 +892,15 @@ class EmailService {
 
       if (userIds.length > 0) {
         // Batch fetch all user emails
-        const { data: users } = await supabase
+        const { data: users, error: usersError } = await supabase
           .from('users')
           .select('id, email')
           .in('id', userIds);
+
+        if (usersError) {
+          console.error('❌ Error fetching alumni users:', usersError);
+          throw usersError;
+        }
 
         const usersMap = new Map();
         users?.forEach(user => {

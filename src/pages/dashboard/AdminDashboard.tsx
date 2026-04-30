@@ -10,6 +10,7 @@ import DuesPeriodsManagement from '../../components/admin/DuesPeriodsManagement'
 import Loading from '../../components/ui/Loading';
 import EnhancedUserManagement from '../../components/admin/EnhancedUserManagement';
 import SystemUsersManagement from '../../components/admin/SystemUsersManagement';
+import { emailService } from '../../services/emailService';
 import { 
   Users, 
   Clock, 
@@ -500,6 +501,105 @@ const AdminDashboard: React.FC = () => {
     }
   };
 
+  const getAlumniEmail = async (alumni: any) => {
+    if (alumni?.email && !alumni.email.endsWith('@alumni.edu')) {
+      return alumni.email;
+    }
+
+    const alumniFromState = pendingAlumni.find((item) => item.id === alumni?.id);
+    if (alumniFromState?.email && !alumniFromState.email.endsWith('@alumni.edu')) {
+      return alumniFromState.email;
+    }
+
+    if (!alumni?.user_id) return null;
+
+    const { data: userData, error: userError } = await supabase
+      .from('users')
+      .select('email')
+      .eq('id', alumni.user_id)
+      .maybeSingle();
+
+    if (userError) {
+      console.error('Alumni email fetch error:', userError);
+      return null;
+    }
+
+    return userData?.email || null;
+  };
+
+  const sendAlumniOnboardingEmail = async (
+    alumni: any,
+    type: 'application_approved' | 'application_rejected' | 'document_approved' | 'document_rejected',
+    reason?: string,
+    documentName?: string
+  ) => {
+    try {
+      const email = await getAlumniEmail(alumni);
+      if (!email) {
+        console.warn('Onboarding email skipped: alumni email not found', alumni?.id);
+        return;
+      }
+
+      const result = await emailService.sendOnboardingEmail({
+        type,
+        email,
+        name: `${alumni.first_name || ''} ${alumni.last_name || ''}`.trim(),
+        reason,
+        documentName
+      });
+
+      if (!result.success) {
+        console.error('Onboarding email failed:', result.error);
+      }
+    } catch (mailError) {
+      console.error('Alumni onboarding email error:', mailError);
+    }
+  };
+
+  const sendDocumentStatusEmail = async (
+    doc: ApplicationDocument,
+    type: 'document_approved' | 'document_rejected',
+    reason?: string
+  ) => {
+    try {
+      const { data: documentData, error: documentError } = await supabase
+        .from('application_documents')
+        .select('alumni_id, document_name')
+        .eq('id', doc.id)
+        .maybeSingle();
+
+      if (documentError) {
+        console.error('Document owner fetch error:', documentError);
+        return;
+      }
+
+      if (!documentData?.alumni_id) {
+        console.warn('Document status email skipped: alumni_id not found', doc.id);
+        return;
+      }
+
+      const { data: alumni, error: alumniError } = await supabase
+        .from('alumni')
+        .select('id, user_id, first_name, last_name, email')
+        .eq('id', documentData.alumni_id)
+        .maybeSingle();
+
+      if (alumniError || !alumni) {
+        console.error('Document alumni fetch error:', alumniError);
+        return;
+      }
+
+      await sendAlumniOnboardingEmail(
+        alumni,
+        type,
+        reason,
+        documentData.document_name || doc.document_name
+      );
+    } catch (mailError) {
+      console.error('Document status email error:', mailError);
+    }
+  };
+
   const approveAlumni = async (alumniId: string, membershipType: string = 'regular', adminNotes?: string) => {
     try {
       setActionLoading(alumniId);
@@ -556,7 +656,7 @@ const AdminDashboard: React.FC = () => {
               alumni_id: alumniId,
               type: 'approval',
               title: 'Üyelik Başvurunuz Onaylandı! 🎉',
-              content: `Tebrikler! Üyelik başvurunuz onaylanmıştır. Artık derneğimizin aktif bir üyesisiniz.`,
+              content: `Onboarding süreciniz onaylanmıştır. Aidat ödeme işlemleri ve ödeme onayı sonrası üyeliğiniz aktif olacaktır.`,
               is_read: false,
               created_at: new Date().toISOString(),
               updated_at: new Date().toISOString()
@@ -566,6 +666,8 @@ const AdminDashboard: React.FC = () => {
         console.error('❌ Error creating notification:', notificationError);
         // Don't throw the error, just log it
       }
+
+      await sendAlumniOnboardingEmail(alumni, 'application_approved');
 
       setSuccess(`${alumni.first_name} ${alumni.last_name} başarıyla onaylandı!`);
       await fetchPendingAlumni();
@@ -685,6 +787,8 @@ const AdminDashboard: React.FC = () => {
         'Üyelik Başvurunuz Hakkında',
         `Üyelik başvurunuz incelenmiş ve ${reason} nedeniyle onaylanamamıştır. Düzeltmeler yaparak tekrar başvurabilirsiniz.`
       );
+
+      await sendAlumniOnboardingEmail(alumni, 'application_rejected', reason);
 
       setSuccess(`${alumni.first_name} ${alumni.last_name} reddedildi.`);
       await fetchPendingAlumni();
@@ -912,6 +1016,7 @@ const AdminDashboard: React.FC = () => {
       }
 
       console.log('✅ Belge başarıyla onaylandı!');
+      await sendDocumentStatusEmail(doc, 'document_approved');
       setSuccess('Belge başarıyla onaylandı!');
       
       // Modal'ı kapat
@@ -953,6 +1058,7 @@ const AdminDashboard: React.FC = () => {
       }
 
       console.log('✅ Belge başarıyla reddedildi!');
+      await sendDocumentStatusEmail(doc, 'document_rejected', reason);
       setSuccess('Belge reddedildi.');
       
       // Modal'ı kapat

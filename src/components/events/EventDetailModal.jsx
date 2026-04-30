@@ -22,13 +22,15 @@ import {
   Target,
   Globe,
   UserCheck,
-  ArrowLeft
+  ArrowLeft,
+  Info
 } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
 
-const EventDetailModal = ({ event, isRegistered, onClose, onRegister, onUnregister }) => {
+const EventDetailModal = ({ event, isRegistered, onClose, onRegister, onUnregister, initialShowRegistrationForm = false }) => {
   const { user, userRole } = useAuthStore();
-  const [showRegistrationForm, setShowRegistrationForm] = useState(false);
+  const [showRegistrationForm, setShowRegistrationForm] = useState(initialShowRegistrationForm);
+  const [showRegistrationNotice, setShowRegistrationNotice] = useState(false);
   const [formData, setFormData] = useState({
     name: '',
     email: '',
@@ -121,10 +123,56 @@ const EventDetailModal = ({ event, isRegistered, onClose, onRegister, onUnregist
     onClose();
   };
 
+  const handleRegisterClick = () => {
+    if (!user) {
+      setShowRegistrationNotice(true);
+      return;
+    }
+
+    if (userRole === 'alumni') {
+      handleAlumniRegister();
+      return;
+    }
+
+    setShowRegistrationNotice(true);
+  };
+
+  const handleGuestRegistrationContinue = () => {
+    setShowRegistrationNotice(false);
+    setShowRegistrationForm(true);
+  };
+
   const categoryInfo = getCategoryInfo(event.category);
   const typeInfo = getTypeInfo(event.type);
   const CategoryIcon = categoryInfo.icon;
   const TypeIcon = typeInfo.icon;
+
+  const parseEventDateParts = (dateString) => {
+    if (!dateString) return null;
+
+    try {
+      const [datePart, timePart = ''] = String(dateString).split('T');
+      const [year, month, day] = datePart.split('-').map(Number);
+
+      if (!year || !month || !day) return null;
+
+      return {
+        date: new Date(year, month - 1, day),
+        time: timePart.slice(0, 5)
+      };
+    } catch (error) {
+      console.error('Event date parse error:', error);
+      return null;
+    }
+  };
+
+  // Keep event wall-clock time as entered in admin panel; do not shift by browser timezone.
+  const formatEventDateTime = (dateString) => {
+    const parts = parseEventDateParts(dateString);
+    if (!parts) return 'Tarih bilgisi yok';
+
+    return `${format(parts.date, 'dd MMMM yyyy', { locale: tr })}${parts.time ? `, ${parts.time}` : ''}`;
+  };
 
   return (
     <div className="fixed inset-0 bg-black bg-opacity-60 backdrop-blur-sm flex items-center justify-center z-50 p-2 sm:p-4">
@@ -134,12 +182,12 @@ const EventDetailModal = ({ event, isRegistered, onClose, onRegister, onUnregist
         <div className="grid grid-cols-1 lg:grid-cols-2 h-[95vh] sm:h-[90vh]">
           
           {/* Left Side - Visual/Hero */}
-          <div className="relative overflow-hidden rounded-t-2xl lg:rounded-l-2xl lg:rounded-t-none">
+          <div className="relative overflow-hidden rounded-t-2xl lg:rounded-l-2xl lg:rounded-t-none bg-gray-900">
             {event.image_url ? (
               <img
                 src={event.image_url}
                 alt={event.title}
-                className="w-full h-full object-cover"
+                className="w-full h-full object-contain"
               />
             ) : (
               <div className={`w-full h-full bg-gradient-to-br ${categoryInfo.color} flex items-center justify-center`}>
@@ -182,175 +230,96 @@ const EventDetailModal = ({ event, isRegistered, onClose, onRegister, onUnregist
                 /* Event Details View */
                 <div className="p-4 sm:p-6">
                   {/* Event Description */}
-                  <div className="bg-gray-50 rounded-xl p-4 sm:p-5 mb-4 sm:mb-6">
-                    <h3 className="text-base sm:text-lg font-semibold text-gray-900 mb-3 flex items-center">
-                      <Sparkles className="w-4 h-4 sm:w-5 sm:h-5 mr-2 text-yellow-500" />
+                  <div className="mb-5 sm:mb-6">
+                    <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
                       Etkinlik Hakkında
                     </h3>
-                    <div className="text-gray-700 leading-relaxed">
-                      <p className="mb-4 text-sm sm:text-base">{event.description}</p>
-                      
-                      {/* Sample benefits - you can make this dynamic */}
-                      <div className="grid grid-cols-2 gap-2 sm:gap-3">
-                        <div className="flex items-center text-green-700 bg-green-50 p-2 rounded-lg">
-                          <CheckCircle className="w-3 h-3 sm:w-4 sm:h-4 mr-2" />
-                          <span className="text-xs font-medium">Networking</span>
-                        </div>
-                        <div className="flex items-center text-blue-700 bg-blue-50 p-2 rounded-lg">
-                          <CheckCircle className="w-3 h-3 sm:w-4 sm:h-4 mr-2" />
-                          <span className="text-xs font-medium">Bağlantılar</span>
-                        </div>
-                        <div className="flex items-center text-purple-700 bg-purple-50 p-2 rounded-lg">
-                          <CheckCircle className="w-3 h-3 sm:w-4 sm:h-4 mr-2" />
-                          <span className="text-xs font-medium">Deneyim</span>
-                        </div>
-                        <div className="flex items-center text-orange-700 bg-orange-50 p-2 rounded-lg">
-                          <CheckCircle className="w-3 h-3 sm:w-4 sm:h-4 mr-2" />
-                          <span className="text-xs font-medium">Alumni</span>
-                        </div>
-                      </div>
-                    </div>
+                    <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-line">
+                      {event.description}
+                    </p>
                   </div>
 
-                  {/* Registration Status Card */}
-                  <div className="bg-white rounded-xl border-2 border-gray-100 p-4 mb-4 sm:mb-6">
+                  {/* Registration Status */}
+                  <div className="mb-5 sm:mb-6">
                     {isRegistered ? (
-                      <div className="text-center">
-                        <div className="inline-flex items-center justify-center w-10 h-10 sm:w-12 sm:h-12 bg-green-100 rounded-full mb-3">
-                          <CheckCircle className="w-5 h-5 sm:w-6 sm:h-6 text-green-600" />
+                      <div className="flex items-start gap-3 p-3 rounded-lg bg-green-50 border border-green-100">
+                        <CheckCircle className="w-5 h-5 text-green-600 flex-shrink-0 mt-0.5" />
+                        <div className="flex-1">
+                          <p className="text-sm font-medium text-green-900">Kayıt Tamamlandı</p>
+                          <p className="text-xs text-green-700 mt-0.5">Bu etkinliğe başarıyla kaydoldunuz.</p>
+                          <button
+                            onClick={() => onUnregister(event.id)}
+                            className="mt-2 text-xs font-medium text-red-600 hover:text-red-700 transition-colors"
+                          >
+                            Kaydı iptal et
+                          </button>
                         </div>
-                        <h3 className="font-semibold text-gray-900 mb-1 text-sm sm:text-base">Kayıt Tamamlandı!</h3>
-                        <p className="text-gray-600 text-xs mb-3">Bu etkinliğe başarıyla kaydoldunuz.</p>
-                        <button
-                          onClick={() => onUnregister(event.id)}
-                          className="w-full bg-red-50 text-red-700 border border-red-200 py-2.5 sm:py-3 px-4 rounded-xl font-medium hover:bg-red-100 transition-colors mt-2 text-sm sm:text-base"
-                        >
-                          Kayıt Sil
-                        </button>
-                        <button className="w-full bg-green-50 text-green-700 border border-green-200 py-2.5 sm:py-3 px-4 rounded-xl font-medium hover:bg-green-100 transition-colors mt-2 text-sm sm:text-base">
-                          Takvime Ekle
-                        </button>
-                      </div>
-                    ) : user && userRole === 'alumni' && canRegister ? (
-                      <div className="text-center">
-                        <div className="inline-flex items-center justify-center w-10 h-10 sm:w-12 sm:h-12 bg-blue-100 rounded-full mb-3">
-                          <Users className="w-5 h-5 sm:w-6 sm:h-6 text-blue-600" />
-                        </div>
-                        <h3 className="font-semibold text-gray-900 mb-1 text-sm sm:text-base">Etkinliğe Katılın!</h3>
-                        <p className="text-gray-600 text-xs mb-3">Hemen kaydolun ve bu muhteşem etkinliğin bir parçası olun.</p>
-                        <button
-                          onClick={handleAlumniRegister}
-                          className="w-full bg-gradient-to-r from-blue-600 to-purple-600 text-white py-3 sm:py-4 px-4 sm:px-6 rounded-xl font-semibold hover:from-blue-700 hover:to-purple-700 transition-all duration-200 transform hover:scale-105 shadow-lg hover:shadow-xl text-sm sm:text-base"
-                        >
-                          🎉 Kayıt Ol
-                        </button>
-                      </div>
-                    ) : (!user && event.type === 'public' && canRegister) ? (
-                      <div className="text-center">
-                        <div className="inline-flex items-center justify-center w-10 h-10 sm:w-12 sm:h-12 bg-blue-100 rounded-full mb-3">
-                          <Users className="w-5 h-5 sm:w-6 sm:h-6 text-blue-600" />
-                        </div>
-                        <h3 className="font-semibold text-gray-900 mb-1 text-sm sm:text-base">Etkinliğe Katılın!</h3>
-                        <p className="text-gray-600 text-xs mb-3">Hemen kaydolun ve bu muhteşem etkinliğin bir parçası olun.</p>
-                        <button
-                          onClick={() => setShowRegistrationForm(true)}
-                          className="w-full bg-gradient-to-r from-blue-600 to-purple-600 text-white py-3 sm:py-4 px-4 sm:px-6 rounded-xl font-semibold hover:from-blue-700 hover:to-purple-700 transition-all duration-200 transform hover:scale-105 shadow-lg hover:shadow-xl text-sm sm:text-base"
-                        >
-                          🎉 Kayıt Ol
-                        </button>
-                      </div>
-                    ) : (!user && event.type !== 'public' && canRegister) ? (
-                      <div className="text-center">
-                        <div className="inline-flex items-center justify-center w-10 h-10 sm:w-12 sm:h-12 bg-amber-100 rounded-full mb-3">
-                          <User className="w-5 h-5 sm:w-6 sm:h-6 text-amber-600" />
-                        </div>
-                        <h3 className="font-semibold text-gray-900 mb-1 text-sm sm:text-base">Üye Girişi Gerekli</h3>
-                        <p className="text-gray-600 text-xs mb-3">Bu etkinliğe kayıt olmak için üye girişi yapmalısınız.</p>
-                        <button
-                          onClick={() => (window.location.href = '/login')}
-                          className="w-full bg-blue-600 text-white py-2.5 sm:py-3 px-4 rounded-xl font-medium hover:bg-blue-700 transition-colors text-sm sm:text-base"
-                        >
-                          Giriş Yap
-                        </button>
                       </div>
                     ) : (
-                      <div className="text-center">
-                        <div className="inline-flex items-center justify-center w-10 h-10 sm:w-12 sm:h-12 bg-gray-100 rounded-full mb-3">
-                          <XCircle className="w-5 h-5 sm:w-6 sm:h-6 text-gray-400" />
+                      <div className="flex items-start gap-3 p-3 rounded-lg bg-blue-50 border border-blue-100">
+                        <Info className="w-5 h-5 text-blue-600 flex-shrink-0 mt-0.5" />
+                        <div className="flex-1">
+                          <p className="text-sm font-medium text-blue-900">Henüz kaydınız oluşmamıştır</p>
+                          <p className="text-xs text-blue-700 mt-0.5">
+                            {isPastEvent ? 'Bu etkinlik geçmişte kalmıştır.' :
+                             isEventFull ? 'Etkinlik kapasitesi dolmuştur.' :
+                             registrationDeadlinePassed ? 'Kayıt süresi sona ermiştir.' :
+                             !user && event.type !== 'public' ? 'Kayıt olmak için üye girişi yapmalısınız.' :
+                             'Aşağıdaki butonu kullanarak kayıt olabilirsiniz.'}
+                          </p>
                         </div>
-                        <h3 className="font-semibold text-gray-900 mb-1 text-sm sm:text-base">Kayıt Kapalı</h3>
-                        <p className="text-gray-600 text-xs mb-3">
-                          {isPastEvent ? 'Bu etkinlik geçmişte kaldı.' :
-                           isEventFull ? 'Etkinlik kapasitesi doldu.' :
-                           registrationDeadlinePassed ? 'Kayıt süresi sona erdi.' : 'Kayıt kapalı.'}
-                        </p>
-                        <button disabled className="w-full bg-gray-100 text-gray-400 py-2.5 sm:py-3 px-4 rounded-xl font-medium cursor-not-allowed text-sm sm:text-base">
-                          Kayıt Kapalı
-                        </button>
                       </div>
                     )}
                   </div>
 
-                  {/* Event Stats */}
-                  <div className="bg-gradient-to-br from-yellow-50 to-orange-50 rounded-xl p-3 sm:p-4 border border-yellow-100">
-                    <h4 className="font-semibold text-gray-900 mb-3 flex items-center text-sm sm:text-base">
-                      <Award className="w-3 h-3 sm:w-4 sm:h-4 mr-2 text-yellow-600" />
-                      İstatistikler
-                    </h4>
-                    <div className="space-y-2">
-                      <div className="flex justify-between items-center">
-                        <span className="text-gray-600 text-xs sm:text-sm">Kayıtlı</span>
-                        <span className="font-semibold text-yellow-700 text-xs sm:text-sm">{event.event_registrations?.length || 0}</span>
+                  {/* Event Stats - Minimal */}
+                  <div className="border-t border-gray-100 pt-4 mb-1">
+                    <div className="grid grid-cols-3 gap-3">
+                      <div>
+                        <p className="text-xs text-gray-500">Kayıtlı</p>
+                        <p className="text-sm font-semibold text-gray-900 mt-0.5">{event.event_registrations?.length || 0}</p>
                       </div>
-                      <div className="flex justify-between items-center">
-                        <span className="text-gray-600 text-xs sm:text-sm">Kategori</span>
-                        <span className="font-semibold text-yellow-700 text-xs sm:text-sm">{categoryInfo.label}</span>
+                      <div>
+                        <p className="text-xs text-gray-500">Kategori</p>
+                        <p className="text-sm font-semibold text-gray-900 mt-0.5">{categoryInfo.label}</p>
                       </div>
-                      <div className="flex justify-between items-center">
-                        <span className="text-gray-600 text-xs sm:text-sm">Tür</span>
-                        <span className="font-semibold text-yellow-700 text-xs sm:text-sm">{typeInfo.label}</span>
+                      <div>
+                        <p className="text-xs text-gray-500">Tür</p>
+                        <p className="text-sm font-semibold text-gray-900 mt-0.5">{typeInfo.label}</p>
                       </div>
                     </div>
                   </div>
 
-                  {/* Moved from left overlay: Title & Meta at bottom of right panel */}
-                  <div className="mt-4 sm:mt-6 pt-4 sm:pt-6 border-t border-gray-100">
-                    <div className="flex flex-wrap items-center gap-2 sm:gap-3 mb-3">
-                      <span className={`inline-flex items-center px-2 sm:px-3 py-1 sm:py-1.5 rounded-full text-xs font-semibold ${typeInfo.color}`}>
-                        <TypeIcon className="w-3 h-3 sm:w-4 sm:h-4 mr-1 sm:mr-2" />
+                  {/* Title & Meta */}
+                  <div className="mt-5 pt-5 border-t border-gray-100">
+                    <div className="flex flex-wrap items-center gap-2 mb-2">
+                      <span className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium ${typeInfo.color}`}>
+                        <TypeIcon className="w-3 h-3 mr-1" />
                         {typeInfo.label}
                       </span>
-                      <span className="inline-flex items-center px-2 sm:px-3 py-1 sm:py-1.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-700">
-                        <CategoryIcon className="w-3 h-3 sm:w-4 sm:h-4 mr-1 sm:mr-2" />
+                      <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-gray-100 text-gray-600">
+                        <CategoryIcon className="w-3 h-3 mr-1" />
                         {categoryInfo.label}
                       </span>
-                      {isRegistered && (
-                        <span className="inline-flex items-center px-2 sm:px-3 py-1 sm:py-1.5 rounded-full text-xs font-semibold bg-green-100 text-green-700">
-                          <CheckCircle className="w-3 h-3 sm:w-4 sm:h-4 mr-1 sm:mr-2" />
-                          Kayıtlısınız
-                        </span>
-                      )}
                     </div>
-                    <h1 className="text-lg sm:text-xl lg:text-2xl font-bold text-gray-900 mb-2 leading-tight">{event.title}</h1>
-                    <div className="grid grid-cols-1 gap-2">
-                      <div className="flex items-center text-gray-700">
-                        <Calendar className="w-4 h-4 sm:w-5 sm:h-5 mr-2 sm:mr-3 text-blue-500 flex-shrink-0" />
-                        <span className="font-medium text-sm sm:text-base">
-                          {format(new Date(event.start_date), 'dd MMMM yyyy, HH:mm', { locale: tr })}
-                        </span>
+                    <h1 className="text-base sm:text-lg font-semibold text-gray-900 mb-2 leading-snug">{event.title}</h1>
+                    <div className="space-y-1.5 text-sm text-gray-600">
+                      <div className="flex items-center">
+                        <Calendar className="w-4 h-4 mr-2 text-gray-400 flex-shrink-0" />
+                        <span>{formatEventDateTime(event.start_date)}</span>
                       </div>
-                      <div className="flex items-center text-gray-700">
-                        <MapPin className="w-4 h-4 sm:w-5 sm:h-5 mr-2 sm:mr-3 text-blue-500 flex-shrink-0" />
-                        <span className="font-medium text-sm sm:text-base">
+                      <div className="flex items-center">
+                        <MapPin className="w-4 h-4 mr-2 text-gray-400 flex-shrink-0" />
+                        <span>
                           {typeof event.location === 'string' ? event.location :
                            typeof event.location === 'object' && event.location?.address ? event.location.address :
                            'Konum bilgisi yok'}
                         </span>
                       </div>
                       {event.registration_required && (
-                        <div className="flex items-center text-gray-700">
-                          <Users className="w-4 h-4 sm:w-5 sm:h-5 mr-2 sm:mr-3 text-blue-500 flex-shrink-0" />
-                          <span className="font-medium text-sm sm:text-base">
+                        <div className="flex items-center">
+                          <Users className="w-4 h-4 mr-2 text-gray-400 flex-shrink-0" />
+                          <span>
                             {event.event_registrations?.length || 0} kişi kayıtlı
                             {event.max_attendees && ` / ${event.max_attendees}`}
                           </span>
@@ -498,13 +467,7 @@ const EventDetailModal = ({ event, isRegistered, onClose, onRegister, onUnregist
               <div className="sticky bottom-0 bg-white p-3 sm:p-4 border-t border-gray-100">
                 {canRegister ? (
                   <button
-                    onClick={
-                      user && userRole === 'alumni'
-                        ? handleAlumniRegister
-                        : (!user && event.type === 'public')
-                          ? () => setShowRegistrationForm(true)
-                          : () => (window.location.href = '/login')
-                    }
+                    onClick={handleRegisterClick}
                     className="w-full inline-flex items-center justify-center gap-2 py-2.5 sm:py-3 px-4 sm:px-6 rounded-xl text-white font-semibold bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 shadow-lg transition-all duration-200 text-sm sm:text-base"
                   >
                     {(!user && event.type !== 'public') ? 'Giriş Yaparak Kayıt Olun' : '🎟️ Kayıt Ol'}
@@ -522,6 +485,80 @@ const EventDetailModal = ({ event, isRegistered, onClose, onRegister, onUnregist
           </div>
         </div>
       </div>
+
+      {showRegistrationNotice && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="mb-4 flex items-start justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-50">
+                  <Info className="h-5 w-5 text-blue-600" />
+                </div>
+                <div>
+                  <h3 className="text-base font-semibold text-gray-900">
+                    {event.type !== 'public' ? 'Üyelik Gerekli' : 'Kayıt Bilgilendirmesi'}
+                  </h3>
+                  <p className="mt-1 text-xs text-gray-500">{event.title}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowRegistrationNotice(false)}
+                className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+                aria-label="Kapat"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {event.type !== 'public' ? (
+              <>
+                <p className="text-sm leading-6 text-gray-600">
+                  {event.type === 'members_only'
+                    ? 'Bu etkinlik için lütfen üye olunuz veya üye girişi yapınız.'
+                    : 'Bu etkinliğe kayıt olmak için lütfen üye girişi yapınız.'}
+                </p>
+                <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <a
+                    href="/login"
+                    className="inline-flex items-center justify-center rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
+                  >
+                    Üye Girişi
+                  </a>
+                  <a
+                    href="/register"
+                    className="inline-flex items-center justify-center rounded-xl border border-gray-200 px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50"
+                  >
+                    Üye Ol
+                  </a>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="text-sm leading-6 text-gray-600">
+                  Bu etkinlik herkese açıktır. Kayıt formunda ad soyad, e-posta ve telefon bilgilerinizi paylaşarak misafir kaydınızı tamamlayabilirsiniz.
+                </p>
+                <div className="mt-5 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setShowRegistrationNotice(false)}
+                    className="rounded-xl border border-gray-200 px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50"
+                  >
+                    Vazgeç
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleGuestRegistrationContinue}
+                    className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
+                  >
+                    Kayıt Formuna Devam Et
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };
