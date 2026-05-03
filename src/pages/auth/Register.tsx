@@ -8,10 +8,11 @@ import { emailService } from '../../services/emailService';
 import RegistrationGuideModal from '../../components/auth/RegistrationGuideModal';
 
 const GUIDE_SEEN_STORAGE_KEY = 'bilgi:registration_guide_seen_v1';
-// "Nasıl üye olurum" videosunun URL'i. Yoksa modalda video butonu yerine
-// "yakında" görünür. Production'da .env içinden override edilebilir.
-const REGISTRATION_GUIDE_VIDEO_URL =
-  (import.meta.env.VITE_REGISTRATION_GUIDE_VIDEO_URL as string | undefined)?.trim() || '';
+// "Nasıl üye olurum" videosu. Varsayılan olarak /public/video/ içindeki dosya
+// kullanılır (modal kendi default'unu üretir). İsterseniz .env içinden override
+// edilebilir; örn: VITE_REGISTRATION_GUIDE_VIDEO_SRC=/video/baska-isim.mp4
+const REGISTRATION_GUIDE_VIDEO_SRC =
+  (import.meta.env.VITE_REGISTRATION_GUIDE_VIDEO_SRC as string | undefined)?.trim() || undefined;
 
 const Register = () => {
   const [formData, setFormData] = useState({
@@ -217,7 +218,7 @@ const Register = () => {
       <RegistrationGuideModal
         isOpen={showGuide}
         onClose={handleGuideClose}
-        videoUrl={REGISTRATION_GUIDE_VIDEO_URL || undefined}
+        videoSrc={REGISTRATION_GUIDE_VIDEO_SRC}
       />
       <Card className="w-full max-w-md">
         <CardHeader>

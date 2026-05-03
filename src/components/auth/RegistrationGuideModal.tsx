@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   X,
   ChevronLeft,
@@ -18,9 +18,16 @@ interface RegistrationGuideModalProps {
   isOpen: boolean;
   onClose: () => void;
   /**
-   * "Nasıl üye olurum" videosunun URL'i. Verilmezse video butonu gizlenir.
+   * "Nasıl üye olurum" videosu. /public/video/ altındaki bir dosyaya işaret
+   * edebilir (örn: "/video/nasil-uye-olurum.mp4") veya tam URL olabilir.
+   * Dosya bulunmazsa kart "yakında" placeholder olarak gösterilir.
    */
-  videoUrl?: string;
+  videoSrc?: string;
+  /**
+   * Video MIME türü. Varsayılan "video/mp4".
+   * Webm/ogg vb. kullanılacaksa override edilebilir.
+   */
+  videoType?: string;
   /**
    * El kitabı PDF veya sayfa URL'i.
    */
@@ -32,6 +39,11 @@ interface RegistrationGuideModalProps {
 }
 
 const DEFAULT_LOGO_URL = '/logolar/logobeyaz2.jpeg';
+// /public/video klasöründeki tanıtım filmi. Türkçe karakterler içerdiği için
+// encodeURI ile güvenli URL'e çeviriyoruz (Apache/XAMPP UTF-8 path uyumu için).
+// videoSrc prop'u veya VITE_REGISTRATION_GUIDE_VIDEO_SRC env'i ile override
+// edilebilir.
+const DEFAULT_VIDEO_SRC = encodeURI('/video/BilgimezunTanıtım.mp4');
 
 interface Step {
   icon: React.ComponentType<{ className?: string }>;
@@ -108,29 +120,81 @@ const HANDBOOK_URL_DEFAULT = '/docs/Bilgi-Mezun-El-Kitabi.pdf';
 const RegistrationGuideModal: React.FC<RegistrationGuideModalProps> = ({
   isOpen,
   onClose,
-  videoUrl,
+  videoSrc = DEFAULT_VIDEO_SRC,
+  videoType = 'video/mp4',
   handbookUrl = HANDBOOK_URL_DEFAULT,
   logoUrl = DEFAULT_LOGO_URL,
 }) => {
   const [stepIndex, setStepIndex] = useState(0);
   const [showFinish, setShowFinish] = useState(false);
+  const [isPlayingVideo, setIsPlayingVideo] = useState(false);
+  const [videoError, setVideoError] = useState(false);
+  // null = henüz kontrol edilmedi, true/false = sonuç
+  const [videoAvailable, setVideoAvailable] = useState<boolean | null>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
 
   const totalSteps = STEPS.length;
   const isFirst = stepIndex === 0;
   const isLast = stepIndex === totalSteps - 1;
+  // Video kartını yalnızca dosya gerçekten varsa aktif göster
+  const hasVideo = Boolean(videoSrc) && !videoError && videoAvailable === true;
 
   useEffect(() => {
     if (isOpen) {
       setStepIndex(0);
       setShowFinish(false);
+      setIsPlayingVideo(false);
+      setVideoError(false);
     }
   }, [isOpen]);
+
+  // Modal açılınca video dosyasının varlığını HEAD isteğiyle hafifçe kontrol et
+  useEffect(() => {
+    if (!isOpen || !videoSrc) {
+      setVideoAvailable(false);
+      return;
+    }
+    let cancelled = false;
+    setVideoAvailable(null);
+    fetch(videoSrc, { method: 'HEAD' })
+      .then((res) => {
+        if (cancelled) return;
+        setVideoAvailable(res.ok);
+      })
+      .catch(() => {
+        if (!cancelled) setVideoAvailable(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, videoSrc]);
+
+  // Modal kapanırsa veya video oynatma durdurulursa videoyu pause'a al
+  useEffect(() => {
+    if (!isPlayingVideo && videoRef.current) {
+      try {
+        videoRef.current.pause();
+      } catch {
+        // ignore
+      }
+    }
+  }, [isPlayingVideo]);
 
   // ESC ile kapat + arkaplandaki scroll'u kilitle
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        // Video açıksa önce videoyu kapat, modal açık kalsın
+        if (isPlayingVideo) {
+          setIsPlayingVideo(false);
+          return;
+        }
+        onClose();
+        return;
+      }
+      // Video oynarken ok tuşları videonun kontrolünde olsun
+      if (isPlayingVideo) return;
       if (e.key === 'ArrowRight') {
         if (showFinish) return;
         if (isLast) setShowFinish(true);
@@ -151,7 +215,7 @@ const RegistrationGuideModal: React.FC<RegistrationGuideModalProps> = ({
       window.removeEventListener('keydown', onKey);
       document.body.style.overflow = previousOverflow;
     };
-  }, [isOpen, isLast, showFinish, totalSteps, onClose]);
+  }, [isOpen, isLast, showFinish, totalSteps, onClose, isPlayingVideo]);
 
   const progressPct = useMemo(() => {
     if (showFinish) return 100;
@@ -351,11 +415,10 @@ const RegistrationGuideModal: React.FC<RegistrationGuideModalProps> = ({
                   </span>
                 </a>
 
-                {videoUrl ? (
-                  <a
-                    href={videoUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                {hasVideo ? (
+                  <button
+                    type="button"
+                    onClick={() => setIsPlayingVideo(true)}
                     className="group flex items-start gap-3 text-left p-4 rounded-xl border-2 border-gray-200 hover:border-secondary hover:bg-secondary-50/40 transition-all"
                   >
                     <span className="flex-shrink-0 w-11 h-11 rounded-lg bg-secondary-50 group-hover:bg-secondary-100 flex items-center justify-center transition-colors">
@@ -369,7 +432,7 @@ const RegistrationGuideModal: React.FC<RegistrationGuideModalProps> = ({
                         Süreci adım adım izleyerek öğrenin
                       </span>
                     </span>
-                  </a>
+                  </button>
                 ) : (
                   <div
                     className="flex items-start gap-3 text-left p-4 rounded-xl border-2 border-dashed border-gray-200 bg-gray-50 cursor-not-allowed"
@@ -441,6 +504,45 @@ const RegistrationGuideModal: React.FC<RegistrationGuideModalProps> = ({
             </button>
           )}
         </div>
+
+        {/* Inline video oynatıcı (modal içinde lightbox) */}
+        {isPlayingVideo && hasVideo && (
+          <div className="absolute inset-0 z-10 bg-black flex flex-col animate-[fadeIn_180ms_ease-out]">
+            <div className="flex items-center justify-between px-4 sm:px-6 py-3 bg-black/90 text-white">
+              <div className="flex items-center gap-2 text-sm font-medium">
+                <PlayCircle className="h-5 w-5 text-white/80" />
+                <span>Nasıl Üye Olurum?</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsPlayingVideo(false)}
+                aria-label="Videoyu kapat"
+                className="inline-flex items-center gap-1.5 text-sm text-white/85 hover:text-white px-3 py-1.5 rounded-md hover:bg-white/10 transition-colors"
+              >
+                <ChevronLeft className="h-4 w-4" />
+                Geri
+              </button>
+            </div>
+            <div className="flex-1 flex items-center justify-center bg-black">
+              <video
+                ref={videoRef}
+                src={videoSrc}
+                controls
+                autoPlay
+                playsInline
+                preload="metadata"
+                onError={() => {
+                  setVideoError(true);
+                  setIsPlayingVideo(false);
+                }}
+                className="max-h-full max-w-full"
+              >
+                <source src={videoSrc} type={videoType} />
+                Tarayıcınız HTML5 video oynatmayı desteklemiyor.
+              </video>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Lokal animasyon: fadeIn */}
