@@ -32,6 +32,16 @@ const formatRemainingLock = (ms: number): string => {
   return `${days} gün`;
 };
 
+// Migration henuz uygulanmamissa directory_opt_out_at kolonu bulunamaz.
+const isMissingDirectoryOptOutColumn = (error: any): boolean => {
+  if (!error) return false;
+  const msg = (error.message || '').toLowerCase();
+  return (
+    msg.includes('directory_opt_out_at') &&
+    (msg.includes('schema cache') || msg.includes('does not exist') || msg.includes('could not find'))
+  );
+};
+
 const Directory: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedDepartment, setSelectedDepartment] = useState('all');
@@ -118,10 +128,13 @@ const Directory: React.FC = () => {
         };
       }) || [];
 
-      // Show ALL alumni in the directory (including admins/moderators),
-      // regardless of directory opt-in. This avoids RLS issues on roles table
-      // and guarantees everyone is visible as requested.
-      const visibleAlumni = alumniWithPrefs || [];
+      // Sadece "Alumni Kütüphanesinde Görünür Ol" tercihi aktif olan kullanıcıları göster.
+      // Tercih kaydı yoksa veya alumni_directory_visible true değilse listede görünmez.
+      // Kendi kaydımız her zaman görünür (kullanıcı kendi profilini her halükârda görmeli).
+      const visibleAlumni = alumniWithPrefs.filter(alumni => {
+        if (user && alumni.user_id === user.id) return true;
+        return alumni.communication_preferences?.alumni_directory_visible === true;
+      });
 
       setAlumniList(visibleAlumni);
 
@@ -159,7 +172,7 @@ const Directory: React.FC = () => {
     return matchesSearch && matchesDepartment && matchesYear;
   });
 
-  const toggleDirectoryVisibility = async () => {
+  const toggleDirectoryVisibility = async (options?: { skipConfirm?: boolean }) => {
     if (!user) return;
 
     setLockMessage(null);
@@ -174,6 +187,19 @@ const Directory: React.FC = () => {
           `Kalan süre: ${formatRemainingLock(remaining)}.`
         );
         return;
+      }
+
+      // Hızlı aktif etmeden once kullaniciyi bilgilendir:
+      // Gorunur olduktan sonra cikis yaparsa 7 gun beklemek zorunda.
+      if (!options?.skipConfirm) {
+        const ok = window.confirm(
+          `Mezun kütüphanesinde görünür olmak üzeresiniz.\n\n` +
+          `⚠️ Önemli: Aktif olduktan sonra kütüphaneden tekrar çıkış yaparsanız, ` +
+          `tekrar görünür olabilmek için 1 hafta (${DIRECTORY_OPT_OUT_LOCK_DAYS} gün) ` +
+          `beklemeniz gerekecektir.\n\n` +
+          `Devam etmek istiyor musunuz?`
+        );
+        if (!ok) return;
       }
     }
 
@@ -197,42 +223,55 @@ const Directory: React.FC = () => {
       // Çıkış yapılıyorsa kilit zamanını ayarla; tekrar girişte temizle
       const nextOptOutAt = newVisibility ? null : new Date().toISOString();
 
-      if (existingPrefs) {
-        // Update existing communication preferences
-        await supabase
-          .from('communication_preferences')
-          .update({
+      const runSave = async (includeLock: boolean) => {
+        if (existingPrefs) {
+          const payload: Record<string, any> = {
             alumni_directory_visible: newVisibility,
-            directory_opt_out_at: nextOptOutAt,
-          })
-          .eq('user_id', user.id);
-      } else {
-        // Create new communication preferences record
-        await supabase
-          .from('communication_preferences')
-          .insert({
-            user_id: user.id,
-            alumni_id: alumniData.id,
-            alumni_directory_visible: newVisibility,
-            directory_opt_out_at: nextOptOutAt,
-            email_notifications: true,
-            sms_notifications: false,
-            newsletter_subscription: true,
-            event_notifications: true,
-            job_notifications: true,
-            contact_info_visible: true,
-            profile_public: true,
-            marketing_communications: false,
-            data_processing_consent: true,
-            terms_conditions_accepted: true,
-            privacy_policy_accepted: true,
-            consent_date: new Date().toISOString(),
-            updated_at: new Date().toISOString()
-          });
+          };
+          if (includeLock) payload.directory_opt_out_at = nextOptOutAt;
+          return supabase
+            .from('communication_preferences')
+            .update(payload)
+            .eq('user_id', user.id);
+        }
+        const payload: Record<string, any> = {
+          user_id: user.id,
+          alumni_id: alumniData.id,
+          alumni_directory_visible: newVisibility,
+          email_notifications: true,
+          sms_notifications: false,
+          newsletter_subscription: true,
+          event_notifications: true,
+          job_notifications: true,
+          contact_info_visible: true,
+          profile_public: true,
+          marketing_communications: false,
+          data_processing_consent: true,
+          terms_conditions_accepted: true,
+          privacy_policy_accepted: true,
+          consent_date: new Date().toISOString(),
+          updated_at: new Date().toISOString()
+        };
+        if (includeLock) payload.directory_opt_out_at = nextOptOutAt;
+        return supabase.from('communication_preferences').insert(payload);
+      };
+
+      let { error: saveError } = await runSave(true);
+      let lockFeatureMissing = false;
+      if (saveError && isMissingDirectoryOptOutColumn(saveError)) {
+        console.warn(
+          'directory_opt_out_at kolonu bulunamadi. supabase/add_directory_opt_out_lock.sql ' +
+          'dosyasini Supabase SQL Editor\'da calistirin. Kilit ozelligi simdilik devre disi.'
+        );
+        lockFeatureMissing = true;
+        ({ error: saveError } = await runSave(false));
       }
+      if (saveError) throw saveError;
 
       setCurrentUserVisible(newVisibility);
-      setOptOutAt(nextOptOutAt);
+      if (!lockFeatureMissing) {
+        setOptOutAt(nextOptOutAt);
+      }
 
       // Reload alumni data to reflect changes
       if (newVisibility) {
@@ -264,12 +303,30 @@ const Directory: React.FC = () => {
                 </h3>
               </div>
               <p className="text-red-700 mb-2">
-                Kütüphaneden çıkış yaptınız. Sık değişiklik yapılmasını
-                önlemek için {DIRECTORY_OPT_OUT_LOCK_DAYS} gün boyunca tekrar görünür olamazsınız.
+                Mezun kütüphanesinden çıkış yaptınız. Kötüye kullanımı önlemek için
+                tekrar görünür olabilmeniz için <strong>1 hafta ({DIRECTORY_OPT_OUT_LOCK_DAYS} gün)</strong> beklemeniz gerekir.
               </p>
-              <p className="text-sm text-red-600">
-                Kalan süre: <strong>{remainingLabel}</strong>
-              </p>
+              <div className="mt-3 p-3 bg-white border border-red-200 rounded-md">
+                <p className="text-sm text-red-700">
+                  Kalan süre: <strong className="text-red-900">{remainingLabel}</strong>
+                </p>
+                {optOutAt && (
+                  <p className="text-xs text-red-500 mt-1">
+                    Tekrar aktif edebileceğiniz tarih:{' '}
+                    <strong>
+                      {new Date(
+                        new Date(optOutAt).getTime() + DIRECTORY_OPT_OUT_LOCK_DAYS * MS_PER_DAY
+                      ).toLocaleString('tr-TR', {
+                        day: '2-digit',
+                        month: 'long',
+                        year: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </strong>
+                  </p>
+                )}
+              </div>
             </div>
           ) : (
             <div className="mt-4 p-6 bg-yellow-50 border border-yellow-200 rounded-lg">
@@ -279,8 +336,12 @@ const Directory: React.FC = () => {
               <p className="text-yellow-700 mb-2">
                 Profilinizi alumni kütüphanesinde diğer mezunlara göstermek için izin vermeniz gerekiyor.
               </p>
-              <p className="text-sm text-yellow-600">
+              <p className="text-sm text-yellow-600 mb-2">
                 "Yayınlanmayı kabul et ki yayınlananları göresin" prensibi ile çalışır.
+              </p>
+              <p className="text-xs text-yellow-700 bg-yellow-100 border border-yellow-200 rounded px-3 py-2 inline-block">
+                ℹ️ Not: Aktif olduktan sonra kütüphaneden çıkış yaparsanız, tekrar görünür olabilmek için
+                1 hafta ({DIRECTORY_OPT_OUT_LOCK_DAYS} gün) beklemeniz gerekir.
               </p>
             </div>
           )}
@@ -300,14 +361,18 @@ const Directory: React.FC = () => {
               Profil Tercihlerime Git
             </button>
             <button
-              onClick={toggleDirectoryVisibility}
+              onClick={() => toggleDirectoryVisibility()}
               disabled={isLocked}
               className={`inline-flex items-center px-6 py-3 border text-base font-medium rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 ${
                 isLocked
                   ? 'border-gray-200 text-gray-400 bg-gray-100 cursor-not-allowed'
                   : 'border-gray-300 text-gray-700 bg-white hover:bg-gray-50'
               }`}
-              title={isLocked ? `Kilit kalkana kadar: ${remainingLabel}` : undefined}
+              title={
+                isLocked
+                  ? `Bu butonu kullanabilmek için ${remainingLabel} beklemeniz gerekiyor.`
+                  : `Aktif olduktan sonra çıkarsanız tekrar görünür olmak için ${DIRECTORY_OPT_OUT_LOCK_DAYS} gün beklemeniz gerekir.`
+              }
             >
               {isLocked ? (
                 <>
@@ -372,10 +437,15 @@ const Directory: React.FC = () => {
             onClick={() => {
               if (currentUserVisible) {
                 const ok = window.confirm(
-                  `Kütüphaneden çıkmak istediğinize emin misiniz?\n\n` +
-                  `Çıkış yaptıktan sonra ${DIRECTORY_OPT_OUT_LOCK_DAYS} gün boyunca tekrar görünür olamazsınız.`
+                  `Mezun kütüphanesinden çıkmak istediğinize emin misiniz?\n\n` +
+                  `⚠️ Önemli: Çıkış yaptıktan sonra tekrar görünür olabilmek için ` +
+                  `1 hafta (${DIRECTORY_OPT_OUT_LOCK_DAYS} gün) beklemeniz gerekir. ` +
+                  `Bu süre içinde kütüphaneye geri dönemezsiniz.`
                 );
                 if (!ok) return;
+                // Cikis islemi icin tekrar onay sormaya gerek yok
+                toggleDirectoryVisibility({ skipConfirm: true });
+                return;
               }
               toggleDirectoryVisibility();
             }}
