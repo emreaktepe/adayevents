@@ -84,7 +84,7 @@ const MembershipRejected: React.FC = () => {
   };
 
   const handleContactSupport = () => {
-    window.open('mailto:info@bilgimezun.com?subject=Reddedilen Başvuru - ' + profile?.id, '_blank');
+    window.open('mailto:info@bilgimezun.com.tr?subject=Reddedilen Başvuru - ' + profile?.id, '_blank');
   };
 
   if (loading) {

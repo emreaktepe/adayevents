@@ -67,6 +67,7 @@ const AydinlatmaMetni = lazy(() => import('./pages/kurumsal/AydinlatmaMetni'));
 const GizlilikPolitikasi = lazy(() => import('./pages/kurumsal/GizlilikPolitikasi'));
 const KullanimKosullari = lazy(() => import('./pages/kurumsal/KullanimKosullari'));
 const Iletisim = lazy(() => import('./pages/kurumsal/Iletisim'));
+const MezunElKitabi = lazy(() => import('./pages/kurumsal/MezunElKitabi'));
 
 function App() {
   return (
@@ -89,6 +90,7 @@ function App() {
             <Route path="kurumsal/gizlilik-politikasi" element={<GizlilikPolitikasi />} />
             <Route path="kurumsal/kullanim-kosullari" element={<KullanimKosullari />} />
             <Route path="kurumsal/iletisim" element={<Iletisim />} />
+            <Route path="kurumsal/mezun-el-kitabi" element={<MezunElKitabi />} />
             
             {/* Simplified Authentication Routes */}
             <Route path="login" element={<Login />} />

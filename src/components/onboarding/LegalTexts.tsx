@@ -84,7 +84,7 @@ export const KVKKText = () => (
       <p>
         Yukarıda belirtilen haklarınızı kullanmak için, kimliğinizi tespit edici gerekli bilgiler 
         ile kullanmak istediğiniz hakkınıza yönelik açıklamalarınızı içeren talebinizi, 
-        <strong> info@bilgimezun.org.tr</strong> e-posta adresine veya dernek adresine 
+        <strong> info@bilgimezun.com.tr</strong> e-posta adresine veya dernek adresine 
         yazılı olarak iletebilirsiniz.
       </p>
     </section>
@@ -379,7 +379,7 @@ export const PrivacyPolicyText = () => (
         bizimle iletişime geçebilirsiniz:
       </p>
       <div className="ml-4 space-y-1">
-        <p><strong>E-posta:</strong> privacy@bilgimezun.org.tr</p>
+        <p><strong>E-posta:</strong> info@bilgimezun.com.tr</p>
         <p><strong>Telefon:</strong> +90 (212) XXX XX XX</p>
         <p><strong>Adres:</strong> İstanbul Bilgi Üniversitesi Mezunlar Derneği, İstanbul</p>
       </div>

@@ -175,6 +175,7 @@ export interface CommunicationPreference {
   privacy_policy_accepted: boolean;
   consent_date: string;
   updated_at: string;
+  directory_opt_out_at?: string | null;
 }
 
 export interface Company {

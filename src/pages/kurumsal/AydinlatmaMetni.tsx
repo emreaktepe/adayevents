@@ -204,7 +204,7 @@ const AydinlatmaMetni: React.FC = () => {
               Kişisel verilerinizle ilgili sorularınız, talepleriniz ve haklarınızı kullanmak için:
             </p>
             <p className="text-[#E30613] font-semibold text-sm">
-              E-posta: info@bilgimezun.com
+              E-posta: info@bilgimezun.com.tr
             </p>
             <p className="text-gray-500 text-xs mt-1">
               Başvurularınız en kısa sürede değerlendirilecek ve tarafınıza dönüş yapılacaktır.

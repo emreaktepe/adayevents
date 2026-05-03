@@ -11,6 +11,14 @@ export interface UserDuesInfo {
   overdueYears: number[];
   nextPaymentDue: Date | null;
   daysSinceOverdue: number;
+  /**
+   * Kullanıcının daha önce dernek giriş aidatı (ilk üyelik) ödemesi yapıp yapmadığını gösterir.
+   * - false ise: Kullanıcı yeni üye, ödenecek tutar GİRİŞ AİDATI (1000 TL).
+   * - true ise: Kullanıcı mevcut üye, ödenecek tutar YILLIK YENİLEME AİDATI (500 TL).
+   */
+  hasPaidInitialFee: boolean;
+  /** Pending durumda admin onayı bekleyen kullanıcılar için true. */
+  isPendingApproval: boolean;
 }
 
 export const useDuesStatus = () => {
@@ -22,7 +30,9 @@ export const useDuesStatus = () => {
     currentYearPaid: true,
     overdueYears: [],
     nextPaymentDue: null,
-    daysSinceOverdue: 0
+    daysSinceOverdue: 0,
+    hasPaidInitialFee: true,
+    isPendingApproval: false,
   });
   const [loading, setLoading] = useState(true);
 
@@ -60,6 +70,16 @@ export const useDuesStatus = () => {
       const paidYears = userPayments
         .filter(payment => payment.payment_status === 'approved')
         .map(payment => payment.dues_year);
+
+      // Kullanıcı daha önce GİRİŞ AİDATI ödemesi yapmış mı?
+      // 1) Onaylanmış herhangi bir ödemesi varsa, mevcut üye sayılır → yenileme aidatı (500 TL).
+      // 2) Hiç onaylanmış ödemesi yoksa, yeni üye sayılır → giriş aidatı (1000 TL).
+      const hasPaidInitialFee = paidYears.length > 0;
+
+      // Onboarding tamamlandı fakat admin henüz onaylamadıysa pending kabul edilir.
+      const isPendingApproval =
+        profile.admin_approval_status === 'pending' ||
+        profile.membership_status === 'pending';
 
       // Ödenmemiş yılları bul (SADECE aktif dönemler sayılır)
       const activeYears = periods.filter(p => (p as any).is_active === true).map(p => p.year);
@@ -118,7 +138,9 @@ export const useDuesStatus = () => {
         currentYearPaid,
         overdueYears,
         nextPaymentDue,
-        daysSinceOverdue
+        daysSinceOverdue,
+        hasPaidInitialFee,
+        isPendingApproval,
       });
 
       // Eğer kullanıcı pasif duruma geçmişse, veritabanında güncelle

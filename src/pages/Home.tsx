@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
+import { Briefcase, Lock, BookOpen, Download } from 'lucide-react';
 import { useAuthStore } from '../store/authStore';
 import Hero from '../components/home/Hero';
 import StatsSection from '../components/home/StatsSection';
@@ -6,6 +8,7 @@ import NewsSection from '../components/home/NewsSection';
 import EventsSection from '../components/home/EventsSection';
 import JobsSection from '../components/home/JobsSection';
 import PodcastsSection from '../components/home/PodcastsSection';
+import Button from '../components/ui/Button';
 import { podcastService, SimplePodcast } from '../services/podcastService';
 import { supabase } from '../lib/supabase';
 import { News, Event } from '../types';
@@ -331,11 +334,107 @@ const Home: React.FC = () => {
   return (
     <div className="bg-white min-h-screen">
       <Hero />
-      <StatsSection />
-      <NewsSection news={news} />
       <EventsSection events={events} />
-      {user && <JobsSection jobs={mockJobs} />}
+      <NewsSection news={news} />
+      {user ? (
+        <JobsSection jobs={mockJobs} />
+      ) : (
+        <section className="py-16 bg-gray-50">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div className="text-center mb-10">
+              <h2 className="text-3xl font-bold text-gray-900">Kariyer Fırsatları</h2>
+              <p className="mt-4 text-lg text-gray-600 max-w-3xl mx-auto">
+                Mezunlarımıza özel iş ve staj fırsatlarına erişmek için derneğe üye olun veya giriş yapın.
+              </p>
+            </div>
+
+            <div className="max-w-2xl mx-auto bg-white border border-gray-200 rounded-2xl shadow-sm p-8 md:p-10 text-center">
+              <div className="mx-auto w-16 h-16 rounded-full bg-[#E30613]/10 flex items-center justify-center mb-6">
+                <Lock className="h-8 w-8 text-[#E30613]" />
+              </div>
+              <h3 className="text-2xl font-semibold text-gray-900 mb-3">
+                Kariyer Fırsatları görmek için lütfen giriş yapın
+              </h3>
+              <p className="text-gray-600 mb-8">
+                İş ilanları, staj imkanları ve mezunlarımıza özel kariyer fırsatları yalnızca üyelerimize açıktır.
+              </p>
+              <div className="flex flex-col sm:flex-row gap-3 justify-center">
+                <Link to="/login">
+                  <Button size="lg" className="w-full sm:w-auto">
+                    <Briefcase className="h-5 w-5 mr-2" />
+                    Giriş Yap
+                  </Button>
+                </Link>
+                <Link to="/register">
+                  <Button variant="outline" size="lg" className="w-full sm:w-auto">
+                    Üye Ol
+                  </Button>
+                </Link>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
       <PodcastsSection podcasts={podcasts} />
+
+      {/* Mezun El Kitabı CTA */}
+      <section className="py-14 bg-white">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#E30613] to-[#C00510] shadow-lg">
+            <div className="absolute -right-16 -top-16 w-64 h-64 rounded-full bg-white/10 blur-2xl pointer-events-none" />
+            <div className="absolute -left-10 -bottom-20 w-72 h-72 rounded-full bg-white/5 blur-2xl pointer-events-none" />
+
+            <div className="relative flex flex-col md:flex-row items-center gap-6 md:gap-10 p-8 md:p-12">
+              <div className="flex-shrink-0">
+                <div className="w-20 h-20 md:w-24 md:h-24 rounded-2xl bg-white/15 backdrop-blur-sm border border-white/25 flex items-center justify-center">
+                  <BookOpen className="h-10 w-10 md:h-12 md:w-12 text-white" />
+                </div>
+              </div>
+
+              <div className="flex-1 text-center md:text-left">
+                <p className="text-white/80 text-xs font-semibold uppercase tracking-wider mb-2">
+                  Kurumsal Yayın
+                </p>
+                <h3 className="text-2xl md:text-3xl font-bold text-white mb-2">
+                  Bilgi Mezun El Kitabı
+                </h3>
+                <p className="text-white/90 text-sm md:text-base max-w-2xl">
+                  Derneğimiz, üyelik avantajları, etkinlikler ve kariyer fırsatları hakkında
+                  bilmek istediğiniz her şey tek bir rehberde.
+                </p>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-3 w-full md:w-auto">
+                <Link to="/kurumsal/mezun-el-kitabi" className="w-full sm:w-auto">
+                  <Button
+                    size="lg"
+                    className="bg-white text-[#E30613] hover:bg-red-50 w-full sm:w-auto"
+                  >
+                    <BookOpen className="h-5 w-5 mr-2" />
+                    Görüntüle
+                  </Button>
+                </Link>
+                <a
+                  href="/docs/Bilgi-Mezun-El-Kitabi.pdf"
+                  download
+                  className="w-full sm:w-auto"
+                >
+                  <Button
+                    size="lg"
+                    variant="outline"
+                    className="border-white text-white hover:bg-white hover:text-[#E30613] w-full sm:w-auto"
+                  >
+                    <Download className="h-5 w-5 mr-2" />
+                    İndir (PDF)
+                  </Button>
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <StatsSection />
     </div>
   );
 };

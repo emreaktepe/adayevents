@@ -4,12 +4,23 @@ import { supabase } from '../../lib/supabaseClient';
 import LegalTextModal from './LegalTextModal';
 import { KVKKText, TermsAndConditionsText, PrivacyPolicyText } from './LegalTexts';
 import { emailService } from '../../services/emailService';
+import SignaturePad from './SignaturePad';
+import {
+  downloadFilledMembershipForm,
+  fillMembershipFormFile,
+  MEMBERSHIP_CONSENT_TEXT,
+  type MembershipFormData
+} from '../../services/pdfFormService';
 
 interface FormData {
   firstName: string;
   lastName: string;
   phoneNumber: string;
   birthDate: string;
+  birthPlace: string;
+  graduationSurname: string;
+  homeAddress: string;
+  homeCityDistrict: string;
   gender: string;
   nationality: string;
   tcNo: string;
@@ -23,6 +34,8 @@ interface FormData {
   kvkkAccepted: boolean;
   termsConditionsAccepted: boolean;
   privacyPolicyAccepted: boolean;
+  /** Üyelik & 1000 TL giriş aidatı taahhüt onayı (zorunlu). */
+  membershipDuesAccepted: boolean;
   // Document uploads
   membershipForm: File | null;
   diplomaDocument: File | null;
@@ -103,12 +116,19 @@ const QuickOnboardingForm: React.FC = () => {
   const [showKVKKModal, setShowKVKKModal] = useState(false);
   const [showTermsModal, setShowTermsModal] = useState(false);
   const [showPrivacyModal, setShowPrivacyModal] = useState(false);
+
+  // Referanslar bölümü artık isteğe bağlı; varsayılan olarak kapalı.
+  const [showReferences, setShowReferences] = useState(false);
   
   const [formData, setFormData] = useState<FormData>({
     firstName: '',
     lastName: '',
     phoneNumber: '',
     birthDate: '',
+    birthPlace: '',
+    graduationSurname: '',
+    homeAddress: '',
+    homeCityDistrict: '',
     gender: '',
     nationality: 'Türkiye',
     tcNo: '',
@@ -122,9 +142,16 @@ const QuickOnboardingForm: React.FC = () => {
     kvkkAccepted: false,
     termsConditionsAccepted: false,
     privacyPolicyAccepted: false,
+    membershipDuesAccepted: false,
     membershipForm: null,
     diplomaDocument: null,
   });
+
+  // Otomatik form doldurma için state'ler
+  const [signatureDataUrl, setSignatureDataUrl] = useState<string | null>(null);
+  const [autoFillLoading, setAutoFillLoading] = useState(false);
+  const [autoFillError, setAutoFillError] = useState<string>('');
+  const [autoFillSuccess, setAutoFillSuccess] = useState<string>('');
 
   const sendOnboardingTransactionalEmail = async (
     payload: Parameters<typeof emailService.sendOnboardingEmail>[0],
@@ -179,6 +206,10 @@ const QuickOnboardingForm: React.FC = () => {
             lastName: existingAlumni.last_name || '',
             phoneNumber: existingAlumni.phone_number || '',
             birthDate: existingAlumni.birth_date || '',
+            birthPlace: existingAlumni.birth_place || '',
+            graduationSurname: existingAlumni.graduation_surname || '',
+            homeAddress: existingAlumni.home_address || '',
+            homeCityDistrict: existingAlumni.home_city_district || '',
             gender: existingAlumni.gender || '',
             nationality: existingAlumni.nationality || '',
             tcNo: existingAlumni.tc_no || '',
@@ -202,6 +233,7 @@ const QuickOnboardingForm: React.FC = () => {
             kvkkAccepted: false, // Always require re-acceptance
             termsConditionsAccepted: false,
             privacyPolicyAccepted: false,
+            membershipDuesAccepted: false,
             membershipForm: null, // Documents need to be re-uploaded
             diplomaDocument: null
           });
@@ -241,6 +273,108 @@ const QuickOnboardingForm: React.FC = () => {
       }
     }
     setFormData(prev => ({ ...prev, [fieldName]: file }));
+  };
+
+  /**
+   * QuickOnboardingForm verilerini PDF servisi için MembershipFormData formatına çevirir.
+   * İmza ve tarih opsiyoneldir.
+   */
+  const buildMembershipFormPayload = async (): Promise<MembershipFormData> => {
+    const { data: { user } } = await supabase.auth.getUser();
+    return {
+      firstName: formData.firstName,
+      lastName: formData.lastName,
+      birthPlace: formData.birthPlace,
+      birthDate: formData.birthDate,
+      graduationSurname: formData.graduationSurname || formData.lastName,
+      email: user?.email || '',
+      tcNo: formData.tcNo,
+      phoneNumber: formData.phoneNumber,
+      gender: formData.gender,
+      nationality: formData.nationality,
+      faculty: formData.faculty,
+      department: formData.department,
+      graduationYear: formData.graduationYear,
+      degree: formData.degree,
+      company: formData.company,
+      jobTitle: formData.jobTitle,
+      homeAddress: formData.homeAddress,
+      homeCityDistrict: formData.homeCityDistrict,
+      referenceMemberIds: formData.referenceMemberIDs.filter(r => r && r.trim()),
+      consentAccepted: formData.membershipDuesAccepted,
+      signatureDataUrl: signatureDataUrl,
+      formDate: new Date().toISOString()
+    };
+  };
+
+  /** Auto-fill için zorunlu temel alanlar dolu mu? */
+  const canAutoFillForm = (): { ok: boolean; missing: string[] } => {
+    const missing: string[] = [];
+    if (!formData.firstName) missing.push('Ad');
+    if (!formData.lastName) missing.push('Soyad');
+    if (!formData.tcNo) missing.push('TC Kimlik No');
+    if (!formData.phoneNumber) missing.push('Telefon');
+    if (!formData.birthDate) missing.push('Doğum Tarihi');
+    if (!formData.faculty) missing.push('Fakülte');
+    if (!formData.department) missing.push('Bölüm');
+    if (!formData.graduationYear) missing.push('Mezuniyet Yılı');
+    if (!formData.degree) missing.push('Derece');
+    return { ok: missing.length === 0, missing };
+  };
+
+  const handleDownloadAutoFilledForm = async () => {
+    setAutoFillError('');
+    setAutoFillSuccess('');
+    const check = canAutoFillForm();
+    if (!check.ok) {
+      setAutoFillError(`Önce şu alanları doldurun: ${check.missing.join(', ')}`);
+      return;
+    }
+    if (!formData.membershipDuesAccepted) {
+      setAutoFillError('Üyelik şartları ve aidat taahhüdünü kabul etmeden form üretemezsiniz.');
+      return;
+    }
+    try {
+      setAutoFillLoading(true);
+      const payload = await buildMembershipFormPayload();
+      await downloadFilledMembershipForm(payload);
+      setAutoFillSuccess('Form indirildi. Yazdırıp ıslak imzanızı atıp yükleyebilir veya aşağıdaki butonla doğrudan sisteme ekleyebilirsiniz.');
+    } catch (err: any) {
+      console.error('PDF doldurma hatası:', err);
+      setAutoFillError(err?.message || 'PDF oluşturulurken hata oluştu.');
+    } finally {
+      setAutoFillLoading(false);
+    }
+  };
+
+  const handleAttachAutoFilledForm = async () => {
+    setAutoFillError('');
+    setAutoFillSuccess('');
+    const check = canAutoFillForm();
+    if (!check.ok) {
+      setAutoFillError(`Önce şu alanları doldurun: ${check.missing.join(', ')}`);
+      return;
+    }
+    if (!formData.membershipDuesAccepted) {
+      setAutoFillError('Üyelik şartları ve aidat taahhüdünü kabul etmeden imzalı form üretemezsiniz.');
+      return;
+    }
+    if (!signatureDataUrl) {
+      setAutoFillError('Doğrudan sisteme eklemek için önce imzanızı atın.');
+      return;
+    }
+    try {
+      setAutoFillLoading(true);
+      const payload = await buildMembershipFormPayload();
+      const file = await fillMembershipFormFile(payload);
+      setFormData(prev => ({ ...prev, membershipForm: file }));
+      setAutoFillSuccess('İmzalı form otomatik olarak yüklendi. Aşağıda "✓ Uye_Basvuru_Formu_Dolu.pdf" göreceksiniz.');
+    } catch (err: any) {
+      console.error('PDF doldurma hatası:', err);
+      setAutoFillError(err?.message || 'PDF oluşturulurken hata oluştu.');
+    } finally {
+      setAutoFillLoading(false);
+    }
   };
 
   const downloadMembershipForm = async () => {
@@ -410,36 +544,33 @@ const QuickOnboardingForm: React.FC = () => {
 
     try {
       // Validation - Zorunlu alanlar: ad-soyad-telefon-doğum tarihi-cinsiyet-tc kimlik no-uyruk-fakülte-derece-bölüm-mezuniyet yılı
+      // NOT: Referanslar artık isteğe bağlıdır, zorunlu alanlar listesinden çıkarılmıştır.
       const requiredFields = [
         'firstName', 'lastName', 'phoneNumber', 'birthDate', 'gender', 'nationality', 'tcNo',
-        'faculty', 'degree', 'department', 'graduationYear', 'referenceMemberIDs'
+        'faculty', 'degree', 'department', 'graduationYear'
       ];
 
-      const missingFields = requiredFields.filter(field => {
-        if (field === 'referenceMemberIDs') {
-          return formData.referenceMemberIDs.length === 0 || formData.referenceMemberIDs.every(ref => ref.trim() === '');
-        }
-        return !formData[field as keyof FormData];
-      });
+      const missingFields = requiredFields.filter(field => !formData[field as keyof FormData]);
       if (missingFields.length > 0) {
         throw new Error(`Eksik alanlar: ${missingFields.join(', ')}`);
       }
 
-      // Validate references - BM+YY+NNNN formatı (örn: BM25001)
+      // Referanslar isteğe bağlı: Sadece girilenlerin formatı doğrulanır.
       const validRefs = formData.referenceMemberIDs.filter(ref => ref.trim() !== '');
-      if (validRefs.length === 0) {
-        throw new Error('En az bir referans üye ID girmelisiniz');
-      }
-
-      // Referans formatı doğrulaması: BM + 2 haneli yıl + 4 haneli sayı
-      const referencePattern = /^BM\d{2}\d{4}$/;
-      const invalidRefs = validRefs.filter(ref => !referencePattern.test(ref.trim()));
-      if (invalidRefs.length > 0) {
-        throw new Error(`Geçersiz referans formatı: ${invalidRefs.join(', ')}. Format: BM + yıl + numara (örn: BM250001)`);
+      if (validRefs.length > 0) {
+        const referencePattern = /^BM\d{2}\d{4}$/;
+        const invalidRefs = validRefs.filter(ref => !referencePattern.test(ref.trim()));
+        if (invalidRefs.length > 0) {
+          throw new Error(`Geçersiz referans formatı: ${invalidRefs.join(', ')}. Format: BM + yıl + numara (örn: BM250001)`);
+        }
       }
 
       if (!formData.kvkkAccepted || !formData.termsConditionsAccepted) {
         throw new Error('KVKK ve kullanım şartlarını kabul etmelisiniz');
+      }
+
+      if (!formData.membershipDuesAccepted) {
+        throw new Error('Üyelik şartları ve aidat taahhüdünü kabul etmelisiniz');
       }
 
       if (!formData.membershipForm) {
@@ -850,130 +981,333 @@ const QuickOnboardingForm: React.FC = () => {
             </div>
           </div>
 
-          {/* Referans */}
-          <div>
-            <h3 className="text-lg font-semibold mb-4">Referanslar</h3>
-            <div className="space-y-3">
-              <label className="block text-sm font-medium mb-1">
-                Referans Üye ID'leri * 
-                <span className="text-xs font-normal text-gray-500 ml-1">(En az 1, en fazla 3)</span>
-              </label>
-              
-              {formData.referenceMemberIDs.map((refId, index) => (
-                <div key={index} className="flex gap-2">
-                  <div className="flex-1">
-                    <input
-                      type="text"
-                      value={refId}
-                      onChange={(e) => {
-                        const newRefs = [...formData.referenceMemberIDs];
-                        newRefs[index] = e.target.value.toUpperCase(); // Otomatik büyük harf
-                        setFormData(prev => ({ ...prev, referenceMemberIDs: newRefs }));
-                      }}
-                      placeholder={`Referans ${index + 1} - Örn: BM250001`}
-                      className={`w-full px-3 py-2 border rounded-md focus:outline-none focus:ring-2 ${
-                        refId && !/^BM\d{2}\d{4}$/.test(refId.trim()) 
-                          ? 'border-red-300 focus:ring-red-500' 
-                          : 'border-gray-300 focus:ring-blue-500'
-                      }`}
-                    />
-                    {refId && !/^BM\d{2}\d{4}$/.test(refId.trim()) && (
-                      <p className="text-xs text-red-600 mt-1">
-                        Format: BM + yıl + numara (örn: BM250001)
-                      </p>
+          {/* Referanslar - İsteğe Bağlı (Açılır/Kapanır) */}
+          <div className="border border-gray-200 rounded-lg">
+            <button
+              type="button"
+              onClick={() => setShowReferences(prev => !prev)}
+              aria-expanded={showReferences}
+              aria-controls="references-panel"
+              className="w-full flex items-center justify-between px-4 py-3 text-left hover:bg-gray-50 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              <span className="flex items-center gap-2">
+                <h3 className="text-lg font-semibold">Referanslar</h3>
+                <span className="text-sm font-normal text-gray-500">(İsteğe bağlı)</span>
+              </span>
+              <span className="text-gray-500 text-xl leading-none select-none">
+                {showReferences ? '−' : '+'}
+              </span>
+            </button>
+
+            {showReferences && (
+              <div id="references-panel" className="px-4 pb-4 space-y-3">
+                <label className="block text-sm font-medium mb-1">
+                  Referans Üye ID'leri
+                  <span className="text-xs font-normal text-gray-500 ml-1">(İsteğe bağlı, en fazla 3)</span>
+                </label>
+
+                {formData.referenceMemberIDs.map((refId, index) => (
+                  <div key={index} className="flex gap-2">
+                    <div className="flex-1">
+                      <input
+                        type="text"
+                        value={refId}
+                        onChange={(e) => {
+                          const newRefs = [...formData.referenceMemberIDs];
+                          newRefs[index] = e.target.value.toUpperCase();
+                          setFormData(prev => ({ ...prev, referenceMemberIDs: newRefs }));
+                        }}
+                        placeholder={`Referans ${index + 1} - Örn: BM250001`}
+                        className={`w-full px-3 py-2 border rounded-md focus:outline-none focus:ring-2 ${
+                          refId && !/^BM\d{2}\d{4}$/.test(refId.trim())
+                            ? 'border-red-300 focus:ring-red-500'
+                            : 'border-gray-300 focus:ring-blue-500'
+                        }`}
+                      />
+                      {refId && !/^BM\d{2}\d{4}$/.test(refId.trim()) && (
+                        <p className="text-xs text-red-600 mt-1">
+                          Format: BM + yıl + numara (örn: BM250001)
+                        </p>
+                      )}
+                    </div>
+                    {formData.referenceMemberIDs.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const newRefs = formData.referenceMemberIDs.filter((_, i) => i !== index);
+                          setFormData(prev => ({ ...prev, referenceMemberIDs: newRefs }));
+                        }}
+                        className="px-3 py-2 bg-red-500 text-white rounded-md hover:bg-red-600"
+                      >
+                        ✕
+                      </button>
                     )}
                   </div>
-                  {formData.referenceMemberIDs.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const newRefs = formData.referenceMemberIDs.filter((_, i) => i !== index);
-                        setFormData(prev => ({ ...prev, referenceMemberIDs: newRefs }));
-                      }}
-                      className="px-3 py-2 bg-red-500 text-white rounded-md hover:bg-red-600"
-                    >
-                      ✕
-                    </button>
-                  )}
+                ))}
+
+                {formData.referenceMemberIDs.length < 3 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFormData(prev => ({
+                        ...prev,
+                        referenceMemberIDs: [...prev.referenceMemberIDs, '']
+                      }));
+                    }}
+                    className="w-full px-3 py-2 border-2 border-dashed border-gray-300 rounded-md text-gray-500 hover:border-blue-500 hover:text-blue-500"
+                  >
+                    + Yeni Referans Ekle
+                  </button>
+                )}
+
+                <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
+                  <p className="text-sm text-blue-800">
+                    <strong>Referans Formatı:</strong> BM + yıl + numara (örn: BM250001)
+                  </p>
+                  <p className="text-sm text-blue-700 mt-1">
+                    Dernek üyesi olan mezunların üye numaralarını giriniz. Bu alan isteğe bağlıdır; en fazla 3 referans girebilirsiniz.
+                  </p>
                 </div>
-              ))}
-              
-              {formData.referenceMemberIDs.length < 3 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFormData(prev => ({ 
-                      ...prev, 
-                      referenceMemberIDs: [...prev.referenceMemberIDs, ''] 
-                    }));
-                  }}
-                  className="w-full px-3 py-2 border-2 border-dashed border-gray-300 rounded-md text-gray-500 hover:border-blue-500 hover:text-blue-500"
-                >
-                  + Yeni Referans Ekle
-                </button>
-              )}
-              
-              <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
-                <p className="text-sm text-blue-800">
-                  <strong>Referans Formatı:</strong> BM + yıl + numara (örn: BM250001)
-                </p>
-                <p className="text-sm text-blue-700 mt-1">
-                  Dernek üyesi olan mezunların üye numaralarını giriniz. En az 1, en fazla 3 referans girebilirsiniz.
-                </p>
               </div>
-            </div>
+            )}
           </div>
 
           {/* Gerekli Belgeler */}
           <div>
             <h3 className="text-lg font-semibold mb-4">Gerekli Belgeler</h3>
             <div className="space-y-6">
-              {/* Üyelik Formu */}
+              {/* Üyelik Formu - Otomatik Doldurma + İmza */}
               <div className="border rounded-lg p-4 bg-blue-50">
                 <div className="flex items-center justify-between mb-3">
                   <h4 className="text-md font-medium text-blue-900">1. Bilgi Mezun Üyelik Formu *</h4>
-                  <div className="flex gap-2">
+                  <a
+                    href="/uye_basvuru_formu.pdf"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-blue-600 hover:text-blue-800 text-sm font-medium underline"
+                  >
+                    👁️ Boş Formu Görüntüle
+                  </a>
+                </div>
+
+                {/* ⚡ Hızlı Doldur Paneli */}
+                <div className="bg-white border border-blue-200 rounded-lg p-4 mb-3">
+                  <div className="flex items-start gap-2 mb-3">
+                    <span className="text-2xl">⚡</span>
+                    <div>
+                      <h5 className="font-semibold text-blue-900">Formu Otomatik Doldur</h5>
+                      <p className="text-xs text-gray-600 mt-1">
+                        Yukarıda girdiğiniz bilgilerle PDF formu sizin yerinize dolduruyoruz.
+                        İmzanızı aşağıya çizin, ister doğrudan sisteme ekleyin ister indirin.
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Eksik / Opsiyonel ek alanlar (yalnızca PDF için) */}
+                  <div className="form-responsive mb-3">
+                    <div>
+                      <label className="block text-xs font-medium text-gray-700 mb-1">
+                        Doğum Yeri <span className="text-gray-400">(opsiyonel)</span>
+                      </label>
+                      <input
+                        type="text"
+                        name="birthPlace"
+                        value={formData.birthPlace}
+                        onChange={handleChange}
+                        placeholder="Örn: İstanbul"
+                        className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-gray-700 mb-1">
+                        Mezuniyet Soyadı <span className="text-gray-400">(varsa farklı)</span>
+                      </label>
+                      <input
+                        type="text"
+                        name="graduationSurname"
+                        value={formData.graduationSurname}
+                        onChange={handleChange}
+                        placeholder="Mezuniyet sırasındaki soyadınız"
+                        className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
+                    <div className="md:col-span-2">
+                      <label className="block text-xs font-medium text-gray-700 mb-1">
+                        Ev Adresi <span className="text-gray-400">(opsiyonel)</span>
+                      </label>
+                      <input
+                        type="text"
+                        name="homeAddress"
+                        value={formData.homeAddress}
+                        onChange={handleChange}
+                        placeholder="Açık adres"
+                        className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-gray-700 mb-1">
+                        Ev İl / İlçe <span className="text-gray-400">(opsiyonel)</span>
+                      </label>
+                      <input
+                        type="text"
+                        name="homeCityDistrict"
+                        value={formData.homeCityDistrict}
+                        onChange={handleChange}
+                        placeholder="Örn: İstanbul / Kadıköy"
+                        className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Üyelik & Aidat Beyanı (PDF üretiminin parçası, zorunlu) */}
+                  <div className="border-2 border-red-200 rounded-lg p-3 bg-red-50 mb-3">
+                    <div className="flex items-start gap-2 mb-2">
+                      <span className="text-lg leading-none">📝</span>
+                      <div>
+                        <h6 className="font-semibold text-red-900 text-sm">
+                          Üyelik Şartları ve Aidat Taahhüdü <span className="text-red-600">*</span>
+                        </h6>
+                        <p className="text-[11px] text-red-700">
+                          Bu beyan PDF formuna otomatik olarak işlenecektir.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="bg-white border border-red-200 rounded-md p-2.5 mb-2 max-h-32 overflow-y-auto">
+                      <p className="text-xs text-gray-800 leading-relaxed whitespace-pre-line">
+                        {MEMBERSHIP_CONSENT_TEXT}
+                      </p>
+                    </div>
+
+                    <label className="flex items-start gap-2 cursor-pointer p-2 bg-white border border-red-300 rounded-md hover:bg-red-50/40">
+                      <input
+                        type="checkbox"
+                        name="membershipDuesAccepted"
+                        checked={formData.membershipDuesAccepted}
+                        onChange={handleChange}
+                        required
+                        className="w-4 h-4 mt-0.5 text-red-600 border-gray-300 rounded focus:ring-red-500 flex-shrink-0"
+                      />
+                      <span className="text-xs text-gray-800 font-medium leading-snug">
+                        Yukarıdaki üyelik şartlarını okudum, kabul ediyor ve giriş aidatı olan{' '}
+                        <strong className="text-red-700">1.000 TL</strong>'yi ödemeyi taahhüt
+                        ediyorum.
+                      </span>
+                    </label>
+                  </div>
+
+                  {/* İmza Pad */}
+                  <div className="mb-3">
+                    <label className="block text-xs font-medium text-gray-700 mb-1">
+                      Dijital İmza <span className="text-red-600">*</span>
+                    </label>
+                    <SignaturePad
+                      onChange={setSignatureDataUrl}
+                      hint="Aşağıdaki kutucuğa parmağınız (mobil) veya farenizle imzanızı çizin. İmzanız üyelik şartlarını kabul ettiğinizin onayıdır."
+                      height={140}
+                    />
+                  </div>
+
+                  {/* Hata / Başarı mesajları */}
+                  {autoFillError && (
+                    <div className="bg-red-50 border border-red-200 rounded-md p-2 mb-2 text-xs text-red-800">
+                      ⚠️ {autoFillError}
+                    </div>
+                  )}
+                  {autoFillSuccess && (
+                    <div className="bg-green-50 border border-green-200 rounded-md p-2 mb-2 text-xs text-green-800">
+                      ✓ {autoFillSuccess}
+                    </div>
+                  )}
+
+                  {/* Aksiyon butonları */}
+                  <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
-                      onClick={downloadMembershipForm}
-                      className="text-blue-600 hover:text-blue-800 text-sm font-medium underline"
+                      onClick={handleAttachAutoFilledForm}
+                      disabled={autoFillLoading}
+                      className="flex-1 min-w-[180px] px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-400 text-white text-sm font-medium rounded-md transition-colors"
                     >
-                      📄 Formu İndir
+                      {autoFillLoading ? 'Hazırlanıyor...' : '🚀 İmzala ve Sisteme Ekle'}
                     </button>
-                    <a
-                      href="/uye_basvuru_formu.pdf"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-blue-600 hover:text-blue-800 text-sm font-medium underline"
+                    <button
+                      type="button"
+                      onClick={handleDownloadAutoFilledForm}
+                      disabled={autoFillLoading}
+                      className="flex-1 min-w-[180px] px-4 py-2 bg-white border border-blue-600 text-blue-700 hover:bg-blue-50 disabled:opacity-50 text-sm font-medium rounded-md transition-colors"
                     >
-                      👁️ Görüntüle
-                    </a>
+                      {autoFillLoading ? 'Hazırlanıyor...' : '📥 Doldurulmuş PDF\'i İndir'}
+                    </button>
                   </div>
                 </div>
-                <p className="text-sm text-blue-700 mb-3">
-                  Önce üyelik formunu indirin, doldurun ve imzalayıp yükleyin.
-                </p>
-                <div>
-                  <label className="block text-sm font-medium mb-2">Doldurulmuş Üyelik Formu (PDF) *</label>
-                  <input
-                    type="file"
-                    accept=".pdf"
-                    onChange={(e) => handleFileChange(e, 'membershipForm')}
-                    required
-                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
-                  />
-                  {formData.membershipForm && (
-                    <p className="text-sm text-green-600 mt-1">✓ {formData.membershipForm.name}</p>
-                  )}
-                </div>
+
+                {/* Klasik manuel yükleme (alternatif) */}
+                <details className="bg-white border border-gray-200 rounded-lg p-3">
+                  <summary className="cursor-pointer text-sm font-medium text-gray-700 hover:text-gray-900">
+                    📎 Yine de manuel yüklemek istiyorum
+                  </summary>
+                  <div className="mt-3 space-y-2">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={downloadMembershipForm}
+                        className="text-blue-600 hover:text-blue-800 text-sm font-medium underline"
+                      >
+                        📄 Boş Formu İndir
+                      </button>
+                      <span className="text-xs text-gray-500">
+                        — Yazdırıp doldurup, taradıktan sonra yükleyin
+                      </span>
+                    </div>
+                    <input
+                      type="file"
+                      accept=".pdf"
+                      onChange={(e) => handleFileChange(e, 'membershipForm')}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
+                    />
+                  </div>
+                </details>
+
+                {formData.membershipForm && (
+                  <p className="text-sm text-green-700 mt-2 font-medium">
+                    ✓ Yüklenen form: {formData.membershipForm.name}
+                  </p>
+                )}
               </div>
 
               {/* Mezuniyet Belgesi */}
               <div className="border rounded-lg p-4 bg-green-50">
-                <h4 className="text-md font-medium text-green-900 mb-3">2. Mezuniyet Belgesi *</h4>
-                <p className="text-sm text-green-700 mb-3">
+                <div className="flex items-center justify-between mb-3">
+                  <h4 className="text-md font-medium text-green-900">2. Mezuniyet Belgesi *</h4>
+                  <a
+                    href="https://www.turkiye.gov.tr/yuksekogretim-mezun-belgesi-sorgulama"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-green-700 hover:text-green-900 text-sm font-medium underline"
+                  >
+                    🔗 e-Devlet'ten Al
+                  </a>
+                </div>
+                <p className="text-sm text-green-700 mb-2">
                   İstanbul Bilgi Üniversitesi'nden aldığınız mezuniyet belgenizi yükleyin.
                 </p>
+                <div className="bg-white border border-green-200 rounded-md p-3 mb-3">
+                  <p className="text-sm text-green-900">
+                    <strong>Mezuniyet belgenize hızlıca ulaşmak ister misiniz?</strong>
+                  </p>
+                  <p className="text-sm text-green-800 mt-1">
+                    e-Devlet üzerinden “Yükseköğretim Mezun Belgesi Sorgulama” hizmetini kullanarak
+                    belgenizi indirebilirsiniz:&nbsp;
+                    <a
+                      href="https://www.turkiye.gov.tr/yuksekogretim-mezun-belgesi-sorgulama"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-blue-600 hover:text-blue-800 underline font-medium"
+                    >
+                      turkiye.gov.tr/yuksekogretim-mezun-belgesi-sorgulama
+                    </a>
+                  </p>
+                </div>
                 <div>
                   <label className="block text-sm font-medium mb-2">Mezuniyet Belgesi (PDF) *</label>
                   <input
@@ -1114,19 +1448,21 @@ const QuickOnboardingForm: React.FC = () => {
             <button
               type="submit"
               disabled={
-                loading || 
-                !formData.membershipForm || 
+                loading ||
+                !formData.membershipForm ||
                 !formData.diplomaDocument ||
                 !formData.kvkkAccepted ||
                 !formData.termsConditionsAccepted ||
-                !formData.privacyPolicyAccepted
+                !formData.privacyPolicyAccepted ||
+                !formData.membershipDuesAccepted
               }
               className="bg-blue-600 hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed text-white font-medium py-3 px-8 rounded-md transition-colors shadow-lg"
             >
               {loading ? 'Gönderiliyor...' : 'Başvuruyu Gönder'}
             </button>
-            {(!formData.membershipForm || !formData.diplomaDocument || 
-              !formData.kvkkAccepted || !formData.termsConditionsAccepted || !formData.privacyPolicyAccepted) && (
+            {(!formData.membershipForm || !formData.diplomaDocument ||
+              !formData.kvkkAccepted || !formData.termsConditionsAccepted ||
+              !formData.privacyPolicyAccepted || !formData.membershipDuesAccepted) && (
               <div className="mt-4 text-center space-y-1">
                 {(!formData.membershipForm || !formData.diplomaDocument) && (
                   <p className="text-sm text-red-600">
@@ -1136,6 +1472,11 @@ const QuickOnboardingForm: React.FC = () => {
                 {(!formData.kvkkAccepted || !formData.termsConditionsAccepted || !formData.privacyPolicyAccepted) && (
                   <p className="text-sm text-red-600">
                     ⚠️ Tüm yasal metinleri okuyup kabul etmeniz gerekiyor
+                  </p>
+                )}
+                {!formData.membershipDuesAccepted && (
+                  <p className="text-sm text-red-600">
+                    ⚠️ Üyelik şartları ve 1.000 TL aidat taahhüdünü kabul etmelisiniz
                   </p>
                 )}
               </div>

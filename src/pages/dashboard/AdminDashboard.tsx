@@ -131,6 +131,15 @@ const AdminDashboard: React.FC = () => {
   const [referenceListModalData, setReferenceListModalData] = useState<ReferenceAlumni[] | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [adminNotes, setAdminNotes] = useState('');
+  /** Detay modal'ında "Referans Bilgileri" bölümünün açık/kapalı durumu (varsayılan kapalı). */
+  const [showReferencesPanel, setShowReferencesPanel] = useState(false);
+
+  // Modal kapanırken veya başka bir başvuru açılırken referans panelini sıfırla
+  useEffect(() => {
+    if (!modalData.alumni || modalData.type !== 'view') {
+      setShowReferencesPanel(false);
+    }
+  }, [modalData.alumni, modalData.type]);
   const [filter, setFilter] = useState('all');
   const [searchTerm, setSearchTerm] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -1447,7 +1456,29 @@ const AdminDashboard: React.FC = () => {
                       >
                         Görüntüle
                       </Button>
-                      
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={() => {
+                          setAdminNotes('');
+                          setModalData({ alumni, type: 'approve' });
+                        }}
+                        className="bg-green-600 hover:bg-green-700 text-white"
+                      >
+                        ✓ Onayla
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setRejectReason('');
+                          setAdminNotes('');
+                          setModalData({ alumni, type: 'reject' });
+                        }}
+                        className="border-red-300 text-red-600 hover:bg-red-50"
+                      >
+                        ✗ Reddet
+                      </Button>
                     </div>
                   </div>
                 </div>
@@ -1547,69 +1578,106 @@ const AdminDashboard: React.FC = () => {
                         </div>
                       )}
 
-                      {modalData.alumni.reference_member_ids && modalData.alumni.reference_member_ids.length > 0 && (
-                        <div className="bg-gradient-to-br from-amber-50 to-yellow-50 rounded-xl p-5 border border-amber-200">
-                          <h4 className="text-lg font-semibold text-amber-900 mb-4 flex items-center">
-                            👥 Referans Bilgileri
-                          </h4>
-                          <div className="space-y-4">
-                            <div className="bg-white rounded-lg p-4 border border-amber-100">
-                              <div className="flex items-center justify-between mb-3">
-                                <div className="flex items-center space-x-2">
-                                  <div className="w-10 h-10 rounded-full bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center">
-                                    <span className="text-white font-bold">
-                                      {Array.isArray(modalData.alumni.reference_member_ids) 
-                                        ? modalData.alumni.reference_member_ids.length 
-                                        : modalData.alumni.reference_member_ids ? 1 : 0}
-                                    </span>
-                                  </div>
-                                  <div>
-                                    <p className="text-sm font-semibold text-gray-900">Referans Sayısı</p>
-                                    <p className="text-xs text-gray-500">Aktif referans üyeleri</p>
-                                  </div>
+                      {modalData.alumni.reference_member_ids && modalData.alumni.reference_member_ids.length > 0 && (() => {
+                        // Referans sayısını header'da hızlıca göstermek için bir kez hesapla
+                        const refCount = Array.isArray(modalData.alumni.reference_member_ids)
+                          ? modalData.alumni.reference_member_ids.length
+                          : (typeof modalData.alumni.reference_member_ids === 'string'
+                              ? (() => {
+                                  try {
+                                    const parsed = JSON.parse(modalData.alumni.reference_member_ids as string);
+                                    return Array.isArray(parsed) ? parsed.length : 0;
+                                  } catch {
+                                    return (modalData.alumni!.reference_member_ids as string)
+                                      .split(',').map(s => s.trim()).filter(Boolean).length;
+                                  }
+                                })()
+                              : 0);
+
+                        return (
+                          <div className="bg-gradient-to-br from-amber-50 to-yellow-50 rounded-xl border border-amber-200 overflow-hidden">
+                            {/* Tıklanabilir başlık (toggle) */}
+                            <button
+                              type="button"
+                              onClick={() => setShowReferencesPanel(prev => !prev)}
+                              aria-expanded={showReferencesPanel}
+                              aria-controls="admin-references-panel"
+                              className="w-full flex items-center justify-between p-5 hover:bg-amber-100/40 transition-colors focus:outline-none focus:ring-2 focus:ring-amber-400"
+                            >
+                              <div className="flex items-center gap-3">
+                                <div className="w-10 h-10 rounded-full bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center shadow-sm">
+                                  <span className="text-white font-bold">{refCount}</span>
                                 </div>
-                                <Button
-                                  variant="primary"
-                                  size="sm"
-                                  onClick={() => modalData.alumni && handleViewReferences(modalData.alumni)}
-                                  className="bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-white flex items-center"
-                                >
-                                  <svg className="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                                  </svg>
-                                  Detayları Gör
-                                </Button>
-                              </div>
-                              <div className="border-t border-gray-100 pt-3">
-                                <p className="text-xs text-gray-600 mb-2 font-medium">Referans Member ID'leri:</p>
-                                <div className="space-y-1">
-                                  {(() => {
-                                    let refs: string[] = [];
-                                    if (Array.isArray(modalData.alumni.reference_member_ids)) {
-                                      refs = modalData.alumni.reference_member_ids;
-                                    } else if (typeof modalData.alumni.reference_member_ids === 'string') {
-                                      try {
-                                        refs = JSON.parse(modalData.alumni.reference_member_ids);
-                                      } catch (e) {
-                                        refs = modalData.alumni.reference_member_ids.split(',').map((id: string) => id.trim());
-                                      }
-                                    }
-                                    return refs.map((refId: string, index: number) => (
-                                      <div key={index} className="flex items-center space-x-2 text-xs bg-gray-50 rounded px-3 py-2">
-                                        <span className="w-5 h-5 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center font-semibold text-[10px]">
-                                          {index + 1}
-                                        </span>
-                                        <code className="text-gray-700 font-mono">{refId}</code>
-                                      </div>
-                                    ));
-                                  })()}
+                                <div className="text-left">
+                                  <h4 className="text-lg font-semibold text-amber-900 flex items-center">
+                                    👥 Referans Bilgileri
+                                  </h4>
+                                  <p className="text-xs text-amber-700">
+                                    {refCount} referans üye • detayları görmek için tıklayın
+                                  </p>
                                 </div>
                               </div>
-                            </div>
+                              <span className="text-amber-700 text-2xl leading-none select-none transition-transform duration-200"
+                                style={{ transform: showReferencesPanel ? 'rotate(180deg)' : 'rotate(0deg)' }}
+                              >
+                                ⌃
+                              </span>
+                            </button>
+
+                            {/* Açılır içerik */}
+                            {showReferencesPanel && (
+                              <div id="admin-references-panel" className="px-5 pb-5">
+                                <div className="bg-white rounded-lg p-4 border border-amber-100">
+                                  <div className="flex items-center justify-between mb-3">
+                                    <div>
+                                      <p className="text-sm font-semibold text-gray-900">Referans Listesi</p>
+                                      <p className="text-xs text-gray-500">Aktif referans üyeleri</p>
+                                    </div>
+                                    <Button
+                                      variant="primary"
+                                      size="sm"
+                                      onClick={() => modalData.alumni && handleViewReferences(modalData.alumni)}
+                                      className="bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-white flex items-center"
+                                    >
+                                      <svg className="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                                      </svg>
+                                      Detayları Gör
+                                    </Button>
+                                  </div>
+                                  <div className="border-t border-gray-100 pt-3">
+                                    <p className="text-xs text-gray-600 mb-2 font-medium">Referans Member ID'leri:</p>
+                                    <div className="space-y-1">
+                                      {(() => {
+                                        let refs: string[] = [];
+                                        if (Array.isArray(modalData.alumni!.reference_member_ids)) {
+                                          refs = modalData.alumni!.reference_member_ids as string[];
+                                        } else if (typeof modalData.alumni!.reference_member_ids === 'string') {
+                                          try {
+                                            refs = JSON.parse(modalData.alumni!.reference_member_ids as string);
+                                          } catch (e) {
+                                            refs = (modalData.alumni!.reference_member_ids as string)
+                                              .split(',').map((id: string) => id.trim());
+                                          }
+                                        }
+                                        return refs.map((refId: string, index: number) => (
+                                          <div key={index} className="flex items-center space-x-2 text-xs bg-gray-50 rounded px-3 py-2">
+                                            <span className="w-5 h-5 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center font-semibold text-[10px]">
+                                              {index + 1}
+                                            </span>
+                                            <code className="text-gray-700 font-mono">{refId}</code>
+                                          </div>
+                                        ));
+                                      })()}
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
+                            )}
                           </div>
-                        </div>
-                      )}
+                        );
+                      })()}
                     </div>
 
                     <div className="space-y-4">
@@ -1834,45 +1902,137 @@ const AdminDashboard: React.FC = () => {
                       alumniName={`${modalData.alumni.first_name} ${modalData.alumni.last_name}`}
                     />
                   </div>
+
+                  {/* Action Footer — onay / reddet */}
+                  <div className="mt-6 pt-6 border-t border-gray-200 flex flex-col sm:flex-row items-center justify-between gap-3">
+                    <Button
+                      variant="ghost"
+                      onClick={() => setModalData({ alumni: null, type: null })}
+                    >
+                      Kapat
+                    </Button>
+                    <div className="flex items-center gap-2 w-full sm:w-auto">
+                      <Button
+                        variant="outline"
+                        onClick={() => {
+                          setRejectReason('');
+                          setAdminNotes('');
+                          setModalData({ alumni: modalData.alumni, type: 'reject' });
+                        }}
+                        className="border-red-300 text-red-600 hover:bg-red-50 flex-1 sm:flex-none"
+                      >
+                        ✗ Reddet
+                      </Button>
+                      <Button
+                        variant="primary"
+                        onClick={() => {
+                          setAdminNotes('');
+                          setModalData({ alumni: modalData.alumni, type: 'approve' });
+                        }}
+                        className="bg-green-600 hover:bg-green-700 text-white flex-1 sm:flex-none"
+                      >
+                        ✓ Onayla
+                      </Button>
+                    </div>
+                  </div>
                 </div>
               </div>
             )}
 
             {modalData.alumni && modalData.type === 'approve' && (
               <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-                <div className="bg-white/95 backdrop-blur-sm rounded-2xl shadow-2xl border border-white/50 p-8 max-w-md w-full">
-              <div className="flex justify-between items-center mb-4">
-                <h3 className="text-lg font-semibold">Mezunu Onayla</h3>
-                <Button
-                  variant="ghost"
-                  onClick={() => setModalData({ alumni: null, type: null })}
-                >
-                  <X className="h-5 w-5" />
-                </Button>
+                <div className="bg-white/95 backdrop-blur-sm rounded-2xl shadow-2xl border border-white/50 p-8 max-w-lg w-full">
+                  <div className="flex justify-between items-center mb-6">
+                    <h3 className="text-xl font-semibold text-green-700">✅ Mezunu Onayla</h3>
+                    <Button
+                      variant="ghost"
+                      onClick={() => {
+                        setModalData({ alumni: null, type: null });
+                        setAdminNotes('');
+                      }}
+                    >
+                      <X className="h-5 w-5" />
+                    </Button>
+                  </div>
+
+                  <div className="space-y-4">
+                    <div className="bg-green-50 border border-green-200 rounded-lg p-4">
+                      <p className="text-gray-800 font-medium">
+                        <strong>{modalData.alumni.first_name} {modalData.alumni.last_name}</strong>
+                        {' '}adlı mezunun başvurusunu onaylıyorsunuz.
+                      </p>
+                      <p className="text-sm text-green-700 mt-1">
+                        Üyelik aktif hale gelecek ve mezuna bildirim e-postası gönderilecektir.
+                      </p>
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-2">
+                        📝 Admin Notu <span className="text-gray-400 font-normal">(isteğe bağlı)</span>
+                      </label>
+                      <textarea
+                        value={adminNotes}
+                        onChange={(e) => setAdminNotes(e.target.value.slice(0, 500))}
+                        placeholder="Onayla ilgili açıklama, mezuna iletilecek bir mesaj veya iç dokümantasyon notu..."
+                        className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500 min-h-[100px] resize-y"
+                        maxLength={500}
+                      />
+                      <div className="flex items-center justify-between mt-1">
+                        <p className="text-xs text-gray-500">
+                          Bu not admin geçmişinde saklanır ve diğer adminler tarafından görülebilir.
+                        </p>
+                        <span className="text-xs text-gray-400">{adminNotes.length}/500</span>
+                      </div>
+                    </div>
+
+                    {/* Hızlı not şablonları */}
+                    <div>
+                      <p className="text-xs font-medium text-gray-600 mb-2">Hızlı şablonlar:</p>
+                      <div className="flex flex-wrap gap-2">
+                        {[
+                          'Tüm belgeler eksiksiz, başvuru onaylandı.',
+                          'Referans doğrulandı, onaylandı.',
+                          'Standart üyelik başvurusu, onaylandı.',
+                          'Eksik bilgiler tamamlandı, onaylandı.'
+                        ].map((tpl) => (
+                          <button
+                            key={tpl}
+                            type="button"
+                            onClick={() => setAdminNotes(tpl)}
+                            className="text-xs px-2 py-1 bg-gray-100 hover:bg-green-100 hover:text-green-800 text-gray-700 rounded-md border border-gray-200 transition-colors"
+                          >
+                            {tpl}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end space-x-2 mt-6 pt-4 border-t border-gray-200">
+                    <Button
+                      variant="outline"
+                      onClick={() => {
+                        setModalData({ alumni: null, type: null });
+                        setAdminNotes('');
+                      }}
+                    >
+                      İptal
+                    </Button>
+                    <Button
+                      variant="primary"
+                      onClick={() => {
+                        approveAlumni(modalData.alumni!.id, 'regular', adminNotes || undefined);
+                        setAdminNotes('');
+                      }}
+                      disabled={actionLoading === modalData.alumni.id}
+                      className="bg-green-600 hover:bg-green-700 text-white"
+                    >
+                      {actionLoading === modalData.alumni.id ? '⏳ Onaylanıyor...' : '✅ Onayla'}
+                    </Button>
+                  </div>
+                </div>
               </div>
-              
-              <p className="text-gray-600 mb-4">
-                <strong>{modalData.alumni.first_name} {modalData.alumni.last_name}</strong> adlı mezunu onaylamak istediğinizden emin misiniz?
-              </p>
-              
-              <div className="flex justify-end space-x-2">
-                <Button
-                  variant="outline"
-                  onClick={() => setModalData({ alumni: null, type: null })}
-                >
-                  İptal
-                </Button>
-                <Button
-                  variant="primary"
-                  onClick={() => approveAlumni(modalData.alumni!.id)}
-                  disabled={actionLoading === modalData.alumni.id}
-                >
-                  Onayla
-                </Button>
-              </div>
-            </div>
-          </div>
-        )}
+            )}
 
             {modalData.alumni && modalData.type === 'reject' && (
               <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">

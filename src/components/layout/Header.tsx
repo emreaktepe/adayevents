@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Menu, X, ChevronDown, User, LogOut, Shield, Home, Newspaper, Calendar, Users, Briefcase, MessageSquare, Info } from 'lucide-react';
+import { Menu, X, ChevronDown, User, LogOut, Shield, Home, Newspaper, Calendar, Users, Briefcase, MessageSquare, Info, BookOpen } from 'lucide-react';
 import Button from '../ui/Button';
 import Avatar from '../ui/Avatar';
 import { useAuth } from '../../hooks/useAuth.jsx';
@@ -228,6 +228,21 @@ const Header: React.FC = () => {
                       })}
                     </div>
 
+                    {/* Kaynaklar */}
+                    <div className="border-t border-gray-100 py-2">
+                      <Link
+                        to="/kurumsal/mezun-el-kitabi"
+                        className="flex items-center px-4 py-2 text-sm text-gray-700 hover:bg-red-50 hover:text-[#E30613] transition-colors"
+                        onClick={() => setUserMenuOpen(false)}
+                      >
+                        <BookOpen className="h-4 w-4 mr-3 text-[#E30613]" />
+                        <div>
+                          <div className="font-medium">Mezun El Kitabı</div>
+                          <div className="text-xs text-gray-500">Kurumsal rehberi görüntüle</div>
+                        </div>
+                      </Link>
+                    </div>
+
                     {/* Logout */}
                     <div className="border-t border-gray-100 pt-2">
                       <button
@@ -289,6 +304,24 @@ const Header: React.FC = () => {
                   </Link>
                 );
               })}
+
+              {/* Mobile Kaynaklar - Mezun El Kitabı (herkese açık) */}
+              <div className="pt-2 border-t border-white/20">
+                <div className="text-xs font-semibold text-white/70 uppercase tracking-wider px-3 py-2">
+                  Kaynaklar
+                </div>
+                <Link
+                  to="/kurumsal/mezun-el-kitabi"
+                  className="flex items-center px-6 py-2 text-sm text-white/90 hover:text-white hover:bg-white/10 rounded-lg transition-colors"
+                  onClick={() => setMobileMenuOpen(false)}
+                >
+                  <BookOpen className="h-4 w-4 mr-3 text-white/70" />
+                  <div>
+                    <div className="font-medium">Mezun El Kitabı</div>
+                    <div className="text-xs text-white/60">Kurumsal rehberi görüntüle</div>
+                  </div>
+                </Link>
+              </div>
 
               {/* Mobile Dashboard Links */}
               {user && (

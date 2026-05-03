@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import { buildPublicUrl, getPublicAppUrl } from '../lib/appUrl';
 
 export interface EmailRecipient {
   id: string;
@@ -392,7 +393,7 @@ class EmailService {
         <div style="max-width:600px; margin:0 auto; padding:24px;">
           <div style="background:#ffffff; border:1px solid #e5e7eb; border-radius:18px; overflow:hidden; box-shadow:0 12px 30px rgba(0, 58, 112, 0.10);">
           <div style="background:linear-gradient(135deg, #E30613 0%, #003A70 100%); padding:28px; color:#ffffff;">
-            <img src="https://bilgimezun.com/logo.jpg" alt="Bilgi Mezun Derneği" style="height:56px; width:auto; margin-bottom:16px; border-radius:12px; background:#ffffff; padding:6px;" />
+            <img src="https://www.bilgimezun.com.tr/logolar/bilgimezunhtag.jpeg" alt="Bilgi Mezun Derneği" width="155" style="width:155px; max-width:155px; height:auto; margin-bottom:16px; border-radius:12px; background:#ffffff; padding:6px; display:block;" />
             <p style="margin:0 0 10px; color:#E6EEF5; font-size:13px; font-weight:700; letter-spacing:.04em;">${icon} ${headerTitle}</p>
             <h1 style="margin:0; color:#ffffff; font-size:26px; line-height:1.25; font-weight:800;">${eventTitle}</h1>
           </div>
@@ -441,7 +442,7 @@ class EmailService {
             ` : ''}
 
             <div style="text-align:center; margin:32px 0 28px;">
-              <a href="https://bilgimezun.com/events" 
+              <a href="${buildPublicUrl('/events')}" 
                  style="display:inline-block; background:#E30613; color:#ffffff; padding:15px 32px; text-decoration:none; border-radius:12px; font-weight:800; font-size:15px; box-shadow:0 8px 18px rgba(227, 6, 19, 0.22);">
                 🔗 Etkinlikleri Görüntüle
               </a>
@@ -453,7 +454,7 @@ class EmailService {
             <p style="margin:0 0 8px;">Bu e-posta Bilgi Mezun Derneği tarafından gönderilmiştir.</p>
             <p style="margin:0;">
               📧 <a href="mailto:info@bilgimezun.com.tr" style="color:#ffffff; text-decoration:none;">info@bilgimezun.com.tr</a> |
-              🌐 <a href="https://bilgimezun.com" style="color:#ffffff; text-decoration:none;">bilgimezun.com</a>
+              🌐 <a href="${getPublicAppUrl()}" style="color:#ffffff; text-decoration:none;">bilgimezun.com.tr</a>
             </p>
           </div>
           </div>
@@ -503,7 +504,7 @@ class EmailService {
       content += `📝 Açıklama: ${event.description}\n`;
     }
 
-    content += `\n🔗 Etkinlikleri görüntülemek için: https://bilgimezun.com/events\n\n`;
+    content += `\n🔗 Etkinlikleri görüntülemek için: ${buildPublicUrl('/events')}\n\n`;
     content += `Bu e-posta Bilgi Mezun Derneği tarafından gönderilmiştir.\n`;
     content += `Sorularınız için: info@bilgimezun.com.tr`;
 
@@ -548,7 +549,9 @@ class EmailService {
   }
 
   private getOnboardingTemplate(payload: OnboardingEmailPayload) {
-    const baseUrl = typeof window !== 'undefined' ? window.location.origin : 'https://bilgimezun.com';
+    // Tarayıcı origin'i değil, public app URL helper'ı kullanıyoruz —
+    // mailler localhost'tan gönderilse bile linkler her zaman production'ı gösterir.
+    const baseUrl = getPublicAppUrl();
     const templates = {
       registration_started: {
         subject: 'Bilgi Mezun üyelik başvurunuz başladı',
@@ -670,7 +673,7 @@ class EmailService {
         <div style="max-width:600px; margin:0 auto; padding:24px;">
           <div style="background:white; border-radius:18px; overflow:hidden; border:1px solid #e5e7eb; box-shadow:0 12px 30px rgba(0,58,112,0.10);">
             <div style="background:linear-gradient(135deg, #E30613 0%, #003A70 100%); padding:28px; color:white;">
-              <img src="https://bilgimezun.com/logo.jpg" alt="Bilgi Mezun Derneği" style="height:56px; width:auto; margin-bottom:16px; border-radius:12px; background:#ffffff; padding:6px;" />
+              <img src="https://www.bilgimezun.com.tr/logolar/bilgimezunhtag.jpeg" alt="Bilgi Mezun Derneği" width="155" style="width:155px; max-width:155px; height:auto; margin-bottom:16px; border-radius:12px; background:#ffffff; padding:6px; display:block;" />
               <p style="margin:0 0 8px; color:#F9F1D3; font-size:12px; font-weight:700; letter-spacing:.08em; text-transform:uppercase;">${template.eyebrow}</p>
               <h1 style="margin:0; font-size:24px; line-height:1.25; color:white;">${template.title}</h1>
             </div>
@@ -761,9 +764,9 @@ class EmailService {
       content += `📝 Açıklama: ${event.description}\n`;
     }
 
-    content += `\n🔗 Etkinlikleri görüntülemek için: https://bilgimezun.com/events\n\n`;
+    content += `\n🔗 Etkinlikleri görüntülemek için: ${buildPublicUrl('/events')}\n\n`;
     content += `Bu e-posta Bilgi Mezun Derneği tarafından gönderilmiştir.\n`;
-    content += `Sorularınız için: info@bilgimezun.com`;
+    content += `Sorularınız için: info@bilgimezun.com.tr`;
 
     return content;
   }

@@ -32,6 +32,7 @@ Mezun bilgilerini içerir. Ana profil tablosu.
 ### Communication_Preferences
 Alumni directory görünürlük ayarları ve iletişim tercihleri:
 - `alumni_directory_visible`: Mezun dizininde görünür olup olmadığı
+- `directory_opt_out_at`: Kütüphaneden son çıkış zamanı; çıkış yapan kullanıcı 7 gün boyunca tekrar görünür olamaz (kötüye kullanım önleme)
 - `contact_info_visible`: İletişim bilgilerinin görünür olup olmadığı
 - `email_notifications`: E-posta bildirimlerini almak isteyip istemediği
 

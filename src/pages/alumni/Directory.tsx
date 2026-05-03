@@ -4,11 +4,33 @@ import { supabase } from '../../lib/supabase';
 import { Alumni, CommunicationPreference } from '../../types/alumni';
 // @ts-expect-error - Legacy JSX hook without TypeScript types
 import { useAuth } from '../../hooks/useAuth.jsx';
-import { MapPin, Briefcase, GraduationCap, Mail, Phone, Users, Eye, EyeOff } from 'lucide-react';
+import { MapPin, Briefcase, GraduationCap, Mail, Phone, Users, Eye, EyeOff, Lock } from 'lucide-react';
 
 interface AlumniWithPreferences extends Omit<Alumni, 'communication_preferences'> {
   communication_preferences?: CommunicationPreference;
 }
+
+// Kütüphaneden çıkıştan sonra tekrar görünürlüğün açılabilmesi için
+// beklenmesi gereken süre. Spam-toggle davranışını engellemek için.
+const DIRECTORY_OPT_OUT_LOCK_DAYS = 7;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+const getOptOutLockRemainingMs = (optOutAt?: string | null): number => {
+  if (!optOutAt) return 0;
+  const lockUntil = new Date(optOutAt).getTime() + DIRECTORY_OPT_OUT_LOCK_DAYS * MS_PER_DAY;
+  const remaining = lockUntil - Date.now();
+  return remaining > 0 ? remaining : 0;
+};
+
+const formatRemainingLock = (ms: number): string => {
+  if (ms <= 0) return '';
+  const totalMinutes = Math.ceil(ms / (60 * 1000));
+  if (totalMinutes < 60) return `${totalMinutes} dakika`;
+  const totalHours = Math.ceil(ms / (60 * 60 * 1000));
+  if (totalHours < 24) return `${totalHours} saat`;
+  const days = Math.ceil(ms / MS_PER_DAY);
+  return `${days} gün`;
+};
 
 const Directory: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
@@ -20,8 +42,13 @@ const Directory: React.FC = () => {
   const [departments, setDepartments] = useState<string[]>(['all']);
   const [years, setYears] = useState<string[]>(['all']);
   const [currentUserVisible, setCurrentUserVisible] = useState<boolean>(false);
+  const [optOutAt, setOptOutAt] = useState<string | null>(null);
+  const [lockMessage, setLockMessage] = useState<string | null>(null);
   const { user } = useAuth();
   const navigate = useNavigate();
+
+  const lockRemainingMs = getOptOutLockRemainingMs(optOutAt);
+  const isLocked = lockRemainingMs > 0 && !currentUserVisible;
 
   // Load alumni data
   useEffect(() => {
@@ -50,6 +77,7 @@ const Directory: React.FC = () => {
 
           // Set current user visibility based on preferences
           setCurrentUserVisible(currentUserPrefs?.alumni_directory_visible === true);
+          setOptOutAt(currentUserPrefs?.directory_opt_out_at ?? null);
         }
       }
 
@@ -134,6 +162,21 @@ const Directory: React.FC = () => {
   const toggleDirectoryVisibility = async () => {
     if (!user) return;
 
+    setLockMessage(null);
+    const newVisibility = !currentUserVisible;
+
+    // Tekrar görünür olmaya çalışıyorsa ve kilit süresi dolmadıysa engelle
+    if (newVisibility) {
+      const remaining = getOptOutLockRemainingMs(optOutAt);
+      if (remaining > 0) {
+        setLockMessage(
+          `Kütüphaneden çıkış yaptıktan sonra ${DIRECTORY_OPT_OUT_LOCK_DAYS} gün boyunca tekrar görünür olunamaz. ` +
+          `Kalan süre: ${formatRemainingLock(remaining)}.`
+        );
+        return;
+      }
+    }
+
     try {
       // Get current alumni record
       const { data: alumniData } = await supabase
@@ -151,13 +194,17 @@ const Directory: React.FC = () => {
         .eq('user_id', user.id)
         .single();
 
-      const newVisibility = !currentUserVisible;
+      // Çıkış yapılıyorsa kilit zamanını ayarla; tekrar girişte temizle
+      const nextOptOutAt = newVisibility ? null : new Date().toISOString();
 
       if (existingPrefs) {
         // Update existing communication preferences
         await supabase
           .from('communication_preferences')
-          .update({ alumni_directory_visible: newVisibility })
+          .update({
+            alumni_directory_visible: newVisibility,
+            directory_opt_out_at: nextOptOutAt,
+          })
           .eq('user_id', user.id);
       } else {
         // Create new communication preferences record
@@ -167,6 +214,7 @@ const Directory: React.FC = () => {
             user_id: user.id,
             alumni_id: alumniData.id,
             alumni_directory_visible: newVisibility,
+            directory_opt_out_at: nextOptOutAt,
             email_notifications: true,
             sms_notifications: false,
             newsletter_subscription: true,
@@ -184,7 +232,8 @@ const Directory: React.FC = () => {
       }
 
       setCurrentUserVisible(newVisibility);
-      
+      setOptOutAt(nextOptOutAt);
+
       // Reload alumni data to reflect changes
       if (newVisibility) {
         loadAlumniData();
@@ -197,6 +246,7 @@ const Directory: React.FC = () => {
 
   // Show message if user hasn't opted in to directory visibility
   if (!loading && !currentUserVisible) {
+    const remainingLabel = isLocked ? formatRemainingLock(lockRemainingMs) : '';
     return (
       <div className="max-w-4xl mx-auto py-12 px-4 sm:px-6 lg:px-8">
         <div className="text-center">
@@ -204,17 +254,43 @@ const Directory: React.FC = () => {
           <h1 className="mt-4 text-3xl font-extrabold text-gray-900">
             Alumni Kütüphanesi
           </h1>
-          <div className="mt-4 p-6 bg-yellow-50 border border-yellow-200 rounded-lg">
-            <h3 className="text-lg font-medium text-yellow-800 mb-2">
-              Alumni Kütüphanesinde Görünür Ol
-            </h3>
-            <p className="text-yellow-700 mb-2">
-              Profilinizi alumni kütüphanesinde diğer mezunlara göstermek için izin vermeniz gerekiyor.
-            </p>
-            <p className="text-sm text-yellow-600">
-              💡 "Yayınlanmayı kabul et ki yayınlananları göresin" prensibi ile çalışır.
-            </p>
-          </div>
+
+          {isLocked ? (
+            <div className="mt-4 p-6 bg-red-50 border border-red-200 rounded-lg">
+              <div className="flex items-center justify-center mb-2">
+                <Lock className="h-6 w-6 text-red-600 mr-2" />
+                <h3 className="text-lg font-medium text-red-800">
+                  Görünürlük Kilitli
+                </h3>
+              </div>
+              <p className="text-red-700 mb-2">
+                Kütüphaneden çıkış yaptınız. Sık değişiklik yapılmasını
+                önlemek için {DIRECTORY_OPT_OUT_LOCK_DAYS} gün boyunca tekrar görünür olamazsınız.
+              </p>
+              <p className="text-sm text-red-600">
+                Kalan süre: <strong>{remainingLabel}</strong>
+              </p>
+            </div>
+          ) : (
+            <div className="mt-4 p-6 bg-yellow-50 border border-yellow-200 rounded-lg">
+              <h3 className="text-lg font-medium text-yellow-800 mb-2">
+                Alumni Kütüphanesinde Görünür Ol
+              </h3>
+              <p className="text-yellow-700 mb-2">
+                Profilinizi alumni kütüphanesinde diğer mezunlara göstermek için izin vermeniz gerekiyor.
+              </p>
+              <p className="text-sm text-yellow-600">
+                "Yayınlanmayı kabul et ki yayınlananları göresin" prensibi ile çalışır.
+              </p>
+            </div>
+          )}
+
+          {lockMessage && (
+            <div className="mt-4 p-3 bg-red-50 border border-red-200 rounded-md text-sm text-red-700">
+              {lockMessage}
+            </div>
+          )}
+
           <div className="mt-8 flex justify-center space-x-4">
             <button
               onClick={() => navigate('/dashboard?tab=profile')}
@@ -225,10 +301,25 @@ const Directory: React.FC = () => {
             </button>
             <button
               onClick={toggleDirectoryVisibility}
-              className="inline-flex items-center px-6 py-3 border border-gray-300 text-base font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500"
+              disabled={isLocked}
+              className={`inline-flex items-center px-6 py-3 border text-base font-medium rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 ${
+                isLocked
+                  ? 'border-gray-200 text-gray-400 bg-gray-100 cursor-not-allowed'
+                  : 'border-gray-300 text-gray-700 bg-white hover:bg-gray-50'
+              }`}
+              title={isLocked ? `Kilit kalkana kadar: ${remainingLabel}` : undefined}
             >
-              <Eye className="mr-2 h-5 w-5" />
-              Hızlı Aktif Et
+              {isLocked ? (
+                <>
+                  <Lock className="mr-2 h-5 w-5" />
+                  {remainingLabel} Sonra Aktif Edilebilir
+                </>
+              ) : (
+                <>
+                  <Eye className="mr-2 h-5 w-5" />
+                  Hızlı Aktif Et
+                </>
+              )}
             </button>
           </div>
         </div>
@@ -278,7 +369,16 @@ const Directory: React.FC = () => {
             {filteredAlumni.length} alumni görüntüleniyor
           </span>
           <button
-            onClick={toggleDirectoryVisibility}
+            onClick={() => {
+              if (currentUserVisible) {
+                const ok = window.confirm(
+                  `Kütüphaneden çıkmak istediğinize emin misiniz?\n\n` +
+                  `Çıkış yaptıktan sonra ${DIRECTORY_OPT_OUT_LOCK_DAYS} gün boyunca tekrar görünür olamazsınız.`
+                );
+                if (!ok) return;
+              }
+              toggleDirectoryVisibility();
+            }}
             className="inline-flex items-center text-sm text-indigo-600 hover:text-indigo-500"
           >
             {currentUserVisible ? (
@@ -294,6 +394,11 @@ const Directory: React.FC = () => {
             )}
           </button>
         </div>
+        {lockMessage && (
+          <div className="mt-3 mx-auto max-w-xl p-3 bg-red-50 border border-red-200 rounded-md text-sm text-red-700">
+            {lockMessage}
+          </div>
+        )}
       </div>
 
       {/* Search and filters */}

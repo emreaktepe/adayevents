@@ -727,7 +727,7 @@ const PendingApproval: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <p className="text-sm font-medium text-gray-900">E-posta</p>
-                  <a href="mailto:info@bilgimezun.com" className="text-sm text-blue-600 hover:underline">info@bilgimezun.com</a>
+                  <a href="mailto:info@bilgimezun.com.tr" className="text-sm text-blue-600 hover:underline">info@bilgimezun.com.tr</a>
                 </div>
                 <div>
                   <p className="text-sm font-medium text-gray-900">Telefon</p>

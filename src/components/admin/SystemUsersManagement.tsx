@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { adminService, SystemUser, UserFilters } from '../../services/adminService';
+import { buildPublicUrl } from '../../lib/appUrl';
 import Badge from '../ui/Badge';
 import Button from '../ui/Button';
 import Loading from '../ui/Loading';
@@ -108,21 +109,21 @@ const SystemUsersManagement: React.FC<SystemUsersManagementProps> = () => {
       title: 'E-posta doğrulama adımı bekliyor',
       body: 'Bilgi Mezun üyelik sürecinize devam edebilmeniz için e-posta adresinizi doğrulamanız gerekiyor. Lütfen gelen kutunuzu ve spam klasörünüzü kontrol edin.',
       actionText: 'Doğrulama Sayfasına Git',
-      actionUrl: `${window.location.origin}/email-verification`
+      actionUrl: buildPublicUrl('/email-verification')
     },
     onboarding_completion: {
       subject: 'Üyelik başvurunuzu tamamlamayı unutmayın',
       title: 'Başvurunuzda birkaç adım kaldı',
       body: 'Hesabınız oluşturuldu ancak üyelik başvuru formunuz henüz tamamlanmamış görünüyor. Profil bilgilerinizi ve belgelerinizi tamamlayarak başvurunuzu yönetime iletebilirsiniz.',
       actionText: 'Başvurumu Tamamla',
-      actionUrl: `${window.location.origin}/onboarding`
+      actionUrl: buildPublicUrl('/onboarding')
     },
     general_reminder: {
       subject: 'Bilgi Mezun üyelik süreciniz hakkında hatırlatma',
       title: 'Üyelik sürecinizi tamamlayın',
       body: 'Bilgi Mezun ağına katılımınız için üyelik sürecinizde bekleyen adımlar bulunuyor. Sisteme giriş yaparak durumunuzu kontrol edebilirsiniz.',
       actionText: 'Sisteme Giriş Yap',
-      actionUrl: `${window.location.origin}/login`
+      actionUrl: buildPublicUrl('/login')
     }
   };
 
@@ -171,7 +172,7 @@ const SystemUsersManagement: React.FC<SystemUsersManagementProps> = () => {
           <div style="max-width:600px; margin:0 auto; padding:24px;">
             <div style="background:white; border-radius:18px; overflow:hidden; border:1px solid #e5e7eb; box-shadow:0 12px 30px rgba(0,58,112,0.10);">
               <div style="background:linear-gradient(135deg, #E30613 0%, #003A70 100%); padding:28px; color:white;">
-                <img src="https://bilgimezun.com/logo.jpg" alt="Bilgi Mezun Derneği" style="height:56px; width:auto; margin-bottom:16px; border-radius:12px; background:#ffffff; padding:6px;" />
+                <img src="https://www.bilgimezun.com.tr/logolar/bilgimezunhtag.jpeg" alt="Bilgi Mezun Derneği" width="155" style="width:155px; max-width:155px; height:auto; margin-bottom:16px; border-radius:12px; background:#ffffff; padding:6px; display:block;" />
                 <p style="margin:0 0 8px; color:#F9F1D3; font-size:12px; font-weight:700; letter-spacing:.08em; text-transform:uppercase;">Bilgi Mezun Derneği</p>
                 <h1 style="margin:0; font-size:24px; line-height:1.25; color:white;">${template.title}</h1>
               </div>

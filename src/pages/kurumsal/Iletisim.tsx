@@ -27,10 +27,10 @@ const Iletisim: React.FC = () => {
         </p>
         <div className="bg-white bg-opacity-15 backdrop-blur-sm rounded-xl p-4 text-center">
           <a 
-            href="mailto:info@bilgimezun.com" 
+            href="mailto:info@bilgimezun.com.tr" 
             className="text-xl font-bold text-white hover:text-red-200 transition-colors"
           >
-            info@bilgimezun.com
+            info@bilgimezun.com.tr
           </a>
         </div>
         <p className="text-red-100 text-center mt-3 text-xs">

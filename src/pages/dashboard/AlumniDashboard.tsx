@@ -257,6 +257,12 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
     return 0; // Genel Bakış
   });
   const [isEditing, setIsEditing] = useState(false);
+  // "Ödeme Yap" / "Aidat Bilgilerine Git" butonlarından PaymentWarning popup'ını
+  // dashboard'un herhangi bir yerinden tetiklemek için kullanılan sayaç (nonce).
+  // Boolean yerine sayaç kullanıyoruz ki aynı butona tekrar tekrar basılırsa
+  // PaymentWarning içindeki useEffect her seferinde tetiklensin.
+  const [paymentPopupNonce, setPaymentPopupNonce] = useState(0);
+  const triggerPaymentPopup = () => setPaymentPopupNonce((n) => n + 1);
   const [dashboardData, setDashboardData] = useState<DashboardData>(data);
   const [formData, setFormData] = useState<ProfileFormData>({
     first_name: '',
@@ -540,10 +546,16 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
             </div>
           </div>
           <button
-            onClick={() => setActiveTab(4)}
+            onClick={() => {
+              if (duesInfo?.hasAccessRestriction) {
+                triggerPaymentPopup();
+              } else {
+                setActiveTab(4);
+              }
+            }}
             className="mt-3 w-full bg-white bg-opacity-20 hover:bg-opacity-30 rounded-lg py-2 px-4 text-sm font-medium transition-colors"
           >
-            Aidat Bilgilerine Git
+            {duesInfo?.hasAccessRestriction ? 'Ödeme Yap' : 'Aidat Bilgilerine Git'}
           </button>
         </div>
       </div>
@@ -869,7 +881,7 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
                 İş ilanlarına erişmek için aidat borcunuzu ödemeniz gerekmektedir.
               </p>
               <button
-                onClick={() => setActiveTab(4)}
+                onClick={triggerPaymentPopup}
                 className="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg font-medium"
               >
                 Aidat Ödemesi Yap
@@ -939,7 +951,7 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
                 </div>
               </div>
               <button
-                onClick={() => setActiveTab(4)}
+                onClick={triggerPaymentPopup}
                 className="bg-white text-red-600 hover:bg-red-50 px-6 py-2 rounded-lg font-bold text-sm transition-colors whitespace-nowrap"
               >
                 Ödeme Yap →
@@ -997,11 +1009,14 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
 
       {/* Main Content */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {/* Detaylı Aidat Uyarısı (sadece Overview tab'ında göster) */}
-        {hasDuesRestriction && activeTab === 0 && (
-          <PaymentWarning 
-            duesInfo={duesInfo} 
+        {/* PaymentWarning her zaman render edilir; banner sadece Overview'da gösterilir.
+            Diğer tab'larda ise sadece popup açma yetkisi sağlar (üst banner ve kart butonları için). */}
+        {hasDuesRestriction && (
+          <PaymentWarning
+            duesInfo={duesInfo}
             onPaymentConfirmed={refreshDuesStatus}
+            externalOpenNonce={paymentPopupNonce}
+            hideBanner={activeTab !== 0}
           />
         )}
 
@@ -1011,6 +1026,28 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
         {activeTab === 3 && renderJobPostingsTab()}
         {activeTab === 4 && (
           <div className="space-y-6">
+            {hasDuesRestriction && (
+              <div className="bg-gradient-to-r from-orange-50 to-red-50 border-2 border-orange-200 rounded-xl p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                <div className="flex items-start gap-3">
+                  <div className="w-12 h-12 bg-orange-100 rounded-full flex items-center justify-center flex-shrink-0">
+                    <CreditCard className="w-6 h-6 text-orange-600" />
+                  </div>
+                  <div>
+                    <h3 className="font-semibold text-gray-900">Aidat Ödemeniz Bekleniyor</h3>
+                    <p className="text-sm text-gray-600 mt-1">
+                      Aidat borcunuzu ödemek için "Ödeme Yap" butonuna tıklayın. Ödeme bilgileri ve dekont yükleme alanı popup'ta açılacaktır.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={triggerPaymentPopup}
+                  className="bg-orange-600 hover:bg-orange-700 text-white px-6 py-3 rounded-lg font-semibold text-sm whitespace-nowrap flex items-center gap-2 shadow-md"
+                >
+                  <CreditCard className="w-4 h-4" />
+                  Ödeme Yap
+                </button>
+              </div>
+            )}
             <DuesStatus />
           </div>
         )}

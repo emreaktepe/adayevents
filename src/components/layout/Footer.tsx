@@ -64,6 +64,9 @@ const Footer: React.FC = () => {
                 <Link to="/kurumsal/dernek-logosu" className="text-gray-600 hover:text-[#E30613] text-sm transition-colors">Dernek Logosu</Link>
               </li>
               <li>
+                <Link to="/kurumsal/mezun-el-kitabi" className="text-gray-600 hover:text-[#E30613] text-sm transition-colors">Mezun El Kitabı</Link>
+              </li>
+              <li>
                 <Link to="/kurumsal/iletisim" className="text-gray-600 hover:text-[#E30613] text-sm transition-colors">İletişim</Link>
               </li>
               <li>
@@ -94,8 +97,8 @@ const Footer: React.FC = () => {
               </li>
               <li className="flex items-center">
                 <Mail size={16} className="mr-2 flex-shrink-0 text-[#E30613]" />
-                <a href="mailto:info@bilgimezun.com" className="text-sm text-gray-600 hover:text-[#E30613] transition-colors">
-                  info@bilgimezun.com
+                <a href="mailto:info@bilgimezun.com.tr" className="text-sm text-gray-600 hover:text-[#E30613] transition-colors">
+                  info@bilgimezun.com.tr
                 </a>
               </li>
             </ul>

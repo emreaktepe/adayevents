@@ -247,7 +247,7 @@ const GizlilikPolitikasi: React.FC = () => {
                   bizimle iletişime geçebilirsiniz:
                 </p>
                 <p className="text-[#E30613] font-semibold text-sm">
-                  E-posta: info@bilgimezun.com
+                  E-posta: info@bilgimezun.com.tr
                 </p>
               </div>
             </div>

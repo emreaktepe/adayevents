@@ -1057,6 +1057,12 @@
           "default": false
         },
         {
+          "name": "directory_opt_out_at",
+          "type": "timestamptz",
+          "default": null,
+          "description": "Kullanıcının mezun kütüphanesinden son çıkış zamanı; çıkıştan sonra 7 gün boyunca tekrar görünür olunamaz."
+        },
+        {
           "name": "contact_info_visible",
           "type": "boolean",
           "default": false

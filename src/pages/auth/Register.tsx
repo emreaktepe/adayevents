@@ -3,8 +3,15 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
-import { Eye, EyeOff, Check, X } from 'lucide-react';
+import { Eye, EyeOff, Check, X, HelpCircle } from 'lucide-react';
 import { emailService } from '../../services/emailService';
+import RegistrationGuideModal from '../../components/auth/RegistrationGuideModal';
+
+const GUIDE_SEEN_STORAGE_KEY = 'bilgi:registration_guide_seen_v1';
+// "Nasıl üye olurum" videosunun URL'i. Yoksa modalda video butonu yerine
+// "yakında" görünür. Production'da .env içinden override edilebilir.
+const REGISTRATION_GUIDE_VIDEO_URL =
+  (import.meta.env.VITE_REGISTRATION_GUIDE_VIDEO_URL as string | undefined)?.trim() || '';
 
 const Register = () => {
   const [formData, setFormData] = useState({
@@ -19,9 +26,31 @@ const Register = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [passwordFocused, setPasswordFocused] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
   
   const { register } = useAuth();
   const navigate = useNavigate();
+
+  // İlk ziyarette rehberi otomatik aç
+  useEffect(() => {
+    try {
+      const seen = localStorage.getItem(GUIDE_SEEN_STORAGE_KEY);
+      if (!seen) {
+        setShowGuide(true);
+      }
+    } catch {
+      // localStorage devre dışıysa sessizce yoksay
+    }
+  }, []);
+
+  const handleGuideClose = () => {
+    setShowGuide(false);
+    try {
+      localStorage.setItem(GUIDE_SEEN_STORAGE_KEY, '1');
+    } catch {
+      // ignore
+    }
+  };
 
   // Password validation checks
   const passwordChecks = useMemo(() => {
@@ -185,6 +214,11 @@ const Register = () => {
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
+      <RegistrationGuideModal
+        isOpen={showGuide}
+        onClose={handleGuideClose}
+        videoUrl={REGISTRATION_GUIDE_VIDEO_URL || undefined}
+      />
       <Card className="w-full max-w-md">
         <CardHeader>
           <CardTitle className="text-center">
@@ -199,6 +233,15 @@ const Register = () => {
               </h2>
             </div>
           </CardTitle>
+          <button
+            type="button"
+            onClick={() => setShowGuide(true)}
+            className="mt-3 mx-auto flex items-center gap-1.5 text-sm font-medium text-primary hover:text-primary-700 transition-colors"
+            aria-label="Üyelik süreci rehberini aç"
+          >
+            <HelpCircle className="h-4 w-4" />
+            Üyelik Sürecini Tanı
+          </button>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-6">

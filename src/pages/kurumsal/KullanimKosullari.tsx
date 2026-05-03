@@ -235,7 +235,7 @@ const KullanimKosullari: React.FC = () => {
                   Kullanım koşulları hakkında sorularınız için bizimle iletişime geçebilirsiniz:
                 </p>
                 <p className="text-[#E30613] font-semibold text-sm">
-                  E-posta: info@bilgimezun.com
+                  E-posta: info@bilgimezun.com.tr
                 </p>
               </div>
             </div>

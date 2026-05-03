@@ -26,8 +26,31 @@ import {
   Edit3,
   Users,
   Upload,
-  Loader2
+  Loader2,
+  Lock
 } from 'lucide-react';
+
+// Mezun kütüphanesinden çıkış yapan kullanıcının tekrar görünür olabilmesi
+// için beklemesi gereken süre. Sık değişiklik yapılmasını önlemek için.
+const DIRECTORY_OPT_OUT_LOCK_DAYS = 7;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+const getOptOutLockRemainingMs = (optOutAt?: string | null): number => {
+  if (!optOutAt) return 0;
+  const lockUntil = new Date(optOutAt).getTime() + DIRECTORY_OPT_OUT_LOCK_DAYS * MS_PER_DAY;
+  const remaining = lockUntil - Date.now();
+  return remaining > 0 ? remaining : 0;
+};
+
+const formatRemainingLock = (ms: number): string => {
+  if (ms <= 0) return '';
+  const totalMinutes = Math.ceil(ms / (60 * 1000));
+  if (totalMinutes < 60) return `${totalMinutes} dakika`;
+  const totalHours = Math.ceil(ms / (60 * 60 * 1000));
+  if (totalHours < 24) return `${totalHours} saat`;
+  const days = Math.ceil(ms / MS_PER_DAY);
+  return `${days} gün`;
+};
 
 interface ProfileData {
   // Kişisel Bilgiler
@@ -139,6 +162,14 @@ const ProfileEdit: React.FC = () => {
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Kütüphane çıkış kilidi için takip
+  const [directoryOptOutAt, setDirectoryOptOutAt] = useState<string | null>(null);
+  const [initialDirectoryVisible, setInitialDirectoryVisible] = useState<boolean>(false);
+  const [directoryLockMessage, setDirectoryLockMessage] = useState<string | null>(null);
+
+  const directoryLockRemainingMs = getOptOutLockRemainingMs(directoryOptOutAt);
+  const isDirectoryLocked = directoryLockRemainingMs > 0 && !initialDirectoryVisible;
+
   const tabs = [
     { id: 'overview', label: 'Genel Bakış', icon: User, color: 'blue' },
     { id: 'personal', label: 'Profil Düzenle', icon: Edit3, color: 'green' },
@@ -202,6 +233,7 @@ const ProfileEdit: React.FC = () => {
           youtube_url: alumni.youtube_url || '',
           alumni_directory_visible: commPrefs?.alumni_directory_visible || false,
           contact_info_visible: commPrefs?.contact_info_visible || false,
+          // (state for opt-out lock tracking is set below)
           profile_photo_visible: commPrefs?.profile_photo_visible ?? true,
           phone_number_visible: commPrefs?.phone_number_visible || false,
           email_notifications: commPrefs?.email_notifications ?? true,
@@ -216,7 +248,10 @@ const ProfileEdit: React.FC = () => {
           privacy_policy_accepted: commPrefs?.privacy_policy_accepted || false,
           data_processing_consent: commPrefs?.data_processing_consent || false
         });
-        
+
+        setDirectoryOptOutAt(commPrefs?.directory_opt_out_at ?? null);
+        setInitialDirectoryVisible(commPrefs?.alumni_directory_visible === true);
+
         setCompletionPercentage(alumni.profile_completion_percentage || 30);
       }
 
@@ -378,8 +413,25 @@ const ProfileEdit: React.FC = () => {
   const handleSave = async () => {
     try {
       setSaving(true);
+      setDirectoryLockMessage(null);
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
+
+      // Kütüphane çıkış kilidi kontrolü:
+      // Kullanıcı görünür değilken görünür yapmaya çalışıyor + kilit aktifse engelle.
+      const tryingToTurnOn = !initialDirectoryVisible && profileData.alumni_directory_visible;
+      const lockRemaining = getOptOutLockRemainingMs(directoryOptOutAt);
+      if (tryingToTurnOn && lockRemaining > 0) {
+        const msg =
+          `Kütüphaneden çıkış yaptıktan sonra ${DIRECTORY_OPT_OUT_LOCK_DAYS} gün boyunca tekrar görünür olunamaz. ` +
+          `Kalan süre: ${formatRemainingLock(lockRemaining)}.`;
+        setDirectoryLockMessage(msg);
+        // Form değerini geri al ki tutarsız bir state kalmasın
+        setProfileData(prev => ({ ...prev, alumni_directory_visible: false }));
+        alert(msg);
+        setSaving(false);
+        return;
+      }
 
       // Önce alumni kaydını al
       const { data: alumniData } = await supabase
@@ -389,6 +441,16 @@ const ProfileEdit: React.FC = () => {
         .single();
 
       if (!alumniData) throw new Error('Alumni kaydı bulunamadı');
+
+      // Görünürlük geçişine göre opt-out zamanını güncelle
+      let nextDirectoryOptOutAt: string | null = directoryOptOutAt;
+      if (initialDirectoryVisible && !profileData.alumni_directory_visible) {
+        // Görünür -> Görünmez: kilidi başlat
+        nextDirectoryOptOutAt = new Date().toISOString();
+      } else if (!initialDirectoryVisible && profileData.alumni_directory_visible) {
+        // Görünmez -> Görünür (kilit süresi dolmuş): kilidi temizle
+        nextDirectoryOptOutAt = null;
+      }
 
       // Ana profil verilerini güncelle (communication preferences alanları hariç)
       const { 
@@ -415,6 +477,7 @@ const ProfileEdit: React.FC = () => {
         contact_info_visible: profileData.contact_info_visible,
         profile_photo_visible: profileData.profile_photo_visible,
         phone_number_visible: profileData.phone_number_visible,
+        directory_opt_out_at: nextDirectoryOptOutAt,
         user_id: user.id,
         alumni_id: alumniData.id
       });
@@ -430,6 +493,7 @@ const ProfileEdit: React.FC = () => {
         user_id: user.id,
         alumni_id: alumniData.id,
         alumni_directory_visible: profileData.alumni_directory_visible,
+        directory_opt_out_at: nextDirectoryOptOutAt,
         contact_info_visible: profileData.contact_info_visible,
         profile_photo_visible: profileData.profile_photo_visible,
         phone_number_visible: profileData.phone_number_visible,
@@ -469,6 +533,10 @@ const ProfileEdit: React.FC = () => {
           throw prefsError;
         }
       }
+
+      // Lock takibini kayıt sonrası senkronize et
+      setDirectoryOptOutAt(nextDirectoryOptOutAt);
+      setInitialDirectoryVisible(profileData.alumni_directory_visible);
 
       // Completion percentage'ı güncelle
       const newPercentage = calculateCompletionPercentage();
@@ -1205,24 +1273,65 @@ const ProfileEdit: React.FC = () => {
                   />
                 </div>
 
-                <div className="flex items-center justify-between p-4 border border-indigo-200 rounded-lg bg-indigo-50">
+                <div
+                  className={`flex items-center justify-between p-4 border rounded-lg ${
+                    isDirectoryLocked
+                      ? 'border-red-200 bg-red-50'
+                      : 'border-indigo-200 bg-indigo-50'
+                  }`}
+                >
                   <div className="flex items-center gap-3">
-                    <Users className="w-5 h-5 text-indigo-500" />
+                    {isDirectoryLocked ? (
+                      <Lock className="w-5 h-5 text-red-500" />
+                    ) : (
+                      <Users className="w-5 h-5 text-indigo-500" />
+                    )}
                     <div>
                       <h4 className="font-medium text-gray-900">Alumni Kütüphanesinde Görünür Ol</h4>
                       <p className="text-sm text-gray-500">Profilini alumni kütüphanesinde diğer mezunlara göster</p>
-                      <p className="text-xs text-indigo-600 mt-1">
-                        "Yayınlanmayı kabul et ki yayınlananları göresin" prensibi ile çalışır
-                      </p>
+                      {isDirectoryLocked ? (
+                        <p className="text-xs text-red-600 mt-1">
+                          Kütüphaneden çıkış yaptıktan sonra {DIRECTORY_OPT_OUT_LOCK_DAYS} gün boyunca tekrar görünür olamazsınız.
+                          Kalan süre: <strong>{formatRemainingLock(directoryLockRemainingMs)}</strong>
+                        </p>
+                      ) : (
+                        <p className="text-xs text-indigo-600 mt-1">
+                          "Yayınlanmayı kabul et ki yayınlananları göresin" prensibi ile çalışır.
+                          Çıkış yaptıktan sonra {DIRECTORY_OPT_OUT_LOCK_DAYS} gün boyunca tekrar görünür olamazsınız.
+                        </p>
+                      )}
                     </div>
                   </div>
                   <input
                     type="checkbox"
                     checked={profileData.alumni_directory_visible}
-                    onChange={(e) => setProfileData({...profileData, alumni_directory_visible: e.target.checked})}
-                    className="h-4 w-4 text-indigo-600 rounded border-gray-300 focus:ring-indigo-500"
+                    disabled={isDirectoryLocked}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      // Görünür -> Görünmez geçişinde kullanıcıyı uyar
+                      if (initialDirectoryVisible && !next) {
+                        const ok = window.confirm(
+                          `Kütüphaneden çıkmak istediğinize emin misiniz?\n\n` +
+                          `Çıkış yaptıktan sonra ${DIRECTORY_OPT_OUT_LOCK_DAYS} gün boyunca tekrar görünür olamazsınız. ` +
+                          `Bu değişiklik kaydet butonuna bastığınızda uygulanacaktır.`
+                        );
+                        if (!ok) return;
+                      }
+                      setProfileData({ ...profileData, alumni_directory_visible: next });
+                    }}
+                    title={isDirectoryLocked ? `Kilit kalkana kadar: ${formatRemainingLock(directoryLockRemainingMs)}` : undefined}
+                    className={`h-4 w-4 rounded border-gray-300 focus:ring-indigo-500 ${
+                      isDirectoryLocked
+                        ? 'text-gray-400 cursor-not-allowed'
+                        : 'text-indigo-600'
+                    }`}
                   />
                 </div>
+                {directoryLockMessage && (
+                  <div className="p-3 bg-red-50 border border-red-200 rounded-md text-sm text-red-700">
+                    {directoryLockMessage}
+                  </div>
+                )}
 
                 {/* Profil Fotoğrafı Görünürlüğü */}
                 <div className="flex items-center justify-between p-4 border border-blue-200 rounded-lg bg-blue-50">

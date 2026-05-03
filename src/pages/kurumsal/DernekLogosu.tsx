@@ -159,7 +159,7 @@ const DernekLogosu: React.FC = () => {
           <p className="text-amber-700 text-sm leading-relaxed">
             Dernek logosu, derneğimizin kurumsal kimliğinin bir parçasıdır. Ticari amaçlı 
             kullanımlar için yazılı izin gereklidir. Kullanım izni ve detaylı bilgi için 
-            <strong className="mx-1">info@bilgimezun.com</strong> adresine başvurabilirsiniz.
+            <strong className="mx-1">info@bilgimezun.com.tr</strong> adresine başvurabilirsiniz.
           </p>
         </div>
       </div>
