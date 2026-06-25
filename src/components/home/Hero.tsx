@@ -51,8 +51,14 @@ const Hero: React.FC = () => {
         Görseller Supabase 'hero_slides' tablosundan çekilir.
         Admin panelinden yönetilir.
       */}
+      {/*
+        Çerçeve oranı sabit (aspect-ratio) olduğu için zoom/genişlik değişiminde
+        banner orantılı ölçeklenir; görsel kırpma bölgesi kaymaz.
+        İçerik (kart) normal akışta olduğundan aspect yüksekliğinden uzunsa
+        konteyner büyür, kart asla kesilmez.
+      */}
       <div
-        className="relative overflow-hidden h-[250px] xs:h-[300px] sm:h-[400px] md:h-[450px] lg:h-[500px] w-full bg-gray-900"
+        className="relative overflow-hidden w-full bg-gray-900 aspect-[16/9] sm:aspect-[16/7] lg:aspect-[16/5] max-h-[560px] flex items-center"
         onMouseEnter={() => setPaused(true)}
         onMouseLeave={() => setPaused(false)}
       >
@@ -61,7 +67,7 @@ const Hero: React.FC = () => {
         
         <div className="absolute inset-0">
         {slides[index]?.embedHtml ? (
-          <div className="w-full h-full">
+          <div className="w-full h-full [&_iframe]:w-full [&_iframe]:h-full [&_video]:w-full [&_video]:h-full [&_video]:object-cover">
             <div className="w-full h-full" dangerouslySetInnerHTML={{ __html: slides[index].embedHtml as string }} />
           </div>
         ) : (
@@ -101,7 +107,7 @@ const Hero: React.FC = () => {
         )}
         </div>
 
-        <div className="relative h-full px-3 xs:px-4 sm:px-6 lg:px-8 flex items-center">
+        <div className="relative w-full px-3 xs:px-4 sm:px-6 lg:px-8 py-4 xs:py-5 sm:py-6">
          <div className="w-full flex justify-end">
            {slides[index]?.showCard ? (
              <div className="bg-black/50 backdrop-blur-sm border border-white/20 rounded-xl sm:rounded-2xl p-3 xs:p-4 sm:p-6 lg:p-8 shadow-2xl max-w-md sm:max-w-lg md:max-w-xl">
@@ -133,14 +139,15 @@ const Hero: React.FC = () => {
                </div>
              </div>
           ) : null}
-          {(!slides[index]?.showCard && slides[index]?.linkUrl) && (
-            <a href={slides[index].linkUrl as string} target="_blank" rel="noreferrer" className="absolute bottom-3 right-3 xs:bottom-4 xs:right-4 sm:bottom-6 sm:right-6">
-              <Button variant="outline" size="sm" className="bg-white/20 hover:bg-white/30 text-white border-white/50 text-xs xs:text-sm">
-                Detayları İncele
-              </Button>
-            </a>
-          )}
          </div>
+        </div>
+        {(!slides[index]?.showCard && slides[index]?.linkUrl) && (
+          <a href={slides[index].linkUrl as string} target="_blank" rel="noreferrer" className="absolute bottom-3 right-3 xs:bottom-4 xs:right-4 sm:bottom-6 sm:right-6">
+            <Button variant="outline" size="sm" className="bg-white/20 hover:bg-white/30 text-white border-white/50 text-xs xs:text-sm">
+              Detayları İncele
+            </Button>
+          </a>
+        )}
         {/* Controls & Dots */}
         {slides.length > 1 && (
           <>
@@ -174,7 +181,6 @@ const Hero: React.FC = () => {
             </div>
           </>
         )}
-        </div>
       </div>
     </div>
   );

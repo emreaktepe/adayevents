@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabase';
 import { buildPublicUrl, getPublicAppUrl } from '../lib/appUrl';
+import { DuesService } from './duesService';
 
 export interface EmailRecipient {
   id: string;
@@ -53,6 +54,25 @@ interface OnboardingEmailPayload {
   documentName?: string;
 }
 
+interface BrandedEmailTemplate {
+  subject: string;
+  eyebrow: string;
+  title: string;
+  body: string;
+  actionText: string;
+  actionUrl: string;
+  note: string;
+}
+
+export type EventRegistrationEmailKind = 'registered' | 'waitlist' | 'promoted';
+
+export interface EventRegistrationEmailPayload {
+  eventId: string;
+  email: string;
+  name?: string;
+  kind: EventRegistrationEmailKind;
+}
+
 class EmailService {
   async sendOnboardingEmail(payload: OnboardingEmailPayload): Promise<EmailResponse> {
     try {
@@ -78,6 +98,93 @@ class EmailService {
         error: error.message || 'Onboarding e-postası gönderilemedi'
       };
     }
+  }
+
+  /**
+   * Etkinlik kaydı sonrası onay/yedek liste/onaylandı bilgilendirme maili gönderir.
+   * Kayıt akışını bozmamak için çağıran taraf hataları yutmalıdır (fire-and-forget).
+   */
+  async sendEventRegistrationEmail(payload: EventRegistrationEmailPayload): Promise<EmailResponse> {
+    try {
+      const { data: event, error } = await supabase
+        .from('events')
+        .select('id, title, start_date, location, venue')
+        .eq('id', payload.eventId)
+        .single();
+
+      if (error || !event) {
+        throw new Error('Etkinlik bulunamadı');
+      }
+
+      const baseUrl = getPublicAppUrl();
+      const eventUrl = `${baseUrl}/events?event=${event.id}`;
+      const when = this.formatEventDateTime(event.start_date);
+      const where = [event.location, event.venue].filter(Boolean).join(', ');
+      const detailLine = `"${event.title}" — ${when}${where ? ` — ${where}` : ''}`;
+
+      const templates: Record<EventRegistrationEmailKind, BrandedEmailTemplate> = {
+        registered: {
+          subject: `Etkinlik kaydınız alındı: ${event.title}`,
+          eyebrow: 'Kayıt onayı',
+          title: 'Etkinlik kaydınız başarıyla gerçekleşmiştir',
+          body: `${detailLine}. Kaydınız alınmıştır; sizi etkinliğimizde görmekten mutluluk duyacağız.`,
+          actionText: 'Etkinliği Görüntüle',
+          actionUrl: eventUrl,
+          note: 'Planlarınız değişirse kaydınızı etkinlik sayfası üzerinden iptal edebilir veya bizimle iletişime geçebilirsiniz.'
+        },
+        waitlist: {
+          subject: `Yedek listeye alındınız: ${event.title}`,
+          eyebrow: 'Yedek liste',
+          title: 'Kaydınız yedek listeye alınmıştır',
+          body: `${detailLine}. Etkinlik için belirlenen kontenjana ulaşıldığından kaydınız yedek listede tutulmaktadır. Kontenjanda boşluk oluştuğunda size bilgi verilecektir.`,
+          actionText: 'Etkinliği Görüntüle',
+          actionUrl: eventUrl,
+          note: 'Yedek listedeki sıranızla ilgili sorularınız için bizimle iletişime geçebilirsiniz.'
+        },
+        promoted: {
+          subject: `Kaydınız onaylandı: ${event.title}`,
+          eyebrow: 'Kontenjanda yer açıldı',
+          title: 'Etkinlik kaydınız onaylanmıştır',
+          body: `${detailLine}. Kontenjanda yer açıldığı için yedek listedeki kaydınız asıl katılımcı listesine alınmıştır. Sizi etkinliğimizde görmekten mutluluk duyacağız.`,
+          actionText: 'Etkinliği Görüntüle',
+          actionUrl: eventUrl,
+          note: 'Katılamayacaksanız lütfen kaydınızı iptal ederek yerinizi diğer katılımcılara bırakın.'
+        }
+      };
+
+      const template = templates[payload.kind];
+      const name = payload.name || 'Değerli katılımcı';
+
+      const { emailAPI } = await import('../api/emailAPI');
+      return await emailAPI.sendEmails({
+        recipients: [{ email: payload.email, name }],
+        subject: template.subject,
+        html: this.generateBrandedHtml(name, template),
+        text: this.generateBrandedText(name, template)
+      });
+    } catch (error: any) {
+      console.error('❌ Event registration email error:', error);
+      return {
+        success: false,
+        results: [],
+        totalSent: 0,
+        totalFailed: 1,
+        error: error.message || 'Etkinlik kayıt maili gönderilemedi'
+      };
+    }
+  }
+
+  // Etkinlik saatini admin panelde girildiği gibi (timezone kaydırmadan) yazar
+  private formatEventDateTime(dateString?: string): string {
+    if (!dateString) return 'Tarih bilgisi yok';
+
+    const [datePart, timePart = ''] = String(dateString).split('T');
+    const [year, month, day] = datePart.split('-').map(Number);
+    if (!year || !month || !day) return 'Tarih bilgisi yok';
+
+    const months = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+    const time = timePart.slice(0, 5);
+    return `${day} ${months[month - 1]} ${year}${time ? ` ${time}` : ''}`;
   }
 
   /**
@@ -604,7 +711,8 @@ class EmailService {
         subject: 'Üyelik işlemleriniz için ödeme bilgisi',
         eyebrow: 'Ödeme adımı',
         title: 'Üyelik işleminizi tamamlayın',
-        body: 'Üyelik sürecinizin tamamlanması için ilk üyelik giriş aidatı olan 1.000 TL ödeme/dekont adımını tamamlamanız gerekiyor. Üyelik yenileme aidatı mevcut üyeler için 500 TL olarak uygulanır.',
+        body:
+          `Üyelik sürecinizin tamamlanması için ilk üyelik giriş aidatı olan ${DuesService.getInitialMembershipFee().toLocaleString('tr-TR')} TL ödeme/dekont adımını tamamlamanız gerekiyor. Yıllık üyelik aidatı mevcut üyeler için ${DuesService.getAnnualMembershipDues().toLocaleString('tr-TR')} TL olarak uygulanır. *${DuesService.getAidatTarifesiFootnote()}`,
         actionText: 'Ödeme Bilgilerini Gör',
         actionUrl: `${baseUrl}/pending-approval`,
         note: 'Dekontunuz iletildikten sonra yöneticilerimiz ödeme durumunuzu kontrol edecektir.'
@@ -659,8 +767,10 @@ class EmailService {
   }
 
   private generateOnboardingHtml(payload: OnboardingEmailPayload, template: ReturnType<EmailService['getOnboardingTemplate']>): string {
-    const name = payload.name || 'Değerli mezunumuz';
+    return this.generateBrandedHtml(payload.name || 'Değerli mezunumuz', template);
+  }
 
+  private generateBrandedHtml(name: string, template: BrandedEmailTemplate): string {
     return `
       <!DOCTYPE html>
       <html lang="tr">
@@ -701,8 +811,10 @@ class EmailService {
   }
 
   private generateOnboardingText(payload: OnboardingEmailPayload, template: ReturnType<EmailService['getOnboardingTemplate']>): string {
-    const name = payload.name || 'Değerli mezunumuz';
+    return this.generateBrandedText(payload.name || 'Değerli mezunumuz', template);
+  }
 
+  private generateBrandedText(name: string, template: BrandedEmailTemplate): string {
     return [
       `Merhaba ${name},`,
       '',

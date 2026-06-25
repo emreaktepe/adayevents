@@ -7,6 +7,11 @@ import { Card } from '../ui/Card';
 import Badge from '../ui/Badge';
 import Button from '../ui/Button';
 import { supabase } from '../../lib/supabase';
+import {
+  getDerbisDeadlineInfo,
+  getDerbisStatusLabel,
+  getDerbisStatusTone,
+} from '../../utils/derbis';
 import { 
   CreditCard, 
   Calendar, 
@@ -28,11 +33,23 @@ import {
   Plus,
   UserPlus,
   Receipt,
-  ExternalLink
+  ExternalLink,
+  ClipboardCheck,
+  ClipboardList,
+  ShieldAlert,
+  AlertTriangle,
 } from 'lucide-react';
 
+type DuesPaymentWithMeta = UserDuesStatus & {
+  is_legacy_member: boolean;
+  derbis_registered: boolean;
+  derbis_registered_at: string | null;
+  admin_approval_date: string | null;
+  admin_approval_status: string | null;
+};
+
 const DuesManagement: React.FC = () => {
-  const [duesPayments, setDuesPayments] = useState<UserDuesStatus[]>([]);
+  const [duesPayments, setDuesPayments] = useState<DuesPaymentWithMeta[]>([]);
   const [statistics, setStatistics] = useState<DuesStatistics[]>([]);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
@@ -44,9 +61,23 @@ const DuesManagement: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedYear, setSelectedYear] = useState<number>(new Date().getFullYear());
   const [selectedStatus, setSelectedStatus] = useState<PaymentStatus | 'all'>('all');
+
+  // Pagination
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
+  const [totalCount, setTotalCount] = useState(0);
+
+  // Status başına server-side sayım (filtre dropdown'unda gösterilir)
+  const [statusCounts, setStatusCounts] = useState<{
+    pending: number;
+    approved: number;
+    rejected: number;
+    not_paid: number;
+    total: number;
+  }>({ pending: 0, approved: 0, rejected: 0, not_paid: 0, total: 0 });
   
   // Modal states
-  const [selectedPayment, setSelectedPayment] = useState<UserDuesStatus | null>(null);
+  const [selectedPayment, setSelectedPayment] = useState<DuesPaymentWithMeta | null>(null);
   const [showUpdateModal, setShowUpdateModal] = useState(false);
   const [rejectionReason, setRejectionReason] = useState('');
   const [showAddPaymentModal, setShowAddPaymentModal] = useState(false);
@@ -67,19 +98,51 @@ const DuesManagement: React.FC = () => {
     fetchData();
   }, []);
 
+  // Filtre değiştiğinde sayfayı 1'e döndür ve yeniden sorgula
+  useEffect(() => {
+    setPage(1);
+  }, [searchTerm, selectedYear, selectedStatus, pageSize]);
+
+  // Sayfa veya filtre değişiminde server-side sorgu
   useEffect(() => {
     applyFilters();
-  }, [searchTerm, selectedYear, selectedStatus]);
+  }, [searchTerm, selectedYear, selectedStatus, page, pageSize]);
+
+  // Yıl değişince status sayımlarını yenile
+  useEffect(() => {
+    fetchStatusCounts();
+  }, [selectedYear]);
+
+  const [approvedAlumniCount, setApprovedAlumniCount] = useState<number>(0);
+
+  const buildFilterParams = (): DuesPaymentFilters & { page?: number; pageSize?: number } => {
+    const filterParams: DuesPaymentFilters & { page?: number; pageSize?: number } = {
+      page,
+      pageSize,
+    };
+    if (selectedYear) filterParams.year = selectedYear;
+    if (selectedStatus !== 'all') filterParams.status = selectedStatus;
+    if (searchTerm.trim()) filterParams.searchTerm = searchTerm.trim();
+    return filterParams;
+  };
 
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [payments, stats] = await Promise.all([
-        DuesService.getDuesPayments(),
-        DuesService.getDuesStatistics()
+      const [paymentsRes, stats, approvedRes, counts] = await Promise.all([
+        DuesService.getDuesPaymentsWithMeta(buildFilterParams()),
+        DuesService.getDuesStatistics(),
+        supabase
+          .from('alumni')
+          .select('id', { count: 'exact', head: true })
+          .eq('admin_approval_status', 'approved'),
+        DuesService.getDuesStatusCounts(selectedYear),
       ]);
-      setDuesPayments(payments);
+      setDuesPayments(paymentsRes.rows);
+      setTotalCount(paymentsRes.totalCount);
       setStatistics(stats);
+      setApprovedAlumniCount(approvedRes.count || 0);
+      setStatusCounts(counts);
     } catch (error: any) {
       console.error('Error fetching dues data:', error);
       setError('Aidat verileri yüklenirken hata oluştu.');
@@ -90,25 +153,21 @@ const DuesManagement: React.FC = () => {
 
   const applyFilters = async () => {
     try {
-      const filterParams: DuesPaymentFilters = {};
-      
-      if (selectedYear) {
-        filterParams.year = selectedYear;
-      }
-      
-      if (selectedStatus !== 'all') {
-        filterParams.status = selectedStatus;
-      }
-      
-      if (searchTerm.trim()) {
-        filterParams.searchTerm = searchTerm.trim();
-      }
-
-      const payments = await DuesService.getDuesPayments(filterParams);
-      setDuesPayments(payments);
+      const paymentsRes = await DuesService.getDuesPaymentsWithMeta(buildFilterParams());
+      setDuesPayments(paymentsRes.rows);
+      setTotalCount(paymentsRes.totalCount);
     } catch (error: any) {
       console.error('Error applying filters:', error);
       setError('Filtreleme sırasında hata oluştu.');
+    }
+  };
+
+  const fetchStatusCounts = async () => {
+    try {
+      const counts = await DuesService.getDuesStatusCounts(selectedYear);
+      setStatusCounts(counts);
+    } catch (error: any) {
+      console.error('Error fetching status counts:', error);
     }
   };
 
@@ -414,6 +473,92 @@ const DuesManagement: React.FC = () => {
     }).format(amount);
   };
 
+  /**
+   * Bir ödeme satırı için kullanıcının üyelik tipine göre BEKLENEN aidat
+   * tutarını ve türünü döner.
+   *   - Eski üye           → 500 TL (yıllık)
+   *   - Yeni üye, hiç ödememiş → 1000 TL (giriş)
+   *   - Yeni üye, ödemişse → 500 TL (yıllık)
+   */
+  const getExpectedAmount = (payment: DuesPaymentWithMeta) => {
+    if (payment.is_legacy_member) {
+      return { amount: DuesService.getAnnualMembershipDues(), kind: 'annual' as const };
+    }
+    // İlk üyelik ödemesi mi? `paid_amount=1000` veya reference INITIAL/PENDING ile başlıyorsa.
+    const ref = payment.reference_number || '';
+    const looksInitial =
+      ref.startsWith('INITIAL-') ||
+      ref.startsWith('PENDING-') ||
+      payment.paid_amount === DuesService.getInitialMembershipFee();
+    if (looksInitial) {
+      return { amount: DuesService.getInitialMembershipFee(), kind: 'initial' as const };
+    }
+    return { amount: DuesService.getAnnualMembershipDues(), kind: 'annual' as const };
+  };
+
+  /**
+   * Eski üye olmasına rağmen ödeme tutarı 1000 TL kaydedilmişse uyarı verilir.
+   */
+  const hasAmountInconsistency = (payment: DuesPaymentWithMeta) => {
+    if (!payment.is_legacy_member) return false;
+    if (payment.paid_amount == null) return false;
+    return payment.paid_amount !== DuesService.getAnnualMembershipDues();
+  };
+
+  const renderDerbisBadge = (payment: DuesPaymentWithMeta) => {
+    const info = getDerbisDeadlineInfo({
+      is_legacy_member: payment.is_legacy_member,
+      admin_approval_status: payment.admin_approval_status,
+      admin_approval_date: payment.admin_approval_date,
+      derbis_registered: payment.derbis_registered,
+      derbis_registered_at: payment.derbis_registered_at,
+    });
+    const tone = getDerbisStatusTone(info);
+    const label = getDerbisStatusLabel(info);
+
+    if (info.registered) {
+      return (
+        <Badge variant="success" className="text-xs">
+          <ClipboardCheck className="w-3 h-3 mr-1" />
+          DERBİS Kayıtlı
+        </Badge>
+      );
+    }
+    if (!info.applicable) {
+      return (
+        <Badge variant="secondary" className="text-xs">
+          <ClipboardList className="w-3 h-3 mr-1" />
+          DERBİS Bekleniyor
+        </Badge>
+      );
+    }
+    if (tone === 'danger') {
+      return (
+        <Badge variant="error" className="text-xs">
+          <ShieldAlert className="w-3 h-3 mr-1" />
+          {label}
+        </Badge>
+      );
+    }
+    if (tone === 'critical') {
+      return (
+        <Badge
+          variant="warning"
+          className="text-xs bg-orange-100 text-orange-800 border-orange-200"
+        >
+          <AlertTriangle className="w-3 h-3 mr-1" />
+          {label}
+        </Badge>
+      );
+    }
+    return (
+      <Badge variant="warning" className="text-xs">
+        <Clock className="w-3 h-3 mr-1" />
+        {label}
+      </Badge>
+    );
+  };
+
   // Generate years for filter dropdown
   const currentYear = new Date().getFullYear();
   const years = Array.from({ length: 5 }, (_, i) => currentYear - i + 1);
@@ -488,16 +633,34 @@ const DuesManagement: React.FC = () => {
 
       {/* Statistics Cards */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        {statistics.slice(0, 1).map((stat) => (
+        {statistics.slice(0, 1).map((stat) => {
+          const pendingOrRejected = Math.max(stat.total_users - approvedAlumniCount, 0);
+          return (
           <React.Fragment key={stat.dues_period_id}>
             <Card className="p-4">
-              <div className="flex items-center gap-3">
+              <div className="flex items-start gap-3">
                 <div className="p-2 bg-blue-50 rounded-lg">
                   <Users className="w-5 h-5 text-blue-600" />
                 </div>
-                <div>
-                  <p className="text-sm text-gray-600">Toplam Kullanıcı</p>
-                  <p className="text-2xl font-bold text-gray-900">{stat.total_users}</p>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm text-gray-600">Aidat Yükümlüsü Üye</p>
+                  <p className="text-2xl font-bold text-gray-900">
+                    {approvedAlumniCount.toLocaleString('tr-TR')}
+                  </p>
+                  <div className="mt-1 space-y-0.5 text-xs text-gray-500">
+                    <div>
+                      Toplam kayıtlı:{' '}
+                      <span className="font-semibold text-gray-700">
+                        {stat.total_users.toLocaleString('tr-TR')}
+                      </span>
+                    </div>
+                    <div>
+                      Onay bekleyen / reddedilmiş:{' '}
+                      <span className="font-semibold text-gray-700">
+                        {pendingOrRejected.toLocaleString('tr-TR')}
+                      </span>
+                    </div>
+                  </div>
                 </div>
               </div>
             </Card>
@@ -538,7 +701,8 @@ const DuesManagement: React.FC = () => {
               </div>
             </Card>
           </React.Fragment>
-        ))}
+          );
+        })}
       </div>
 
       {/* Filters */}
@@ -570,10 +734,30 @@ const DuesManagement: React.FC = () => {
               onChange={(e) => setSelectedStatus(e.target.value as PaymentStatus | 'all')}
               className="border border-gray-300 rounded-md px-3 py-1 text-sm"
             >
-              <option value="all">Tüm Durumlar</option>
-              <option value="pending">Beklemede</option>
-              <option value="approved">Onaylandı</option>
-              <option value="rejected">Reddedildi</option>
+              <option value="all">Tüm Durumlar ({statusCounts.total})</option>
+              <option value="pending">Beklemede ({statusCounts.pending})</option>
+              <option value="approved">Onaylandı ({statusCounts.approved})</option>
+              <option value="rejected">Reddedildi ({statusCounts.rejected})</option>
+              <option value="not_paid">Ödenmemiş ({statusCounts.not_paid})</option>
+            </select>
+            {selectedStatus === 'rejected' && statusCounts.rejected === 0 && (
+              <span className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-0.5">
+                {selectedYear} yılında reddedilmiş kayıt bulunmuyor
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <label className="text-sm text-gray-600">Sayfa Boyutu:</label>
+            <select
+              value={pageSize}
+              onChange={(e) => setPageSize(parseInt(e.target.value))}
+              className="border border-gray-300 rounded-md px-3 py-1 text-sm"
+            >
+              <option value={25}>25</option>
+              <option value={50}>50</option>
+              <option value={100}>100</option>
+              <option value={200}>200</option>
             </select>
           </div>
           
@@ -593,9 +777,26 @@ const DuesManagement: React.FC = () => {
       {/* Payments List */}
       <Card>
         <div className="p-4 border-b border-gray-200">
-          <h2 className="text-lg font-semibold text-gray-900">
-            Aidat Ödemeleri ({duesPayments.length})
-          </h2>
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-lg font-semibold text-gray-900">
+                Aidat Ödemeleri{' '}
+                <span className="text-gray-500 font-normal">
+                  ({totalCount.toLocaleString('tr-TR')} kayıt)
+                </span>
+              </h2>
+              <p className="text-xs text-gray-500 mt-0.5">
+                Sayfa <span className="font-medium">{page}</span> /{' '}
+                <span className="font-medium">{Math.max(1, Math.ceil(totalCount / pageSize))}</span>
+                {' • '}
+                Görüntülenen: <span className="font-medium">{duesPayments.length}</span> kayıt
+              </p>
+            </div>
+            <p className="text-xs text-gray-500 max-w-xs text-right">
+              <span className="font-medium">{selectedYear}</span> yılı için her aktif
+              kullanıcının aidat satırı bulunur.
+            </p>
+          </div>
         </div>
         
         <div className="divide-y divide-gray-200">
@@ -606,11 +807,14 @@ const DuesManagement: React.FC = () => {
               <p className="text-gray-600">Seçili filtrelere uygun ödeme kaydı bulunmamaktadır.</p>
             </div>
           ) : (
-            duesPayments.map((payment) => (
+            duesPayments.map((payment) => {
+              const expected = getExpectedAmount(payment);
+              const inconsistent = hasAmountInconsistency(payment);
+              return (
               <div key={`${payment.user_id}-${payment.dues_period_id}`} className="p-4">
                 <div className="flex items-start justify-between">
                   <div className="flex-1">
-                    <div className="flex items-center gap-3 mb-2">
+                    <div className="flex flex-wrap items-center gap-2 mb-2">
                       <h3 className="text-lg font-semibold text-gray-900">
                         {payment.first_name} {payment.last_name}
                       </h3>
@@ -620,6 +824,42 @@ const DuesManagement: React.FC = () => {
                           {getStatusText(payment.payment_status)}
                         </span>
                       </div>
+
+                      {/* Üye Tipi Badge */}
+                      {payment.is_legacy_member ? (
+                        <Badge
+                          variant="outline"
+                          className="text-xs bg-indigo-50 text-indigo-700 border-indigo-200"
+                          title="Sisteme aktarılmış mevcut üye — giriş aidatından muaf"
+                        >
+                          Eski Üye
+                        </Badge>
+                      ) : (
+                        <Badge
+                          variant="outline"
+                          className="text-xs bg-blue-50 text-blue-700 border-blue-200"
+                          title="Onboarding ile katılan yeni üye"
+                        >
+                          Yeni Üye
+                        </Badge>
+                      )}
+
+                      {/* Aidat Tipi Badge */}
+                      <Badge
+                        variant="outline"
+                        className={`text-xs ${
+                          expected.kind === 'initial'
+                            ? 'bg-purple-50 text-purple-700 border-purple-200'
+                            : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        }`}
+                      >
+                        {expected.kind === 'initial'
+                          ? `Giriş Aidatı (${expected.amount} TL)`
+                          : `Yıllık Aidat (${expected.amount} TL)`}
+                      </Badge>
+
+                      {/* DERBİS Badge */}
+                      {renderDerbisBadge(payment)}
                     </div>
                     
                     <div className="grid md:grid-cols-3 gap-4 text-sm text-gray-600">
@@ -629,7 +869,17 @@ const DuesManagement: React.FC = () => {
                       </div>
                       <div>
                         <p><span className="font-medium">Aidat Yılı:</span> {payment.dues_year}</p>
-                        <p><span className="font-medium">Tutar:</span> {formatCurrency(payment.paid_amount || payment.dues_amount)}</p>
+                        <p>
+                          <span className="font-medium">Tutar:</span>{' '}
+                          <span className={inconsistent ? 'text-red-700 font-semibold' : ''}>
+                            {formatCurrency(payment.paid_amount || payment.dues_amount)}
+                          </span>
+                          {inconsistent && (
+                            <span className="ml-2 text-xs text-red-600">
+                              (beklenen: {expected.amount} TL)
+                            </span>
+                          )}
+                        </p>
                       </div>
                       <div>
                         <p><span className="font-medium">Ödeme Tarihi:</span> {formatDate(payment.payment_date)}</p>
@@ -638,6 +888,31 @@ const DuesManagement: React.FC = () => {
                         )}
                       </div>
                     </div>
+
+                    {/* Tutar tutarsızlığı uyarısı */}
+                    {inconsistent && (
+                      <div className="mt-2 p-2 bg-red-50 border border-red-200 rounded text-sm flex items-start gap-2">
+                        <AlertTriangle className="w-4 h-4 text-red-600 mt-0.5 flex-shrink-0" />
+                        <div>
+                          <span className="font-medium text-red-700">Tutar Uyumsuz:</span>{' '}
+                          <span className="text-red-700">
+                            Eski üye olduğu için yıllık aidat (500 TL) beklenir, ancak kayıtta{' '}
+                            {formatCurrency(payment.paid_amount || 0)} yazılı.
+                            "Düzenle" ile tutarı düzelt veya{' '}
+                            <code className="bg-red-100 px-1 rounded">fix_legacy_member_dues_amounts.sql</code>{' '}
+                            scriptini çalıştır.
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* DERBİS kayıt tarihi (varsa) */}
+                    {payment.derbis_registered && payment.derbis_registered_at && (
+                      <p className="mt-2 text-xs text-emerald-700">
+                        DERBİS Kayıt Tarihi:{' '}
+                        {new Date(payment.derbis_registered_at).toLocaleDateString('tr-TR')}
+                      </p>
+                    )}
 
                     {payment.payment_notes && (
                       <div className="mt-2 p-2 bg-gray-50 rounded text-sm">
@@ -715,9 +990,67 @@ const DuesManagement: React.FC = () => {
                   </div>
                 </div>
               </div>
-            ))
+              );
+            })
           )}
         </div>
+
+        {/* Pagination Controls */}
+        {totalCount > pageSize && (
+          <div className="flex items-center justify-between p-4 border-t border-gray-200">
+            <div className="text-sm text-gray-600">
+              <span className="font-medium">
+                {((page - 1) * pageSize + 1).toLocaleString('tr-TR')}
+              </span>
+              {' - '}
+              <span className="font-medium">
+                {Math.min(page * pageSize, totalCount).toLocaleString('tr-TR')}
+              </span>
+              {' / '}
+              <span className="font-medium">{totalCount.toLocaleString('tr-TR')}</span> kayıt
+              gösteriliyor
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setPage(1)}
+                disabled={page === 1}
+              >
+                İlk
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setPage(p => Math.max(1, p - 1))}
+                disabled={page === 1}
+              >
+                Önceki
+              </Button>
+              <span className="text-sm text-gray-700 px-2">
+                Sayfa {page} / {Math.max(1, Math.ceil(totalCount / pageSize))}
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  setPage(p => Math.min(Math.ceil(totalCount / pageSize), p + 1))
+                }
+                disabled={page >= Math.ceil(totalCount / pageSize)}
+              >
+                Sonraki
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setPage(Math.ceil(totalCount / pageSize))}
+                disabled={page >= Math.ceil(totalCount / pageSize)}
+              >
+                Son
+              </Button>
+            </div>
+          </div>
+        )}
       </Card>
 
       {/* Add Payment Modal */}

@@ -20,6 +20,7 @@ import { UserDuesInfo } from '../../hooks/useDuesStatus';
 import { useAuthStore } from '../../store/authStore';
 import { DuesService } from '../../services/duesService';
 import { supabase } from '../../lib/supabase';
+import DuesTariffInfo from './DuesTariffInfo';
 
 interface DuesBlockedViewProps {
   duesInfo: UserDuesInfo;
@@ -38,15 +39,18 @@ const DuesBlockedView: React.FC<DuesBlockedViewProps> = ({ duesInfo, onPaymentCo
   const [receiptError, setReceiptError] = useState<string | null>(null);
   const receiptInputRef = useRef<HTMLInputElement>(null);
 
-  // Kullanıcı henüz giriş aidatı ödememiş ise (yeni üye), giriş aidatı (1000 TL) gösterilir.
-  // Aksi halde mevcut üye için yıllık yenileme aidatı (500 TL) gösterilir.
-  const isInitialMembership = !duesInfo.hasPaidInitialFee || duesInfo.isPendingApproval;
+  // Eski üye (legacy) ise her zaman yıllık yenileme aidatı (500 TL).
+  // Yeni üye ve giriş aidatı henüz ödenmemişse → giriş aidatı (1000 TL).
+  // Aksi halde yıllık yenileme aidatı (500 TL).
+  const dueForUser = DuesService.getDueAmountForUser({
+    isLegacyMember: duesInfo.isLegacyMember,
+    hasPaidInitialFee: duesInfo.hasPaidInitialFee,
+  });
+  const isInitialMembership =
+    !duesInfo.isLegacyMember &&
+    (!duesInfo.hasPaidInitialFee || duesInfo.isPendingApproval);
 
-  const getCurrentYearAmount = () => {
-    return isInitialMembership
-      ? DuesService.getInitialMembershipFee()
-      : DuesService.getAnnualMembershipDues();
-  };
+  const getCurrentYearAmount = () => dueForUser.amount;
 
   const copyToClipboard = async (text: string, field: string) => {
     try {
@@ -207,13 +211,16 @@ const DuesBlockedView: React.FC<DuesBlockedViewProps> = ({ duesInfo, onPaymentCo
     <div className="min-h-screen bg-gradient-to-br from-red-50 via-orange-50 to-yellow-50">
       {/* Top Banner */}
       <div className="bg-gradient-to-r from-red-600 to-red-700 text-white py-3 px-4">
-        <div className="max-w-7xl mx-auto flex items-center justify-center gap-2">
-          <AlertTriangle className="h-5 w-5 animate-pulse" />
-          <span className="font-medium">
-            {isInitialMembership
-              ? `Dernek giriş aidatınız (${getCurrentYearAmount().toLocaleString('tr-TR')} TL) ödenmedi. Ödeme yaparak tüm özelliklere erişim sağlayın.`
-              : 'Aidat borcunuz bulunmaktadır. Ödeme yaparak tüm özelliklere erişim sağlayın.'}
-          </span>
+        <div className="max-w-7xl mx-auto flex flex-col gap-3">
+          <div className="flex items-center justify-center gap-2 text-center">
+            <AlertTriangle className="h-5 w-5 animate-pulse flex-shrink-0" />
+            <span className="font-medium">
+              {isInitialMembership
+                ? 'Dernek giriş aidatınız ödenmedi. Ödeme yaparak tüm özelliklere erişim sağlayın.'
+                : 'Aidat borcunuz bulunmaktadır. Ödeme yaparak tüm özelliklere erişim sağlayın.'}
+            </span>
+          </div>
+          <DuesTariffInfo variant="onDark" />
         </div>
       </div>
 
@@ -226,11 +233,11 @@ const DuesBlockedView: React.FC<DuesBlockedViewProps> = ({ duesInfo, onPaymentCo
               <Lock className="h-10 w-10" />
             </div>
             <h1 className="text-3xl font-bold mb-2">
-              {isInitialMembership ? 'Dernek Giriş Aidatı Bekleniyor' : 'Üyelik Erişimi Kısıtlı'}
+              {isInitialMembership ? 'Dernek Aidat Ödemeniz Bekleniyor' : 'Üyelik Erişimi Kısıtlı'}
             </h1>
             <p className="text-white/90 text-lg">
               {isInitialMembership
-                ? `İlk üyelik için ${getCurrentYearAmount().toLocaleString('tr-TR')} TL giriş aidatı ödemeniz tamamlanana kadar erişiminiz kısıtlanmıştır.`
+                ? 'Üyelik aidat ödemenizi tamamlayana kadar erişiminiz kısıtlanmıştır.'
                 : 'Aidat ödemeniz tamamlanmadığı için bazı özelliklere erişiminiz kısıtlanmıştır.'}
             </p>
           </div>
@@ -258,41 +265,34 @@ const DuesBlockedView: React.FC<DuesBlockedViewProps> = ({ duesInfo, onPaymentCo
                 <AlertTriangle className="h-5 w-5" />
                 Aidat Durumu
               </h3>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="bg-white rounded-lg p-4">
-                  <p className="text-sm text-gray-600 mb-1">
-                    {isInitialMembership ? 'Ödeme Türü' : 'Ödenmemiş Yıl(lar)'}
-                  </p>
-                  <p className="text-2xl font-bold text-red-600">
-                    {isInitialMembership
-                      ? 'Giriş Aidatı'
-                      : duesInfo.overdueYears.length > 0
-                        ? duesInfo.overdueYears.join(', ')
-                        : new Date().getFullYear()}
-                  </p>
-                </div>
-                <div className="bg-white rounded-lg p-4">
-                  <p className="text-sm text-gray-600 mb-1">
-                    {isInitialMembership ? 'Giriş Aidatı Tutarı' : 'Toplam Borç'}
-                  </p>
-                  <p className="text-2xl font-bold text-red-600">
-                    {(isInitialMembership
-                      ? getCurrentYearAmount()
-                      : getCurrentYearAmount() * Math.max(1, duesInfo.overdueYears.length)
-                    ).toLocaleString('tr-TR')} TL
-                  </p>
-                </div>
-              </div>
-              {isInitialMembership ? (
-                <p className="text-sm text-red-700 mt-3">
-                  İlk üyelik girişi için <strong>{getCurrentYearAmount().toLocaleString('tr-TR')} TL</strong> giriş aidatı ödemeniz gerekmektedir.
-                </p>
-              ) : (
-                duesInfo.daysSinceOverdue > 0 && (
-                  <p className="text-sm text-red-700 mt-3">
-                    ⚠️ Aidat borcunuz {duesInfo.daysSinceOverdue} gündür ödenmemiş durumda.
-                  </p>
-                )
+              <DuesTariffInfo variant="banner" bannerTone="neutral" className="mb-4" />
+              {!isInitialMembership && (
+                <>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="bg-white rounded-lg p-4">
+                      <p className="text-sm text-gray-600 mb-1">Ödenmemiş Yıl(lar)</p>
+                      <p className="text-2xl font-bold text-red-600">
+                        {duesInfo.overdueYears.length > 0
+                          ? duesInfo.overdueYears.join(', ')
+                          : new Date().getFullYear()}
+                      </p>
+                    </div>
+                    <div className="bg-white rounded-lg p-4">
+                      <p className="text-sm text-gray-600 mb-1">Toplam Borç</p>
+                      <p className="text-2xl font-bold text-red-600">
+                        {(getCurrentYearAmount() * Math.max(1, duesInfo.overdueYears.length)).toLocaleString(
+                          'tr-TR'
+                        )}{' '}
+                        TL
+                      </p>
+                    </div>
+                  </div>
+                  {duesInfo.daysSinceOverdue > 0 && (
+                    <p className="text-sm text-red-700 mt-3">
+                      ⚠️ Aidat borcunuz {duesInfo.daysSinceOverdue} gündür ödenmemiş durumda.
+                    </p>
+                  )}
+                </>
               )}
             </div>
 
@@ -381,16 +381,8 @@ const DuesBlockedView: React.FC<DuesBlockedViewProps> = ({ duesInfo, onPaymentCo
               </button>
             </div>
 
-            {/* Amount Summary */}
-            <div className="bg-gradient-to-r from-green-500 to-green-600 rounded-xl p-6 text-white mb-6">
-              <p className="text-green-100 text-sm mb-1">Ödenecek Tutar</p>
-              <p className="text-4xl font-bold">{getCurrentYearAmount().toLocaleString('tr-TR')} TL</p>
-              <p className="text-green-100 text-sm mt-1">
-                {isInitialMembership
-                  ? 'Dernek Giriş (İlk Üyelik) Aidatı'
-                  : `${new Date().getFullYear()} Yılı Üyelik Aidatı`}
-              </p>
-            </div>
+            {/* Aidat Bilgileri — DuesTariffInfo */}
+            <DuesTariffInfo variant="card" className="mb-6 rounded-xl" />
 
             {/* Bank Details */}
             <div className="space-y-4 mb-6">

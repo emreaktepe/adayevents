@@ -19,24 +19,23 @@ const pdfPlugin = (): any => {
 };
 
 // https://vitejs.dev/config/
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   plugins: [react(), pdfPlugin()],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
     },
   },
+  // Production build'de console ve debugger ifadelerini kaldır (terser drop_console eşdeğeri);
+  // dev sunucusunda console.log'lar korunur
+  esbuild: {
+    drop: command === 'build' ? ['console', 'debugger'] : []
+  },
   build: {
     // Production optimizations
     sourcemap: false,
-    minify: 'terser', // More aggressive minification for production
-    terserOptions: {
-      compress: {
-        drop_console: true, // Remove console.logs in production
-        drop_debugger: true,
-        pure_funcs: ['console.log', 'console.debug', 'console.info']
-      }
-    },
+    // esbuild: terser'a göre çok daha az bellek kullanır; build OOM hatasını önler
+    minify: 'esbuild',
     rollupOptions: {
       output: {
         manualChunks: {
@@ -85,4 +84,4 @@ export default defineConfig({
     exclude: ['lucide-react'],
     include: ['react', 'react-dom', 'react-router-dom']
   },
-});
+}));

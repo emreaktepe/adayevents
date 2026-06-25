@@ -1,4 +1,5 @@
 import React from 'react';
+import { DuesService } from '../../services/duesService';
 
 export const KVKKText = () => (
   <div className="space-y-4">
@@ -177,6 +178,14 @@ export const TermsAndConditionsText = () => (
         Yıllık üyelik aidatı yönetim kurulu tarafından belirlenir ve genel kurul tarafından onaylanır. 
         Aidat miktarı ve ödeme koşulları üyelere yazılı olarak bildirilir. Aidatını ödemeyenlerin 
         üyelikleri askıya alınabilir veya sonlandırılabilir.
+      </p>
+      <p className="text-sm text-gray-700 mt-2 border-l-4 border-blue-200 pl-3 py-2 bg-blue-50/60 rounded">
+        <strong>Güncel bilgilendirme:</strong> İlk Üyelik Aidatı :{' '}
+        {DuesService.getInitialMembershipFee().toLocaleString('tr-TR')} TL — Yıllık Aidat :{' '}
+        {DuesService.getAnnualMembershipDues().toLocaleString('tr-TR')} TL.
+        <span className="block mt-1 italic text-gray-600">
+          *{DuesService.getAidatTarifesiFootnote()}
+        </span>
       </p>
     </section>
 

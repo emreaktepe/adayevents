@@ -4,6 +4,7 @@ import { UserDuesInfo } from '../../hooks/useDuesStatus';
 import { useAuthStore } from '../../store/authStore';
 import { DuesService } from '../../services/duesService';
 import { supabase } from '../../lib/supabase';
+import DuesTariffInfo from './DuesTariffInfo';
 
 interface PaymentWarningProps {
   duesInfo: UserDuesInfo;
@@ -47,9 +48,16 @@ const PaymentWarning: React.FC<PaymentWarningProps> = ({
   const [receiptError, setReceiptError] = useState<string | null>(null);
   const receiptInputRef = useRef<HTMLInputElement>(null);
 
-  // Kullanıcı henüz giriş aidatı ödememiş ise (yeni üye), giriş aidatı (1000 TL) gösterilir.
-  // Aksi halde mevcut üye için yıllık yenileme aidatı (500 TL) gösterilir.
-  const isInitialMembership = !duesInfo.hasPaidInitialFee || duesInfo.isPendingApproval;
+  // Eski üye (legacy) ise her zaman yıllık yenileme aidatı (500 TL).
+  // Yeni üye ve giriş aidatı henüz ödenmemişse → giriş aidatı (1000 TL).
+  // Aksi halde yıllık yenileme aidatı (500 TL).
+  const dueForUser = DuesService.getDueAmountForUser({
+    isLegacyMember: duesInfo.isLegacyMember,
+    hasPaidInitialFee: duesInfo.hasPaidInitialFee,
+  });
+  const isInitialMembership =
+    !duesInfo.isLegacyMember &&
+    (!duesInfo.hasPaidInitialFee || duesInfo.isPendingApproval);
 
   const copyToClipboard = async (text: string, field: string) => {
     try {
@@ -232,11 +240,7 @@ const PaymentWarning: React.FC<PaymentWarningProps> = ({
     return 'bg-orange-50 border-orange-300 text-orange-800';
   };
 
-  const getCurrentYearAmount = () => {
-    return isInitialMembership
-      ? DuesService.getInitialMembershipFee()
-      : DuesService.getAnnualMembershipDues();
-  };
+  const getCurrentYearAmount = () => dueForUser.amount;
 
   return (
     <>
@@ -248,6 +252,7 @@ const PaymentWarning: React.FC<PaymentWarningProps> = ({
           <div className="flex-1">
             <h3 className="font-semibold mb-2">Aidat Ödeme Uyarısı</h3>
             <p className="text-sm mb-3">{getWarningMessage()}</p>
+            <DuesTariffInfo variant="banner" className="mb-3" />
             <div className="flex flex-wrap gap-2">
               <button
                 onClick={() => setShowPaymentModal(true)}
@@ -258,18 +263,14 @@ const PaymentWarning: React.FC<PaymentWarningProps> = ({
               </button>
               {(() => {
                 const currentYear = new Date().getFullYear();
-                if (isInitialMembership) {
+                if (!isInitialMembership && !duesInfo.currentYearPaid) {
                   return (
-                    <span className="bg-white px-3 py-1 rounded-full text-xs border font-medium">
-                      Giriş Aidatı: {DuesService.getInitialMembershipFee().toLocaleString('tr-TR')} TL
+                    <span className="bg-white px-3 py-1 rounded-full text-xs border">
+                      Ödeme Bekleyen Yıl: {currentYear}
                     </span>
                   );
                 }
-                return !duesInfo.currentYearPaid && (
-                  <span className="bg-white px-3 py-1 rounded-full text-xs border">
-                    Ödeme Bekleyen Yıl: {currentYear}
-                  </span>
-                );
+                return null;
               })()}
             </div>
           </div>
@@ -294,27 +295,7 @@ const PaymentWarning: React.FC<PaymentWarningProps> = ({
               </button>
             </div>
 
-            <div className="mb-6 p-4 bg-orange-50 border border-orange-200 rounded-lg">
-              <h4 className="font-semibold text-orange-800 mb-2">Ödeme Detayları</h4>
-              {(() => {
-                const currentYear = new Date().getFullYear();
-                return (
-                  <>
-                    <p className="text-sm text-orange-700 mb-2">
-                      <strong>Ödeme Türü:</strong>{' '}
-                      {isInitialMembership ? 'Dernek Giriş (İlk Üyelik) Aidatı' : `${currentYear} Yılı Üyelik Aidatı`}
-                    </p>
-                    <p className="text-sm text-orange-700 mb-2">
-                      <strong>Tutar:</strong> {getCurrentYearAmount().toLocaleString('tr-TR')} TL
-                    </p>
-                    <p className="text-sm text-orange-700 mb-2">
-                      <strong>Açıklama:</strong>{' '}
-                      {isInitialMembership ? 'İlk üyelik giriş aidatı' : `${currentYear} yılı üyelik aidatı`}
-                    </p>
-                  </>
-                );
-              })()}
-            </div>
+            <DuesTariffInfo variant="card" className="mb-6" />
 
             <div className="space-y-4 mb-6">
               <h4 className="font-semibold text-gray-900">Banka Bilgileri</h4>
@@ -369,23 +350,6 @@ const PaymentWarning: React.FC<PaymentWarningProps> = ({
                       className="text-blue-600 hover:text-blue-700"
                     >
                       {copiedField === 'account' ? <CheckCircle className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="bg-gray-50 p-3 rounded-lg">
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    {isInitialMembership ? 'Giriş Aidatı' : 'Tutar'}
-                  </label>
-                  <div className="flex items-center justify-between">
-                    <span className="text-xl font-bold text-orange-600">
-                      {getCurrentYearAmount().toLocaleString('tr-TR')} TL
-                    </span>
-                    <button
-                      onClick={() => copyToClipboard(getCurrentYearAmount().toString(), 'amount')}
-                      className="text-blue-600 hover:text-blue-700"
-                    >
-                      {copiedField === 'amount' ? <CheckCircle className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
                     </button>
                   </div>
                 </div>

@@ -11,6 +11,7 @@ import Loading from '../../components/ui/Loading';
 import EnhancedUserManagement from '../../components/admin/EnhancedUserManagement';
 import SystemUsersManagement from '../../components/admin/SystemUsersManagement';
 import { emailService } from '../../services/emailService';
+import { adminService } from '../../services/adminService';
 import { 
   Users, 
   Clock, 
@@ -105,6 +106,10 @@ interface Stats {
   pending_approval: number;
   approved_today: number;
   rejected_today: number;
+  derbis_registered: number;
+  derbis_pending: number;
+  derbis_urgent: number;
+  derbis_overdue: number;
 }
 
 interface ApprovalModalData {
@@ -123,6 +128,10 @@ const AdminDashboard: React.FC = () => {
     pending_approval: 0,
     approved_today: 0,
     rejected_today: 0,
+    derbis_registered: 0,
+    derbis_pending: 0,
+    derbis_urgent: 0,
+    derbis_overdue: 0,
   });
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [selectedAlumni, setSelectedAlumni] = useState<string[]>([]);
@@ -411,7 +420,7 @@ const AdminDashboard: React.FC = () => {
       console.log('📈 Fetching admin stats...');
       const today = new Date().toISOString().split('T')[0];
       
-      const [totalResult, pendingResult, approvedResult, rejectedResult] = await Promise.all([
+      const [totalResult, pendingResult, approvedResult, rejectedResult, derbisSummary] = await Promise.all([
         supabase.from('alumni').select('id', { count: 'exact' }),
         supabase.from('alumni').select('id', { count: 'exact' }).eq('admin_approval_status', 'pending'),
         supabase.from('alumni').select('id', { count: 'exact' })
@@ -419,7 +428,8 @@ const AdminDashboard: React.FC = () => {
           .gte('admin_approval_date', today),
         supabase.from('alumni').select('id', { count: 'exact' })
           .eq('admin_approval_status', 'rejected')
-          .gte('admin_approval_date', today)
+          .gte('admin_approval_date', today),
+        adminService.getDerbisSummary(),
       ]);
 
       const statsData = {
@@ -427,6 +437,10 @@ const AdminDashboard: React.FC = () => {
         pending_approval: pendingResult.count || 0,
         approved_today: approvedResult.count || 0,
         rejected_today: rejectedResult.count || 0,
+        derbis_registered: derbisSummary.registered,
+        derbis_pending: derbisSummary.pending,
+        derbis_urgent: derbisSummary.urgent,
+        derbis_overdue: derbisSummary.overdue,
       };
       
       console.log('📊 Stats:', statsData);
@@ -1215,6 +1229,58 @@ const AdminDashboard: React.FC = () => {
                 <div className="mt-3 sm:mt-4 flex items-center text-red-100 text-xs sm:text-sm">
                   <AlertCircle className="h-3 w-3 sm:h-4 sm:w-4 mr-1" />
                   Değerlendirme tamamlandı
+                </div>
+              </div>
+            </div>
+
+            {/* DERBİS Özet Bandı */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6 sm:mb-8">
+              <div className="bg-gradient-to-br from-emerald-500 to-emerald-600 rounded-xl p-4 text-white shadow-lg">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-xs text-emerald-100 font-medium">DERBİS Kayıtlı</p>
+                    <p className="text-2xl font-bold mt-1">{stats.derbis_registered}</p>
+                  </div>
+                  <CheckCircle className="h-7 w-7 text-emerald-200" />
+                </div>
+              </div>
+
+              <div className="bg-gradient-to-br from-yellow-500 to-amber-500 rounded-xl p-4 text-white shadow-lg">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-xs text-yellow-100 font-medium">DERBİS Bekleyen</p>
+                    <p className="text-2xl font-bold mt-1">{stats.derbis_pending}</p>
+                    <p className="text-xs text-yellow-100 mt-1">Süre içinde</p>
+                  </div>
+                  <Clock className="h-7 w-7 text-yellow-200" />
+                </div>
+              </div>
+
+              <div className="bg-gradient-to-br from-orange-500 to-orange-600 rounded-xl p-4 text-white shadow-lg">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-xs text-orange-100 font-medium">DERBİS Kritik</p>
+                    <p className="text-2xl font-bold mt-1">{stats.derbis_urgent}</p>
+                    <p className="text-xs text-orange-100 mt-1">≤ 14 gün kaldı</p>
+                  </div>
+                  <AlertCircle className="h-7 w-7 text-orange-200" />
+                </div>
+              </div>
+
+              <div
+                className={`bg-gradient-to-br ${
+                  stats.derbis_overdue > 0
+                    ? 'from-red-600 to-rose-700 ring-2 ring-red-300 animate-pulse'
+                    : 'from-gray-400 to-gray-500'
+                } rounded-xl p-4 text-white shadow-lg`}
+              >
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-xs text-red-100 font-medium">DERBİS Gecikti</p>
+                    <p className="text-2xl font-bold mt-1">{stats.derbis_overdue}</p>
+                    <p className="text-xs text-red-100 mt-1">Yasal süre aşılmış</p>
+                  </div>
+                  <X className="h-7 w-7 text-red-200" />
                 </div>
               </div>
             </div>

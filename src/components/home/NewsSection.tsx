@@ -33,7 +33,7 @@ const NewsSection: React.FC<NewsSectionProps> = ({ news }) => {
           {news.slice(0, 3).map((item) => (
             <Link key={item.id} to={`/news/${item.slug}`} className="group">
               <Card hoverable className="h-full flex flex-col overflow-hidden transition-all duration-300 group-hover:shadow-xl">
-                <div className="relative h-56 w-full">
+                <div className="relative aspect-video w-full overflow-hidden">
                   <img
                     src={item.featuredImage || 'https://images.pexels.com/photos/3184360/pexels-photo-3184360.jpeg?auto=compress&cs=tinysrgb&w=600&h=400&dpr=2'}
                     alt={item.title}

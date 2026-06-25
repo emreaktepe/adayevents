@@ -92,6 +92,10 @@ export type Alumni = {
   approved_by?: string;
   rejection_reason?: string;
   profile_completion_percentage?: number;
+  is_legacy_member?: boolean;
+  derbis_registered?: boolean;
+  derbis_registered_at?: string | null;
+  derbis_notes?: string | null;
 };
 
 export type EventType = 'webinar' | 'networking' | 'workshop' | 'social' | 'career';

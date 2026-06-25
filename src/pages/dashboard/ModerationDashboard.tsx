@@ -27,6 +27,15 @@ import EventEmailSender from '../../components/admin/EventEmailSender';
 import { podcastService, SimplePodcast } from '../../services/podcastService';
 import { heroService, HeroSlide } from '../../services/heroService';
 import ImageUpload from '../../components/ui/ImageUpload';
+import ShareImageGenerator from '../../components/shared/ShareImageGenerator';
+import { DEFAULT_RECEIPT_NOTE } from '../../components/events/EventPaymentSection';
+
+interface EventCustomField {
+  id: string;
+  label: string;
+  type: 'text' | 'number';
+  required: boolean;
+}
 
 interface EventFormData {
   title: string;
@@ -37,9 +46,17 @@ interface EventFormData {
   venue: string;
   category: string;
   type: string;
+  max_attendees: number | null;
+  price: number | null;
+  requires_receipt: boolean;
+  receipt_note: string;
+  payment_description: string;
+  allow_waitlist: boolean;
+  custom_fields: EventCustomField[];
   registration_required: boolean;
   registration_deadline: string;
   image_url: string;
+  featured: boolean;
 }
 
 const ModerationDashboard = () => {
@@ -54,6 +71,7 @@ const ModerationDashboard = () => {
   const [selectedEvent, setSelectedEvent] = useState<any>(null);
 
   const [editingEvent, setEditingEvent] = useState<any>(null);
+  const [shareImageEvent, setShareImageEvent] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [podcasts, setPodcasts] = useState<SimplePodcast[]>([]);
   const [podcastsLoading, setPodcastsLoading] = useState(false);
@@ -275,24 +293,38 @@ const ModerationDashboard = () => {
 
 
 
-  // Kayıt durumunu güncelle
+  // Kayıt durumunu güncelle (DB kolonu: attendance_status)
   const handleUpdateRegistrationStatus = async (registrationId: string, status: string) => {
     try {
-      let { error } = await supabase
+      const registration = selectedEventRegistrations.find(reg => reg.id === registrationId);
+      const wasWaitlist = getRegistrationStatus(registration) === 'waitlist';
+
+      const { error } = await supabase
         .from('event_registrations')
-        .update({ status })
+        .update({ attendance_status: status })
         .eq('id', registrationId);
 
-      if (error) {
-        const fallbackResult = await supabase
-          .from('event_registrations')
-          .update({ attendance_status: status })
-          .eq('id', registrationId);
-
-        error = fallbackResult.error;
-      }
-
       if (error) throw error;
+
+      // Yedek listeden asıl listeye alındıysa "kontenjanda yer açıldı" maili gönder
+      if (wasWaitlist && status === 'registered' && registration) {
+        const recipientEmail = registration.user?.email || registration.email;
+        const recipientName = registration.alumni
+          ? `${registration.alumni.first_name} ${registration.alumni.last_name}`
+          : (registration.name || recipientEmail);
+        const eventId = registration.event_id || selectedEvent?.id;
+
+        if (recipientEmail && eventId) {
+          import('../../services/emailService')
+            .then(({ emailService }) => emailService.sendEventRegistrationEmail({
+              eventId,
+              email: recipientEmail,
+              name: recipientName,
+              kind: 'promoted'
+            }))
+            .catch((emailError) => console.error('Promotion email failed:', emailError));
+        }
+      }
 
       // Listeyi güncelle
       setSelectedEventRegistrations(prev =>
@@ -308,6 +340,169 @@ const ModerationDashboard = () => {
       console.error('Error updating registration status:', error);
       alert('Kayıt durumu güncellenemedi.');
     }
+  };
+
+  // DB'de kolon adı attendance_status; eski kayıtlarla uyum için status'a da bakılır
+  const getRegistrationStatus = (registration: any) =>
+    registration?.attendance_status || registration?.status || 'registered';
+
+  // Dekontu yeni sekmede aç (private bucket olduğu için signed URL üretilir)
+  const handleViewReceipt = async (receiptFilePath: string) => {
+    try {
+      const { data, error } = await supabase.storage
+        .from('graduation-documents')
+        .createSignedUrl(receiptFilePath, 60 * 10);
+
+      if (error || !data?.signedUrl) throw error || new Error('Signed URL oluşturulamadı');
+
+      window.open(data.signedUrl, '_blank');
+    } catch (error) {
+      console.error('Error opening receipt:', error);
+      alert('Dekont açılırken bir hata oluştu.');
+    }
+  };
+
+  const renderRegistrationCard = (registration: any) => {
+    const isWaitlist = getRegistrationStatus(registration) === 'waitlist';
+
+    return (
+      <div
+        key={registration.id}
+        className={`border rounded-lg p-3 sm:p-4 ${isWaitlist ? 'border-orange-300 bg-orange-50/50' : 'border-gray-200'}`}
+      >
+        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+          <div className="flex items-start gap-3 sm:gap-4">
+            {/* Profile Photo */}
+            <div className="w-10 h-10 sm:w-12 sm:h-12 bg-gray-200 rounded-full flex items-center justify-center flex-shrink-0">
+              {registration.alumni?.profile_photo_url ? (
+                <img
+                  src={registration.alumni.profile_photo_url}
+                  alt="Profile"
+                  className="w-10 h-10 sm:w-12 sm:h-12 rounded-full object-cover"
+                />
+              ) : (
+                <User className="w-5 h-5 sm:w-6 sm:h-6 text-gray-400" />
+              )}
+            </div>
+
+            {/* User Info */}
+            <div className="flex-1 min-w-0">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2 mb-1">
+                <h4 className="font-medium text-gray-900 text-sm sm:text-base truncate">
+                  {registration.alumni ? 
+                    `${registration.alumni.first_name} ${registration.alumni.last_name}` : 
+                    registration.user?.email ? registration.user.email : 
+                    registration.name ? registration.name :
+                    'Bilinmeyen Kullanıcı'
+                  }
+                </h4>
+                <Badge variant="outline" className="text-xs w-fit">
+                  {registration.alumni?.member_id || 
+                   (registration.alumni?.id ? `BM${new Date().getFullYear().toString().slice(-2)}${registration.alumni.id.slice(-4).toUpperCase()}` : 
+                    registration.user?.id ? `TMP${registration.user.id.slice(-6).toUpperCase()}` :
+                    registration.name ? `REG${registration.name.slice(0,3).toUpperCase()}${Date.now().toString().slice(-3)}` :
+                    'ID Yok')}
+                </Badge>
+                {isWaitlist && (
+                  <Badge variant="outline" className="text-xs w-fit border-orange-300 text-orange-700">
+                    Yedek Liste
+                  </Badge>
+                )}
+              </div>
+              
+              <div className="text-sm text-gray-600 space-y-1">
+                <p>📧 {registration.user?.email || registration.email || 'Email bilgisi yok'}</p>
+                {registration.phone && (
+                  <p>📞 {registration.phone}</p>
+                )}
+                {registration.organization && (
+                  <p>🏢 {registration.organization}</p>
+                )}
+                {registration.dietary_restrictions && (
+                  <p>🍽️ Diyet Kısıtlamaları: {registration.dietary_restrictions}</p>
+                )}
+                {registration.alumni && (
+                  <>
+                    <p>🎓 {registration.alumni.faculty} - {registration.alumni.department}</p>
+                    <p>📅 Mezuniyet: {registration.alumni.graduation_year}</p>
+
+                    {registration.alumni.phone_number && (
+                      <p>📞 {registration.alumni.phone_number}</p>
+                    )}
+                  </>
+                )}
+                <p>⏰ Kayıt: {formatDate(registration.registered_at || registration.registration_date)}</p>
+                {registration.notes && (
+                  <p>📝 Not: {registration.notes}</p>
+                )}
+                {registration.extra_data && typeof registration.extra_data === 'object' &&
+                  Object.entries(registration.extra_data).map(([label, value]) => (
+                    <p key={label}>🔖 {label}: {String(value)}</p>
+                  ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Actions */}
+          <div className="flex flex-wrap gap-2">
+            {isWaitlist && (
+              <Button
+                size="sm"
+                onClick={() => handleUpdateRegistrationStatus(registration.id, 'registered')}
+                className="bg-green-600 text-white hover:bg-green-700"
+              >
+                <CheckCircle className="w-4 h-4 mr-1" />
+                Onayla
+              </Button>
+            )}
+
+            {registration.receipt_file_path && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => handleViewReceipt(registration.receipt_file_path)}
+                className="text-blue-600 border-blue-600 hover:bg-blue-50"
+              >
+                <FileText className="w-4 h-4 mr-1" />
+                Dekontu Gör
+              </Button>
+            )}
+
+            {registration.alumni && registration.alumni.member_id && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => window.open(`/alumni/view/${registration.alumni.member_id}`, '_blank')}
+              >
+                <Eye className="w-4 h-4 mr-1" />
+                Profil
+              </Button>
+            )}
+            
+            <select
+              value={getRegistrationStatus(registration)}
+              onChange={(e) => handleUpdateRegistrationStatus(registration.id, e.target.value)}
+              className="text-sm border border-gray-300 rounded px-2 py-1"
+            >
+              <option value="registered">Kayıtlı</option>
+              <option value="waitlist">Yedek Liste</option>
+              <option value="attended">Katıldı</option>
+              <option value="no_show">Gelmedi</option>
+              <option value="cancelled">İptal</option>
+            </select>
+
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => handleDeleteRegistration(registration.id)}
+              className="text-red-600 border-red-600 hover:bg-red-50"
+            >
+              <XCircle className="w-4 h-4" />
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
   };
 
   // Kayıt silme
@@ -543,10 +738,17 @@ const ModerationDashboard = () => {
         venue: eventData.venue,
         category: eventData.category,
         type: eventData.type,
-
+        max_attendees: eventData.max_attendees,
+        price: eventData.price,
+        requires_receipt: eventData.requires_receipt,
+        receipt_note: eventData.receipt_note?.trim() || null,
+        payment_description: eventData.payment_description?.trim() || null,
+        allow_waitlist: eventData.allow_waitlist,
+        custom_fields: eventData.custom_fields,
         registration_required: eventData.registration_required,
         registration_deadline: eventData.registration_deadline,
         image_url: eventData.image_url,
+        featured: eventData.featured,
         created_by: user.id,
         status: 'published'
       };
@@ -573,9 +775,21 @@ const ModerationDashboard = () => {
 
   const handleUpdateEvent = async (eventId: string, eventData: EventFormData) => {
     try {
+      const payload = {
+        ...eventData,
+        receipt_note:
+          eventData.requires_receipt && eventData.receipt_note?.trim()
+            ? eventData.receipt_note.trim()
+            : null,
+        payment_description:
+          eventData.requires_receipt && eventData.payment_description?.trim()
+            ? eventData.payment_description.trim()
+            : null,
+      };
+
       const { data, error } = await supabase
         .from('events')
-        .update(eventData)
+        .update(payload)
         .eq('id', eventId)
         .select();
 
@@ -727,6 +941,9 @@ const ModerationDashboard = () => {
                               </Badge>
                               <Badge variant="outline">{event.category}</Badge>
                               <Badge variant="outline">{event.type}</Badge>
+                              {event.featured && (
+                                <Badge variant="warning">Öne Çıkan</Badge>
+                              )}
                             </div>
                             <h4 className="font-medium text-gray-900 mb-1 text-sm sm:text-base truncate">{event.title}</h4>
                             <p className="text-xs sm:text-sm text-gray-500 mb-2 truncate">
@@ -784,6 +1001,15 @@ const ModerationDashboard = () => {
                             >
                               <FileText className="w-3 h-3 sm:w-4 sm:h-4 mr-1" />
                               Düzenle
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => setShareImageEvent(event)}
+                              className="w-full sm:w-auto text-xs sm:text-sm bg-purple-50 border-purple-200 text-purple-700 hover:bg-purple-100"
+                            >
+                              <Image className="w-3 h-3 sm:w-4 sm:h-4 mr-1" />
+                              Paylaşım Görseli
                             </Button>
                             <select
                               value={event.status}
@@ -1030,7 +1256,7 @@ const ModerationDashboard = () => {
 
                     {/* Settings Row */}
                     <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-3 border-t border-gray-200">
-                      <div className="flex items-center gap-4">
+                      <div className="flex flex-wrap items-center gap-4">
                         <label className="flex items-center gap-2 text-sm">
                           <input
                             type="checkbox"
@@ -1042,6 +1268,18 @@ const ModerationDashboard = () => {
                             className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
                           />
                           <span className="text-sm text-gray-700">Kart Göster</span>
+                        </label>
+                        <label className="flex items-center gap-2 text-sm">
+                          <input
+                            type="checkbox"
+                            defaultChecked={slide.showOnEventsPage}
+                            onChange={async (e) => {
+                              await heroService.updateSlide(slide.id, { showOnEventsPage: e.target.checked });
+                              loadHeroSlides();
+                            }}
+                            className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                          />
+                          <span className="text-sm text-gray-700">Etkinlikler sayfasında göster</span>
                         </label>
                       </div>
                       <div className="flex gap-2">
@@ -1134,6 +1372,15 @@ const ModerationDashboard = () => {
         />
       )}
 
+      {/* Etkinlik Paylaşım Görseli Modal */}
+      {shareImageEvent && (
+        <ShareImageGenerator
+          kind="event"
+          data={shareImageEvent}
+          onClose={() => setShareImageEvent(null)}
+        />
+      )}
+
       {/* Event Registrations Modal */}
       {showRegistrationModal && selectedEvent && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-2 sm:p-4">
@@ -1142,7 +1389,12 @@ const ModerationDashboard = () => {
               <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mb-4 sm:mb-6">
                 <div>
                   <h2 className="text-lg sm:text-xl font-semibold">{selectedEvent.title} - Kayıtlar</h2>
-                  <p className="text-sm sm:text-base text-gray-600">Toplam {selectedEventRegistrations.length} kayıt</p>
+                  <p className="text-sm sm:text-base text-gray-600">
+                    Toplam {selectedEventRegistrations.length} kayıt
+                    {selectedEventRegistrations.filter((r) => getRegistrationStatus(r) === 'waitlist').length > 0 &&
+                      ` (${selectedEventRegistrations.filter((r) => getRegistrationStatus(r) === 'waitlist').length} yedek)`}
+                    {selectedEvent.max_attendees && ` • Kontenjan: ${selectedEvent.max_attendees}`}
+                  </p>
                 </div>
                 <div className="flex flex-col sm:flex-row gap-2">
                   {selectedEventRegistrations.length > 0 && (
@@ -1171,107 +1423,27 @@ const ModerationDashboard = () => {
                 {selectedEventRegistrations.length === 0 ? (
                   <p className="text-center text-gray-500 py-6 sm:py-8 text-sm sm:text-base">Henüz kayıt bulunmuyor.</p>
                 ) : (
-                  selectedEventRegistrations.map((registration) => (
-                    <div key={registration.id} className="border border-gray-200 rounded-lg p-3 sm:p-4">
-                      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-                        <div className="flex items-start gap-3 sm:gap-4">
-                          {/* Profile Photo */}
-                          <div className="w-10 h-10 sm:w-12 sm:h-12 bg-gray-200 rounded-full flex items-center justify-center flex-shrink-0">
-                            {registration.alumni?.profile_photo_url ? (
-                              <img
-                                src={registration.alumni.profile_photo_url}
-                                alt="Profile"
-                                className="w-10 h-10 sm:w-12 sm:h-12 rounded-full object-cover"
-                              />
-                            ) : (
-                              <User className="w-5 h-5 sm:w-6 sm:h-6 text-gray-400" />
-                            )}
-                          </div>
+                  <>
+                    {selectedEventRegistrations
+                      .filter((registration) => getRegistrationStatus(registration) !== 'waitlist')
+                      .map(renderRegistrationCard)}
 
-                          {/* User Info */}
-                          <div className="flex-1 min-w-0">
-                            <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2 mb-1">
-                              <h4 className="font-medium text-gray-900 text-sm sm:text-base truncate">
-                                {registration.alumni ? 
-                                  `${registration.alumni.first_name} ${registration.alumni.last_name}` : 
-                                  registration.user?.email ? registration.user.email : 
-                                  registration.name ? registration.name :
-                                  'Bilinmeyen Kullanıcı'
-                                }
-                              </h4>
-                              <Badge variant="outline" className="text-xs w-fit">
-                                {registration.alumni?.member_id || 
-                                 (registration.alumni?.id ? `BM${new Date().getFullYear().toString().slice(-2)}${registration.alumni.id.slice(-4).toUpperCase()}` : 
-                                  registration.user?.id ? `TMP${registration.user.id.slice(-6).toUpperCase()}` :
-                                  registration.name ? `REG${registration.name.slice(0,3).toUpperCase()}${Date.now().toString().slice(-3)}` :
-                                  'ID Yok')}
-                              </Badge>
-                            </div>
-                            
-                            <div className="text-sm text-gray-600 space-y-1">
-                              <p>📧 {registration.user?.email || registration.email || 'Email bilgisi yok'}</p>
-                              {registration.phone && (
-                                <p>📞 {registration.phone}</p>
-                              )}
-                              {registration.organization && (
-                                <p>🏢 {registration.organization}</p>
-                              )}
-                              {registration.dietary_restrictions && (
-                                <p>🍽️ Diyet Kısıtlamaları: {registration.dietary_restrictions}</p>
-                              )}
-                              {registration.alumni && (
-                                <>
-                                  <p>🎓 {registration.alumni.faculty} - {registration.alumni.department}</p>
-                                  <p>📅 Mezuniyet: {registration.alumni.graduation_year}</p>
-
-                                  {registration.alumni.phone_number && (
-                                    <p>📞 {registration.alumni.phone_number}</p>
-                                  )}
-                                </>
-                              )}
-                              <p>⏰ Kayıt: {formatDate(registration.registered_at || registration.registration_date)}</p>
-                              {registration.notes && (
-                                <p>📝 Not: {registration.notes}</p>
-                              )}
-                            </div>
-                          </div>
+                    {selectedEventRegistrations.some((registration) => getRegistrationStatus(registration) === 'waitlist') && (
+                      <>
+                        <div className="pt-4 border-t border-gray-200">
+                          <h3 className="text-sm font-semibold text-orange-600">
+                            Yedek Liste ({selectedEventRegistrations.filter((registration) => getRegistrationStatus(registration) === 'waitlist').length})
+                          </h3>
+                          <p className="text-xs text-gray-500 mt-0.5">
+                            Kontenjanda boşluk oluştuğunda "Onayla" ile kaydı asıl listeye alabilirsiniz.
+                          </p>
                         </div>
-
-                        {/* Actions */}
-                        <div className="flex gap-2">
-                          {registration.alumni && registration.alumni.member_id && (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => window.open(`/alumni/view/${registration.alumni.member_id}`, '_blank')}
-                            >
-                              <Eye className="w-4 h-4 mr-1" />
-                              Profil
-                            </Button>
-                          )}
-                          
-                          <select
-                            value={registration.status || registration.attendance_status || 'registered'}
-                            onChange={(e) => handleUpdateRegistrationStatus(registration.id, e.target.value)}
-                            className="text-sm border border-gray-300 rounded px-2 py-1"
-                          >
-                            <option value="registered">Kayıtlı</option>
-                            <option value="attended">Katıldı</option>
-                            <option value="cancelled">İptal</option>
-                          </select>
-
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => handleDeleteRegistration(registration.id)}
-                            className="text-red-600 border-red-600 hover:bg-red-50"
-                          >
-                            <XCircle className="w-4 h-4" />
-                          </Button>
-                        </div>
-                      </div>
-                    </div>
-                  ))
+                        {selectedEventRegistrations
+                          .filter((registration) => getRegistrationStatus(registration) === 'waitlist')
+                          .map(renderRegistrationCard)}
+                      </>
+                    )}
+                  </>
                 )}
               </div>
             </div>
@@ -1403,20 +1575,35 @@ const EventFormModal = ({ event, onSubmit, onClose }: any) => {
     venue: event?.venue || '',
     category: event?.category || 'networking',
     type: event?.type || 'public',
-
+    max_attendees: event?.max_attendees ?? null,
+    price: event?.price ?? null,
+    requires_receipt: event?.requires_receipt ?? false,
+    receipt_note: event?.receipt_note || '',
+    payment_description: event?.payment_description || '',
+    allow_waitlist: event?.allow_waitlist ?? true,
+    custom_fields: Array.isArray(event?.custom_fields) ? event.custom_fields : [],
     registration_required: event?.registration_required ?? true,
     registration_deadline: event?.registration_deadline ? 
       new Date(event.registration_deadline).toISOString().slice(0, 16) : '',
-    image_url: event?.image_url || ''
+    image_url: event?.image_url || '',
+    featured: event?.featured ?? false,
   });
 
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (formData.requires_receipt && (!formData.price || formData.price <= 0)) {
+      alert('Dekont istenen etkinlikler için bir ücret girmelisiniz.');
+      return;
+    }
+
     setIsSubmitting(true);
     try {
-      await onSubmit(formData);
+      // Etiketi boş bırakılan özel alanları kaydetme
+      const cleanedFields = formData.custom_fields.filter(f => f.label.trim() !== '');
+      await onSubmit({ ...formData, custom_fields: cleanedFields });
     } catch (error) {
       console.error('Error submitting form:', error);
     } finally {
@@ -1424,12 +1611,41 @@ const EventFormModal = ({ event, onSubmit, onClose }: any) => {
     }
   };
 
+  const addCustomField = () => {
+    setFormData(prev => ({
+      ...prev,
+      custom_fields: [
+        ...prev.custom_fields,
+        {
+          id: `cf_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+          label: '',
+          type: 'text' as const,
+          required: true
+        }
+      ]
+    }));
+  };
+
+  const updateCustomField = (fieldId: string, patch: Partial<EventCustomField>) => {
+    setFormData(prev => ({
+      ...prev,
+      custom_fields: prev.custom_fields.map(f => f.id === fieldId ? { ...f, ...patch } : f)
+    }));
+  };
+
+  const removeCustomField = (fieldId: string) => {
+    setFormData(prev => ({
+      ...prev,
+      custom_fields: prev.custom_fields.filter(f => f.id !== fieldId)
+    }));
+  };
+
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     const { name, value, type, checked } = e.target as HTMLInputElement;
     setFormData(prev => ({
       ...prev,
       [name]: type === 'checkbox' ? checked : 
-               type === 'number' ? (value ? parseInt(value) : null) : value
+               type === 'number' ? (value ? parseFloat(value) : null) : value
     }));
   };
 
@@ -1579,6 +1795,177 @@ const EventFormModal = ({ event, onSubmit, onClose }: any) => {
                 />
               </div>
 
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Kontenjan (kişi sayısı)
+                </label>
+                <input
+                  type="number"
+                  name="max_attendees"
+                  min={0}
+                  value={formData.max_attendees ?? ''}
+                  onChange={handleChange}
+                  placeholder="Boş bırakılırsa sınırsız"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                <p className="mt-1 text-xs text-gray-500">
+                  Kontenjan dolduğunda yeni kayıtlar yedek listeye alınır (yedek liste açıksa).
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Ücret (TL)
+                </label>
+                <input
+                  type="number"
+                  name="price"
+                  min={0}
+                  step="0.01"
+                  value={formData.price ?? ''}
+                  onChange={handleChange}
+                  placeholder="Boş bırakılırsa ücretsiz"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              <div className="md:col-span-2 space-y-2">
+                <label className="flex items-start">
+                  <input
+                    type="checkbox"
+                    name="requires_receipt"
+                    checked={formData.requires_receipt}
+                    onChange={handleChange}
+                    className="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                  />
+                  <span className="ml-2 text-sm text-gray-700">
+                    Dekont iste
+                    <span className="block text-xs text-gray-500">
+                      Kayıt öncesi ücret ve dernek banka bilgileri gösterilir; dekont yüklenmeden kayıt tamamlanmaz.
+                    </span>
+                  </span>
+                </label>
+
+                {formData.requires_receipt && (
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">
+                      Dekont / Ödeme Notu
+                    </label>
+                    <textarea
+                      name="receipt_note"
+                      value={formData.receipt_note}
+                      onChange={handleChange}
+                      rows={3}
+                      placeholder={DEFAULT_RECEIPT_NOTE}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                    <p className="mt-1 text-xs text-gray-500">
+                      Kayıt sırasında ödeme adımında sarı kutuda gösterilir. Boş bırakılırsa varsayılan metin kullanılır.
+                    </p>
+                  </div>
+                )}
+
+                {formData.requires_receipt && (
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">
+                      Etkinlik Açıklaması (kopyalanabilir)
+                    </label>
+                    <input
+                      type="text"
+                      name="payment_description"
+                      value={formData.payment_description}
+                      onChange={handleChange}
+                      placeholder="ör. İKSV JAZ FESTİVALİ"
+                      className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                    <p className="mt-1 text-xs text-gray-500">
+                      Ödeme ekranında kullanıcılar bu metni tek tıkla kopyalayıp havale açıklamasına yapıştırabilir.
+                    </p>
+                  </div>
+                )}
+
+                <label className="flex items-start">
+                  <input
+                    type="checkbox"
+                    name="allow_waitlist"
+                    checked={formData.allow_waitlist}
+                    onChange={handleChange}
+                    className="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                  />
+                  <span className="ml-2 text-sm text-gray-700">
+                    Yedek liste açık
+                    <span className="block text-xs text-gray-500">
+                      Kapalı olursa kontenjan dolduğunda yedek liste oluşmaz, kayıtlar tamamen kapanır.
+                    </span>
+                  </span>
+                </label>
+              </div>
+
+              {/* Özel Kayıt Alanları */}
+              <div className="md:col-span-2 border-t border-gray-200 pt-4">
+                <div className="flex items-center justify-between mb-2">
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700">
+                      Özel Kayıt Alanları
+                    </label>
+                    <p className="text-xs text-gray-500">
+                      Kayıt formuna eklenecek ek alanlar (ör. ücretli etkinlikte "TC Kimlik No").
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={addCustomField}
+                  >
+                    + Alan Ekle
+                  </Button>
+                </div>
+
+                {formData.custom_fields.length === 0 ? (
+                  <p className="text-xs text-gray-400 italic">Henüz özel alan eklenmedi.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {formData.custom_fields.map((field) => (
+                      <div key={field.id} className="flex flex-col sm:flex-row sm:items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 p-2">
+                        <input
+                          type="text"
+                          value={field.label}
+                          onChange={(e) => updateCustomField(field.id, { label: e.target.value })}
+                          placeholder="Alan adı (ör. TC Kimlik No)"
+                          className="flex-1 px-3 py-1.5 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                        <select
+                          value={field.type}
+                          onChange={(e) => updateCustomField(field.id, { type: e.target.value as 'text' | 'number' })}
+                          className="px-2 py-1.5 border border-gray-300 rounded-md text-sm"
+                        >
+                          <option value="text">Metin</option>
+                          <option value="number">Sayı</option>
+                        </select>
+                        <label className="flex items-center gap-1 text-sm text-gray-700 whitespace-nowrap">
+                          <input
+                            type="checkbox"
+                            checked={field.required}
+                            onChange={(e) => updateCustomField(field.id, { required: e.target.checked })}
+                            className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                          />
+                          Zorunlu
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => removeCustomField(field.id)}
+                          className="self-end sm:self-auto rounded p-1 text-red-500 hover:bg-red-50"
+                          aria-label="Alanı sil"
+                        >
+                          <XCircle className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               <div className="md:col-span-2">
                 <ImageUpload
                   label="Etkinlik Görseli"
@@ -1590,7 +1977,7 @@ const EventFormModal = ({ event, onSubmit, onClose }: any) => {
                 />
               </div>
 
-              <div className="md:col-span-2">
+              <div className="md:col-span-2 flex flex-col sm:flex-row gap-4">
                 <label className="flex items-center">
                   <input
                     type="checkbox"
@@ -1600,6 +1987,16 @@ const EventFormModal = ({ event, onSubmit, onClose }: any) => {
                     className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
                   />
                   <span className="ml-2 text-sm text-gray-700">Kayıt zorunlu</span>
+                </label>
+                <label className="flex items-center">
+                  <input
+                    type="checkbox"
+                    name="featured"
+                    checked={formData.featured}
+                    onChange={handleChange}
+                    className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                  />
+                  <span className="ml-2 text-sm text-gray-700">Öne çıkan etkinlik</span>
                 </label>
               </div>
             </div>

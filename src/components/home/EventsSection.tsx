@@ -1,11 +1,17 @@
 import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import EventCard from '../events/EventCard';
 import EventDetailModal from '../events/EventDetailModal';
+import RegistrationNoticeModal from '../events/RegistrationNoticeModal';
 import { Event } from '../../types';
 import { useAuthStore } from '../../store/authStore';
 import Button from '../ui/Button';
 import { supabase } from '../../lib/supabase';
+import {
+  findMissingRequiredCustomField,
+  isEventAtCapacity,
+  needsRegistrationExtraStep,
+} from '../../utils/eventRegistration';
 
 interface EventsSectionProps {
   events: Event[];
@@ -14,9 +20,12 @@ interface EventsSectionProps {
 
 const EventsSection: React.FC<EventsSectionProps> = ({ events }) => {
   const { user } = useAuthStore();
+  const navigate = useNavigate();
   const [selectedEvent, setSelectedEvent] = useState<Event | null>(null);
   const [showEventDetail, setShowEventDetail] = useState(false);
+  const [registrationNoticeEvent, setRegistrationNoticeEvent] = useState<any>(null);
   const [authUserId, setAuthUserId] = useState<string | null>(null);
+  const [registrationCounts, setRegistrationCounts] = useState<Record<string, any>>({});
 
   useEffect(() => {
     const getAuthUser = async () => {
@@ -25,6 +34,29 @@ const EventsSection: React.FC<EventsSectionProps> = ({ events }) => {
     };
     getAuthUser();
   }, []);
+
+  // RLS diğer kullanıcıların kayıtlarını gizlediği için toplam sayıları RPC ile al
+  useEffect(() => {
+    const fetchCounts = async () => {
+      const { data, error } = await supabase.rpc('get_event_registration_counts');
+      if (error) {
+        console.error('Error fetching registration counts:', error);
+        return;
+      }
+      const map: Record<string, any> = {};
+      (data || []).forEach((row: any) => {
+        map[row.event_id] = row;
+      });
+      setRegistrationCounts(map);
+    };
+    fetchCounts();
+  }, [events]);
+
+  const withCounts = (event: any) => ({
+    ...event,
+    registered_count: Number(registrationCounts[event.id]?.registered_count ?? 0),
+    waitlist_count: Number(registrationCounts[event.id]?.waitlist_count ?? 0),
+  });
 
   const handleViewDetails = (event: Event) => {
     setSelectedEvent(event);
@@ -53,27 +85,22 @@ const EventsSection: React.FC<EventsSectionProps> = ({ events }) => {
     try {
       const { data: { user: authUser } } = await supabase.auth.getUser();
       
-      // Get event details to check event type
+      // Get event details to check event type and capacity
       const { data: eventData, error: eventError } = await supabase
         .from('events')
-        .select('type, title')
+        .select('type, title, max_attendees, allow_waitlist, requires_receipt, custom_fields')
         .eq('id', eventId)
         .single();
 
       if (eventError) throw eventError;
 
-      // Check if event is members-only and user is not logged in
-      if (eventData.type === 'members_only' && !authUser) {
-        alert('Bu etkinlik sadece üyeler içindir. Lütfen giriş yapın.');
+      // Misafir kullanıcı: form verisi yoksa bilgilendirme modali göster
+      if (!authUser && !(formData.name && formData.email)) {
+        const targetEvent = events.find((e: any) => e.id === eventId);
+        setRegistrationNoticeEvent(targetEvent ? withCounts(targetEvent) : { id: eventId, ...eventData });
         return;
       }
 
-      // Check if event is private
-      if (eventData.type === 'private' && !authUser) {
-        alert('Bu etkinlik özel davetlidir. Lütfen giriş yapın.');
-        return;
-      }
-      
       // Check if already registered
       if (authUser) {
         const { data: existingRegistration } = await supabase
@@ -87,33 +114,149 @@ const EventsSection: React.FC<EventsSectionProps> = ({ events }) => {
           alert('Bu etkinliğe zaten kayıtlısınız.');
           return;
         }
+      } else {
+        // Guest registration is only allowed for public events
+        if (eventData.type !== 'public') {
+          alert('Misafir kayıtları sadece herkese açık etkinlikler için geçerlidir.');
+          return;
+        }
+
+        const { data: existingRegistration } = await supabase
+          .from('event_registrations')
+          .select('id')
+          .eq('event_id', eventId)
+          .eq('email', formData.email)
+          .is('user_id', null)
+          .maybeSingle();
+
+        if (existingRegistration) {
+          alert('Bu e-posta adresi ile bu etkinliğe zaten kayıt yapılmış.');
+          return;
+        }
       }
 
-      // For home page, we only support logged-in user registrations
-      // Guest registrations are handled in the main Events page
-      if (!authUser) {
-        alert('Etkinliğe kaydolmak için lütfen giriş yapın.');
+      // Capacity check at insert time: if full, the registration goes to waitlist
+      let goesToWaitlist = false;
+      if (eventData.max_attendees) {
+        const { data: registeredCount, error: countError } = await supabase
+          .rpc('get_event_registered_count', { p_event_id: eventId });
+        if (countError) {
+          console.error('Error checking capacity:', countError);
+        } else if ((registeredCount ?? 0) >= eventData.max_attendees) {
+          // Yedek liste kapalıysa dolu etkinliğe kayıt alınmaz
+          if (eventData.allow_waitlist === false) {
+            alert('Etkinlik için belirlenen kontenjan dolmuştur. Kayıt alınamamaktadır.');
+            return;
+          }
+          goesToWaitlist = true;
+        }
+      }
+
+      // Dekont zorunlu etkinlikte dekontsuz kayıt yapılamaz
+      if (eventData.requires_receipt && !formData.receipt_file_path) {
+        alert('Bu etkinlik için ödeme dekontu yüklemeniz gerekmektedir. Lütfen etkinlik detayından kayıt olun.');
         return;
       }
 
-      // Prepare registration data
-      const registrationData = {
+      // Zorunlu özel alan varsa (ör. TC Kimlik No) doldurulmadan kayıt yapılamaz
+      const missing = findMissingRequiredCustomField(eventData.custom_fields, formData.extra_data);
+      if (missing) {
+        alert(`Bu etkinlik için "${missing.label}" bilgisi gereklidir. Lütfen etkinlik detayından kayıt olun.`);
+        return;
+      }
+
+      // Prepare registration data (DB kolonu: attendance_status)
+      const registrationData: any = {
         event_id: eventId,
-        user_id: authUser.id,
-        notes: formData.additional_notes || null
+        attendance_status: goesToWaitlist ? 'waitlist' : 'registered',
+        receipt_file_path: formData.receipt_file_path || null,
+        extra_data: formData.extra_data || null,
+        notes: formData.additional_notes || formData.notes || null
       };
+
+      if (authUser) {
+        registrationData.user_id = authUser.id;
+      } else {
+        registrationData.name = formData.name;
+        registrationData.email = formData.email;
+        registrationData.phone = formData.phone;
+        registrationData.organization = formData.organization;
+        registrationData.dietary_restrictions = formData.dietary_restrictions;
+      }
 
       const { error } = await supabase
         .from('event_registrations')
         .insert([registrationData]);
 
       if (error) throw error;
-      
-      alert('Etkinliğe başarıyla kaydoldunuz!');
+
+      // Onay maili gönder (başarısız olsa bile kayıt akışını bozmaz)
+      const recipientEmail = authUser?.email || formData.email;
+      const recipientName = authUser
+        ? (authUser.user_metadata?.full_name || authUser.user_metadata?.name || authUser.email)
+        : formData.name;
+      if (recipientEmail) {
+        import('../../services/emailService')
+          .then(({ emailService }) => emailService.sendEventRegistrationEmail({
+            eventId,
+            email: recipientEmail,
+            name: recipientName,
+            kind: goesToWaitlist ? 'waitlist' : 'registered'
+          }))
+          .catch((emailError) => console.error('Registration email failed:', emailError));
+      }
+
+      alert(goesToWaitlist
+        ? 'Kontenjan dolu olduğu için yedek listeye eklendiniz. Kontenjanda boşluk oluştuğunda size bilgi verilecektir.'
+        : 'Etkinliğe başarıyla kaydoldunuz!');
     } catch (error) {
       console.error('Error registering for event:', error);
       alert('Kayıt işlemi sırasında bir hata oluştu.');
     }
+  };
+
+  const handleRegisterClick = (event: any) => {
+    // Yedek liste kapalıysa dolu etkinliğe kayıt alınmaz
+    if (isEventAtCapacity(event) && event.allow_waitlist === false) {
+      alert('Etkinlik için belirlenen kontenjan dolmuştur. Kayıt alınamamaktadır.');
+      return;
+    }
+
+    // Misafirler ve kontenjanı dolan etkinlikler için bilgilendirme modali göster
+    if (!user || isEventAtCapacity(event)) {
+      setRegistrationNoticeEvent(withCounts(event));
+      return;
+    }
+
+    // Dekont zorunlu veya özel alanlı etkinlikte üye de olsa ek bilgi adımı için detay modalı açılır
+    if (needsRegistrationExtraStep(event)) {
+      handleViewDetails(event);
+      return;
+    }
+
+    handleEventRegistration(event.id);
+  };
+
+  const handleNoticeContinue = () => {
+    const noticeEvent = registrationNoticeEvent;
+    setRegistrationNoticeEvent(null);
+
+    if (!noticeEvent) return;
+
+    if (user) {
+      // Üye: dekont zorunluysa veya özel alan varsa detay modalındaki ek bilgi adımına yönlendir,
+      // değilse doğrudan kaydı tamamla (kontenjan doluysa yedek listeye düşer)
+      if (needsRegistrationExtraStep(noticeEvent)) {
+        const targetEvent = events.find((e: any) => e.id === noticeEvent.id) || noticeEvent;
+        handleViewDetails(targetEvent as Event);
+        return;
+      }
+      handleEventRegistration(noticeEvent.id);
+      return;
+    }
+
+    // Misafir: Etkinlikler sayfasındaki kayıt formuna yönlendir
+    navigate(`/events?event=${noticeEvent.id}&register=1`);
   };
 
   // Etkinlik kaydını iptal et
@@ -153,9 +296,9 @@ const EventsSection: React.FC<EventsSectionProps> = ({ events }) => {
           {availableEvents.slice(0, 3).map((event) => (
             <EventCard
               key={event.id}
-              event={event}
+              event={withCounts(event)}
               isRegistered={isUserRegistered(event)}
-              onRegister={() => handleEventRegistration(event.id)}
+              onRegister={() => handleRegisterClick(event)}
               onUnregister={() => handleEventUnregister(event.id)}
               onViewDetails={() => handleViewDetails(event)}
             />
@@ -173,7 +316,7 @@ const EventsSection: React.FC<EventsSectionProps> = ({ events }) => {
 
       {showEventDetail && selectedEvent && (
         <EventDetailModal
-          event={selectedEvent}
+          event={withCounts(selectedEvent)}
           isRegistered={isUserRegistered(selectedEvent)}
           onClose={() => {
             setShowEventDetail(false);
@@ -181,6 +324,16 @@ const EventsSection: React.FC<EventsSectionProps> = ({ events }) => {
           }}
           onRegister={handleEventRegistration}
           onUnregister={handleEventUnregister}
+        />
+      )}
+
+      {registrationNoticeEvent && (
+        <RegistrationNoticeModal
+          event={registrationNoticeEvent}
+          isFull={isEventAtCapacity(registrationNoticeEvent)}
+          isLoggedIn={!!user}
+          onClose={() => setRegistrationNoticeEvent(null)}
+          onContinue={handleNoticeContinue}
         />
       )}
     </section>

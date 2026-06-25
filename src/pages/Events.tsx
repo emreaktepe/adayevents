@@ -1,11 +1,21 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuthStore } from '../store/authStore';
 import Loading from '../components/ui/Loading';
 import EventCard from '../components/events/EventCard';
 import EventDetailModal from '../components/events/EventDetailModal';
-import { format } from 'date-fns';
+import RegistrationNoticeModal from '../components/events/RegistrationNoticeModal';
+import EventsHeroBanner from '../components/events/EventsHeroBanner';
+import { heroService } from '../services/heroService';
+import { format, endOfWeek, endOfMonth, isWithinInterval, startOfDay } from 'date-fns';
 import { tr } from 'date-fns/locale';
+import { Calendar, Search, Star, X, MapPin, Clock, ChevronDown, SlidersHorizontal } from 'lucide-react';
+
+import {
+  findMissingRequiredCustomField,
+  isEventAtCapacity,
+  needsRegistrationExtraStep,
+} from '../utils/eventRegistration';
 
 const Events = () => {
   const { user } = useAuthStore();
@@ -22,10 +32,47 @@ const Events = () => {
     type: 'all',
     featured: false
   });
+  const [searchTerm, setSearchTerm] = useState('');
+  const [eventsHeroSlides, setEventsHeroSlides] = useState([]);
+  const [filtersPanelOpen, setFiltersPanelOpen] = useState(true);
+  const [filterSectionsOpen, setFilterSectionsOpen] = useState({
+    time: true,
+    category: false,
+    access: false,
+  });
+
+  useEffect(() => {
+    heroService.getEventsPageSlides()
+      .then(setEventsHeroSlides)
+      .catch(() => setEventsHeroSlides([]));
+  }, []);
 
   useEffect(() => {
     fetchEvents();
   }, [filters]);
+
+  // Deep-link desteği: /events?event=<id>&register=1 ile gelindiğinde
+  // ilgili etkinliğin detayını (ve istenirse kayıt formunu) aç
+  const [deepLinkHandled, setDeepLinkHandled] = useState(false);
+  useEffect(() => {
+    if (deepLinkHandled || loading || events.length === 0) return;
+
+    const params = new URLSearchParams(window.location.search);
+    const eventId = params.get('event');
+    if (!eventId) {
+      setDeepLinkHandled(true);
+      return;
+    }
+
+    const targetEvent = events.find((e) => e.id === eventId);
+    if (targetEvent) {
+      const wantsRegister = params.get('register') === '1';
+      setSelectedEvent(targetEvent);
+      setOpenRegistrationFormOnDetail(wantsRegister && !user && targetEvent.type === 'public');
+      setShowEventDetail(true);
+    }
+    setDeepLinkHandled(true);
+  }, [deepLinkHandled, loading, events, user]);
 
   const fetchEvents = async () => {
     setLoading(true);
@@ -40,9 +87,9 @@ const Events = () => {
           *,
           event_registrations(*)
         `);
-      
-      // Add status filter if status column exists
-      // For now, let's skip this to see if we get any data
+
+      // Only published events are visible on the public list
+      query = query.eq('status', 'published');
 
       // Apply access control - Debug: Let's see what types we have
       console.log('🔍 Events Debug - User state:', user ? 'logged in' : 'anonymous');
@@ -129,10 +176,27 @@ const Events = () => {
         });
       }
       
+      // Fetch aggregate registration counts (RLS hides other users' rows,
+      // so counting event_registrations client-side undercounts)
+      let countsByEvent = {};
+      try {
+        const { data: counts, error: countsError } = await supabase
+          .rpc('get_event_registration_counts');
+        if (countsError) throw countsError;
+        countsByEvent = (counts || []).reduce((acc, row) => {
+          acc[row.event_id] = row;
+          return acc;
+        }, {});
+      } catch (countsError) {
+        console.error('Error fetching registration counts:', countsError);
+      }
+
       // Process events data
       let processedEvents = data?.map(event => ({
         ...event,
         event_registrations: event.event_registrations || [],
+        registered_count: Number(countsByEvent[event.id]?.registered_count ?? 0),
+        waitlist_count: Number(countsByEvent[event.id]?.waitlist_count ?? 0),
         // Handle capacity vs max_attendees
         max_attendees: event.max_attendees || event.capacity,
         // Ensure we have proper date handling
@@ -192,10 +256,10 @@ const Events = () => {
       console.log('supabase auth user:', authUser);
       console.log('supabase auth user.id:', authUser?.id);
       
-      // Get event details to check event type
+      // Get event details to check event type and capacity
       const { data: eventData, error: eventError } = await supabase
         .from('events')
-        .select('type, title')
+        .select('type, title, max_attendees, allow_waitlist, requires_receipt, custom_fields')
         .eq('id', eventId)
         .single();
 
@@ -243,9 +307,42 @@ const Events = () => {
         }
       }
 
+      // Capacity check at insert time: if full, the registration goes to waitlist
+      let goesToWaitlist = false;
+      if (eventData.max_attendees) {
+        const { data: registeredCount, error: countError } = await supabase
+          .rpc('get_event_registered_count', { p_event_id: eventId });
+        if (countError) {
+          console.error('Error checking capacity:', countError);
+        } else if ((registeredCount ?? 0) >= eventData.max_attendees) {
+          // Yedek liste kapalıysa dolu etkinliğe kayıt alınmaz
+          if (eventData.allow_waitlist === false) {
+            alert('Etkinlik için belirlenen kontenjan dolmuştur. Kayıt alınamamaktadır.');
+            return;
+          }
+          goesToWaitlist = true;
+        }
+      }
+
+      // Dekont zorunlu etkinlikte dekontsuz kayıt yapılamaz
+      if (eventData.requires_receipt && !formData.receipt_file_path) {
+        alert('Bu etkinlik için ödeme dekontu yüklemeniz gerekmektedir. Lütfen etkinlik detayından kayıt olun.');
+        return;
+      }
+
+      // Zorunlu özel alan varsa (ör. TC Kimlik No) doldurulmadan kayıt yapılamaz
+      const missing = findMissingRequiredCustomField(eventData.custom_fields, formData.extra_data);
+      if (missing) {
+        alert(`Bu etkinlik için "${missing.label}" bilgisi gereklidir. Lütfen etkinlik detayından kayıt olun.`);
+        return;
+      }
+
       // Prepare registration data
       const registrationData: any = {
         event_id: eventId,
+        attendance_status: goesToWaitlist ? 'waitlist' : 'registered',
+        receipt_file_path: formData.receipt_file_path || null,
+        extra_data: formData.extra_data || null,
         notes: formData.additional_notes || formData.notes || null
       };
 
@@ -278,8 +375,26 @@ const Events = () => {
         .insert([registrationData]);
 
       if (error) throw error;
-      
-      alert('Etkinliğe başarıyla kaydoldunuz!');
+
+      // Onay maili gönder (başarısız olsa bile kayıt akışını bozmaz)
+      const recipientEmail = authUser?.email || formData.email;
+      const recipientName = authUser
+        ? (authUser.user_metadata?.full_name || authUser.user_metadata?.name || authUser.email)
+        : formData.name;
+      if (recipientEmail) {
+        import('../services/emailService')
+          .then(({ emailService }) => emailService.sendEventRegistrationEmail({
+            eventId,
+            email: recipientEmail,
+            name: recipientName,
+            kind: goesToWaitlist ? 'waitlist' : 'registered'
+          }))
+          .catch((emailError) => console.error('Registration email failed:', emailError));
+      }
+
+      alert(goesToWaitlist
+        ? 'Kontenjan dolu olduğu için yedek listeye eklendiniz. Kontenjanda boşluk oluştuğunda size bilgi verilecektir.'
+        : 'Etkinliğe başarıyla kaydoldunuz!');
       console.log('Registration successful, refreshing events...');
       await fetchEvents();
     } catch (error) {
@@ -333,23 +448,56 @@ const Events = () => {
   };
 
   const handleRegisterClick = (event) => {
-    if (!user) {
+    // Yedek liste kapalıysa dolu etkinliğe kayıt alınmaz
+    if (isEventAtCapacity(event) && event.allow_waitlist === false) {
+      alert('Etkinlik için belirlenen kontenjan dolmuştur. Kayıt alınamamaktadır.');
+      return;
+    }
+
+    // Misafirler ve kontenjanı dolan etkinlikler için bilgilendirme modali göster
+    if (!user || isEventAtCapacity(event)) {
       setRegistrationNoticeEvent(event);
+      return;
+    }
+
+    // Dekont zorunlu veya özel alanlı etkinlikte üye de olsa ek bilgi adımı için detay modalı açılır
+    if (needsRegistrationExtraStep(event)) {
+      setSelectedEvent(event);
+      setOpenRegistrationFormOnDetail(false);
+      setShowEventDetail(true);
       return;
     }
 
     handleEventRegistration(event.id);
   };
 
-  const handlePublicRegistrationContinue = () => {
-    setSelectedEvent(registrationNoticeEvent);
+  const handleNoticeContinue = () => {
+    const noticeEvent = registrationNoticeEvent;
     setRegistrationNoticeEvent(null);
+
+    if (!noticeEvent) return;
+
+    if (user) {
+      // Üye: dekont zorunluysa veya özel alan varsa detay modalındaki ek bilgi adımına yönlendir,
+      // değilse doğrudan kaydı tamamla (kontenjan doluysa yedek listeye düşer)
+      if (needsRegistrationExtraStep(noticeEvent)) {
+        setSelectedEvent(noticeEvent);
+        setOpenRegistrationFormOnDetail(false);
+        setShowEventDetail(true);
+        return;
+      }
+      handleEventRegistration(noticeEvent.id);
+      return;
+    }
+
+    // Misafir: etkinlik detayındaki kayıt formunu aç
+    setSelectedEvent(noticeEvent);
     setOpenRegistrationFormOnDetail(true);
     setShowEventDetail(true);
   };
 
   const categories = [
-    { value: '', label: 'Tüm Kategoriler' },
+    { value: '', label: 'Tümü' },
     { value: 'networking', label: 'Networking' },
     { value: 'career', label: 'Kariyer' },
     { value: 'academic', label: 'Akademik' },
@@ -359,133 +507,470 @@ const Events = () => {
     { value: 'business', label: 'İş Dünyası' }
   ];
 
+  const dateRangeOptions = [
+    { value: 'upcoming', label: 'Yaklaşan' },
+    { value: 'past', label: 'Geçmiş' },
+    { value: 'all', label: 'Tümü' },
+  ];
+
   const getEventTypes = () => {
     if (!user) {
       return [
         { value: 'all', label: 'Tüm Türler' },
-        { value: 'public', label: '🌐 Herkese Açık' }
+        { value: 'public', label: 'Herkese Açık' }
       ];
     }
-    
     return [
       { value: 'all', label: 'Tüm Türler' },
-      { value: 'public', label: '🌐 Herkese Açık' },
-      { value: 'members_only', label: '👥 Sadece Üyeler' }
+      { value: 'public', label: 'Herkese Açık' },
+      { value: 'members_only', label: 'Sadece Üyeler' }
     ];
   };
+
+  const getCategoryLabel = (category) => {
+    const found = categories.find((c) => c.value === category);
+    return found?.label || category;
+  };
+
+  const parseEventDate = (dateString) => {
+    if (!dateString) return null;
+    const [datePart] = String(dateString).split('T');
+    const [year, month, day] = datePart.split('-').map(Number);
+    if (!year || !month || !day) return null;
+    return new Date(year, month - 1, day);
+  };
+
+  const formatEventDateParts = (dateString) => {
+    const date = parseEventDate(dateString);
+    if (!date) return { day: '--', month: '---', full: 'Tarih bilgisi yok' };
+    return {
+      day: format(date, 'd', { locale: tr }),
+      month: format(date, 'MMMM', { locale: tr }),
+      full: format(date, 'dd MMMM yyyy', { locale: tr }),
+    };
+  };
+
+  const formatEventTime = (dateString) => {
+    if (!dateString) return '--:--';
+    const timePart = String(dateString).split('T')[1];
+    return timePart?.slice(0, 5) || '--:--';
+  };
+
+  const getLocationText = (event) => {
+    if (typeof event.location === 'string') return event.location;
+    if (typeof event.location === 'object' && event.location?.address) return event.location.address;
+    return 'Konum bilgisi yok';
+  };
+
+  const displayedEvents = useMemo(() => {
+    if (!searchTerm.trim()) return events;
+    const q = searchTerm.toLowerCase().trim();
+    return events.filter((event) => {
+      const haystack = [
+        event.title,
+        event.description,
+        event.organizer,
+        getLocationText(event),
+        event.venue,
+        event.category,
+        ...(Array.isArray(event.tags) ? event.tags : []),
+      ].filter(Boolean).join(' ').toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [events, searchTerm]);
+
+  const now = new Date();
+  const showHero = filters.dateRange !== 'past';
+
+  const heroEvent = useMemo(() => {
+    if (!showHero || displayedEvents.length === 0) return null;
+    const upcoming = displayedEvents.filter((e) => new Date(e.start_date || e.date) >= now);
+    const pool = upcoming.length > 0 ? upcoming : displayedEvents;
+    return pool.find((e) => e.featured) || pool[0];
+  }, [displayedEvents, showHero]);
+
+  const gridEvents = useMemo(() => {
+    if (!heroEvent) return displayedEvents;
+    return displayedEvents.filter((e) => e.id !== heroEvent.id);
+  }, [displayedEvents, heroEvent]);
+
+  const groupedEvents = useMemo(() => {
+    if (filters.dateRange === 'past') {
+      return [{ key: 'past', title: 'Geçmiş Etkinlikler', events: gridEvents }];
+    }
+    if (filters.dateRange === 'upcoming' || filters.dateRange === 'all') {
+      const weekEnd = endOfWeek(now, { weekStartsOn: 1 });
+      const monthEnd = endOfMonth(now);
+      const thisWeek = [];
+      const thisMonth = [];
+      const later = [];
+      const past = [];
+
+      gridEvents.forEach((event) => {
+        const eventDate = parseEventDate(event.start_date || event.date);
+        if (!eventDate) {
+          later.push(event);
+          return;
+        }
+        const eventDay = startOfDay(eventDate);
+        if (eventDay < startOfDay(now)) {
+          past.push(event);
+        } else if (isWithinInterval(eventDay, { start: startOfDay(now), end: weekEnd })) {
+          thisWeek.push(event);
+        } else if (isWithinInterval(eventDay, { start: startOfDay(now), end: monthEnd })) {
+          thisMonth.push(event);
+        } else {
+          later.push(event);
+        }
+      });
+
+      const sections = [];
+      if (thisWeek.length > 0) sections.push({ key: 'week', title: 'Bu Hafta', events: thisWeek });
+      if (thisMonth.length > 0) sections.push({ key: 'month', title: 'Bu Ay', events: thisMonth });
+      if (later.length > 0) sections.push({ key: 'later', title: 'İleriki Tarihler', events: later });
+      if (past.length > 0 && filters.dateRange === 'all') {
+        sections.push({ key: 'past', title: 'Geçmiş Etkinlikler', events: past });
+      }
+      return sections.length > 0 ? sections : [{ key: 'all', title: 'Etkinlikler', events: gridEvents }];
+    }
+    return [{ key: 'all', title: 'Etkinlikler', events: gridEvents }];
+  }, [gridEvents, filters.dateRange]);
+
+  const registeredUpcomingCount = useMemo(() => {
+    return displayedEvents.filter(
+      (e) => isUserRegistered(e) && new Date(e.start_date || e.date) >= now
+    ).length;
+  }, [displayedEvents, authUserId]);
+
+  const activeFilterCount = [
+    filters.category,
+    filters.dateRange !== 'all',
+    filters.type !== 'all',
+    filters.featured,
+    searchTerm.trim(),
+  ].filter(Boolean).length;
+
+  const clearFilters = () => {
+    setFilters({ category: '', dateRange: 'all', type: 'all', featured: false });
+    setSearchTerm('');
+  };
+
+  const sidebarFilterClass = (active) =>
+    `w-full text-left text-sm py-1.5 px-2.5 rounded-lg transition-colors ${
+      active
+        ? 'text-[#E30613] font-medium bg-red-50'
+        : 'text-gray-600 hover:text-gray-900 hover:bg-gray-50'
+    }`;
+
+  const toggleFilterSection = (key) => {
+    setFilterSectionsOpen((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const renderFilterSection = (key, title, activeInSection, children) => {
+    const isOpen = filterSectionsOpen[key];
+    return (
+      <div className="border-b border-gray-100 last:border-b-0">
+        <button
+          type="button"
+          onClick={() => toggleFilterSection(key)}
+          aria-expanded={isOpen}
+          className="flex w-full items-center justify-between py-2.5 text-left group"
+        >
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 group-hover:text-gray-700">
+            {title}
+            {activeInSection && (
+              <span className="ml-1.5 inline-block w-1.5 h-1.5 rounded-full bg-[#E30613] align-middle" />
+            )}
+          </span>
+          <ChevronDown
+            className={`h-4 w-4 text-gray-400 transition-transform duration-200 ${
+              isOpen ? 'rotate-180' : ''
+            }`}
+          />
+        </button>
+        {isOpen && <div className="pb-3">{children}</div>}
+      </div>
+    );
+  };
+
+  const renderEventCard = (event) => (
+    <EventCard
+      key={event.id}
+      event={event}
+      isRegistered={isUserRegistered(event)}
+      onRegister={() => handleRegisterClick(event)}
+      onUnregister={() => handleEventUnregister(event.id)}
+      onViewDetails={() => handleViewDetails(event)}
+    />
+  );
 
   if (loading) {
     return <Loading fullScreen />;
   }
 
+  const heroDate = heroEvent ? formatEventDateParts(heroEvent.start_date || heroEvent.date) : null;
+
+  const hasEventsHero = eventsHeroSlides.length > 0;
+
   return (
-    <div className="max-w-7xl mx-auto py-12 px-4 sm:px-6 lg:px-8">
-      <div className="text-center mb-12">
-        <h1 className="text-4xl font-extrabold text-gray-900 sm:text-5xl">
-          Etkinlikler
-        </h1>
-        <p className="mt-5 max-w-xl mx-auto text-xl text-gray-500">
-          Alumni etkinliklerine katılın, yeni insanlarla tanışın ve network ağınızı genişletin.
-        </p>
-      </div>
+    <div className="bg-gray-50 min-h-screen">
+      {hasEventsHero && <EventsHeroBanner slides={eventsHeroSlides} />}
 
-      <div className="bg-white rounded-lg shadow-md p-6 mb-8">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
-              Kategori
-            </label>
-            <select
-              className="w-full px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              value={filters.category}
-              onChange={(e) => setFilters({ ...filters, category: e.target.value })}
-            >
-              {categories.map((category) => (
-                <option key={category.value} value={category.value}>
-                  {category.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
-              Zaman
-            </label>
-            <select
-              className="w-full px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              value={filters.dateRange}
-              onChange={(e) => setFilters({ ...filters, dateRange: e.target.value })}
-            >
-              <option value="upcoming">Yaklaşan Etkinlikler</option>
-              <option value="past">Geçmiş Etkinlikler</option>
-              <option value="all">Tüm Etkinlikler</option>
-            </select>
-          </div>
-          
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
-              Tür
-            </label>
-            <select
-              className="w-full px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              value={filters.type}
-              onChange={(e) => setFilters({ ...filters, type: e.target.value })}
-            >
-              {getEventTypes().map((type) => (
-                <option key={type.value} value={type.value}>
-                  {type.label}
-                </option>
-              ))}
-            </select>
-          </div>
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-10">
+        <div className="flex flex-col lg:flex-row gap-8 lg:gap-12">
+          {/* Sol sidebar — filtreler */}
+          <aside className="w-full lg:w-52 xl:w-56 flex-shrink-0">
+            <div className="lg:sticky lg:top-24 space-y-7">
+              {!hasEventsHero && (
+                <div>
+                  <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Etkinlikler</h1>
+                  <p className="mt-1.5 text-sm text-gray-500 leading-relaxed">
+                    Alumni etkinliklerine katılın ve network ağınızı genişletin.
+                  </p>
+                </div>
+              )}
 
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
-              Özel
-            </label>
-            <div className="flex items-center">
-              <input
-                type="checkbox"
-                id="featured"
-                checked={filters.featured}
-                onChange={(e) => setFilters({ ...filters, featured: e.target.checked })}
-                className="h-4 w-4 text-indigo-600 focus:ring-indigo-500 border-gray-300 rounded"
-              />
-              <label htmlFor="featured" className="ml-2 block text-sm text-gray-900">
-                🌟 Öne Çıkan Etkinlikler
-              </label>
+              <div>
+                <div className="relative">
+                  <Search className="absolute left-0 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+                  <input
+                    type="text"
+                    placeholder="Ara..."
+                    className="w-full pl-7 pr-7 py-2 text-sm bg-transparent border-b border-gray-200 focus:border-[#E30613] focus:outline-none transition-colors placeholder:text-gray-400"
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                  />
+                  {searchTerm && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchTerm('')}
+                      className="absolute right-0 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {activeFilterCount > 0 && (
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="text-xs text-[#E30613] hover:text-red-700 font-medium"
+                >
+                  Filtreleri temizle ({activeFilterCount})
+                </button>
+              )}
+
+              <div className="rounded-xl border border-gray-100 bg-white overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setFiltersPanelOpen((prev) => !prev)}
+                  aria-expanded={filtersPanelOpen}
+                  className="lg:hidden flex w-full items-center justify-between px-3 py-2.5 text-left border-b border-gray-100"
+                >
+                  <span className="flex items-center gap-2 text-sm font-medium text-gray-800">
+                    <SlidersHorizontal className="h-4 w-4 text-gray-500" />
+                    Filtreler
+                    {activeFilterCount > 0 && (
+                      <span className="text-xs font-normal text-[#E30613]">({activeFilterCount})</span>
+                    )}
+                  </span>
+                  <ChevronDown
+                    className={`h-4 w-4 text-gray-400 transition-transform duration-200 ${
+                      filtersPanelOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                <div className={`px-3 ${filtersPanelOpen ? 'block' : 'hidden lg:block'}`}>
+                  {renderFilterSection(
+                    'time',
+                    'Zaman',
+                    filters.dateRange !== 'all' || filters.featured,
+                    <nav className="space-y-0.5">
+                      {dateRangeOptions.map((opt) => (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => setFilters({ ...filters, dateRange: opt.value })}
+                          className={sidebarFilterClass(filters.dateRange === opt.value)}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => setFilters({ ...filters, featured: !filters.featured })}
+                        className={sidebarFilterClass(filters.featured)}
+                      >
+                        <Star className={`w-3 h-3 inline mr-1.5 -mt-0.5 ${filters.featured ? 'fill-[#E30613]' : ''}`} />
+                        Öne Çıkan
+                      </button>
+                    </nav>
+                  )}
+
+                  {renderFilterSection(
+                    'category',
+                    'Kategori',
+                    !!filters.category,
+                    <nav className="space-y-0.5 max-h-48 overflow-y-auto">
+                      {categories.map((cat) => (
+                        <button
+                          key={cat.value || 'all'}
+                          type="button"
+                          onClick={() => setFilters({ ...filters, category: cat.value })}
+                          className={sidebarFilterClass(filters.category === cat.value)}
+                        >
+                          {cat.label}
+                        </button>
+                      ))}
+                    </nav>
+                  )}
+
+                  {renderFilterSection(
+                    'access',
+                    'Erişim',
+                    filters.type !== 'all',
+                    <nav className="space-y-0.5">
+                      {getEventTypes().map((type) => (
+                        <button
+                          key={type.value}
+                          type="button"
+                          onClick={() => setFilters({ ...filters, type: type.value })}
+                          className={sidebarFilterClass(filters.type === type.value)}
+                        >
+                          {type.label}
+                        </button>
+                      ))}
+                    </nav>
+                  )}
+                </div>
+              </div>
             </div>
-          </div>
+          </aside>
+
+          {/* Ana içerik */}
+          <main className="flex-1 min-w-0">
+            {user && registeredUpcomingCount > 0 && (
+              <div className="mb-6 flex items-center gap-3 border border-red-100 rounded-xl px-4 py-3 bg-white">
+                <Calendar className="w-4 h-4 text-[#E30613] flex-shrink-0" />
+                <p className="text-sm text-gray-600">
+                  <span className="font-medium text-[#E30613]">{registeredUpcomingCount} yaklaşan etkinliğe</span> kayıtlısınız.
+                </p>
+              </div>
+            )}
+
+            {heroEvent && showHero && (
+              <div
+                className="mb-8 group cursor-pointer"
+                onClick={() => handleViewDetails(heroEvent)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => { if (e.key === 'Enter') handleViewDetails(heroEvent); }}
+              >
+                <div className="bg-white rounded-2xl border border-gray-100 shadow-sm hover:shadow-md transition-all duration-300 overflow-hidden lg:grid lg:grid-cols-2">
+                  <div className="relative aspect-video lg:aspect-auto lg:min-h-[260px] overflow-hidden">
+                    {heroEvent.image_url ? (
+                      <img
+                        src={heroEvent.image_url}
+                        alt={heroEvent.title}
+                        className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                      />
+                    ) : (
+                      <div className="w-full h-full bg-gradient-to-br from-[#E30613] to-orange-500 flex items-center justify-center">
+                        <Calendar className="w-16 h-16 text-white/30" />
+                      </div>
+                    )}
+                    {heroEvent.featured && (
+                      <div className="absolute top-3 left-3 bg-[#E30613] text-white px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5">
+                        <Star className="h-3 w-3 fill-white" />
+                        Öne Çıkan
+                      </div>
+                    )}
+                    {heroDate && (
+                      <div className="absolute top-3 right-3 bg-white rounded-lg shadow-md text-center overflow-hidden min-w-[52px]">
+                        <div className="bg-[#E30613] text-white text-[10px] font-bold uppercase px-2 py-0.5">
+                          {heroDate.month}
+                        </div>
+                        <div className="text-xl font-bold text-gray-900 py-0.5">{heroDate.day}</div>
+                      </div>
+                    )}
+                  </div>
+                  <div className="p-6 lg:p-8 flex flex-col justify-center">
+                    <p className="text-xs font-semibold text-[#E30613] uppercase tracking-wider">
+                      {getCategoryLabel(heroEvent.category)}
+                    </p>
+                    <h2 className="mt-1.5 text-xl lg:text-2xl font-bold text-gray-900 leading-tight group-hover:text-[#E30613] transition-colors">
+                      {heroEvent.title}
+                    </h2>
+                    <p className="mt-3 text-sm text-gray-600 line-clamp-2">{heroEvent.description}</p>
+                    <div className="mt-4 space-y-1.5 text-sm text-gray-500">
+                      <div className="flex items-center gap-2">
+                        <Clock className="h-3.5 w-3.5 text-gray-400" />
+                        {heroDate?.full} · {formatEventTime(heroEvent.start_date || heroEvent.date)}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <MapPin className="h-3.5 w-3.5 text-gray-400" />
+                        <span className="truncate">{getLocationText(heroEvent)}</span>
+                      </div>
+                    </div>
+                    <div className="mt-5 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); handleViewDetails(heroEvent); }}
+                        className="px-4 py-2 text-sm font-medium text-white bg-[#E30613] rounded-lg hover:bg-red-700 transition-colors"
+                      >
+                        Detayları Gör
+                      </button>
+                      {heroEvent.registration_required && !isUserRegistered(heroEvent) && (
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); handleRegisterClick(heroEvent); }}
+                          className="px-4 py-2 text-sm font-medium text-[#E30613] border border-red-200 rounded-lg hover:bg-red-50 transition-colors"
+                        >
+                          Kayıt Ol
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {groupedEvents.map((section) => (
+              section.events.length > 0 && (
+                <div key={section.key} className="mb-10">
+                  <div className="flex items-baseline gap-2 mb-5">
+                    <h2 className="text-lg font-semibold text-gray-900">{section.title}</h2>
+                    <span className="text-xs text-gray-400">{section.events.length}</span>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                    {section.events.map((event) => renderEventCard(event))}
+                  </div>
+                </div>
+              )
+            ))}
+
+            {displayedEvents.length === 0 && (
+              <div className="text-center py-16">
+                <Calendar className="mx-auto h-10 w-10 text-gray-300 mb-3" />
+                <h3 className="text-base font-medium text-gray-900">Etkinlik bulunamadı</h3>
+                <p className="mt-1 text-sm text-gray-500">Filtreleri genişletmeyi deneyin.</p>
+                {activeFilterCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={clearFilters}
+                    className="mt-4 text-sm text-[#E30613] hover:underline"
+                  >
+                    Filtreleri temizle
+                  </button>
+                )}
+              </div>
+            )}
+          </main>
         </div>
       </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-        {events.map((event) => (
-          <EventCard
-            key={event.id}
-            event={event}
-            isRegistered={isUserRegistered(event)}
-            onRegister={() => handleRegisterClick(event)}
-            onUnregister={() => handleEventUnregister(event.id)}
-            onViewDetails={() => handleViewDetails(event)}
-          />
-        ))}
-      </div>
-
-      {events.length === 0 && (
-        <div className="text-center py-12">
-          <div className="mx-auto h-24 w-24 text-gray-400">
-            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-            </svg>
-          </div>
-          <h3 className="mt-2 text-sm font-medium text-gray-900">Etkinlik bulunamadı</h3>
-          <p className="mt-1 text-sm text-gray-500">
-            Aradığınız kriterlere uygun etkinlik bulunmuyor.
-          </p>
-        </div>
-      )}
 
       {showEventDetail && selectedEvent && (
         <EventDetailModal
@@ -503,72 +988,13 @@ const Events = () => {
       )}
 
       {registrationNoticeEvent && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
-            <div className="mb-4 flex items-start justify-between gap-4">
-              <div>
-                <h3 className="text-base font-semibold text-gray-900">
-                  {registrationNoticeEvent.type !== 'public' ? 'Üyelik Gerekli' : 'Kayıt Bilgilendirmesi'}
-                </h3>
-                <p className="mt-1 text-xs text-gray-500">{registrationNoticeEvent.title}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setRegistrationNoticeEvent(null)}
-                className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
-                aria-label="Kapat"
-              >
-                ×
-              </button>
-            </div>
-
-            {registrationNoticeEvent.type !== 'public' ? (
-              <>
-                <p className="text-sm leading-6 text-gray-600">
-                  {registrationNoticeEvent.type === 'members_only'
-                    ? 'Bu etkinlik için lütfen üye olunuz veya üye girişi yapınız.'
-                    : 'Bu etkinliğe kayıt olmak için lütfen üye girişi yapınız.'}
-                </p>
-                <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <a
-                    href="/login"
-                    className="inline-flex items-center justify-center rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
-                  >
-                    Üye Girişi
-                  </a>
-                  <a
-                    href="/register"
-                    className="inline-flex items-center justify-center rounded-xl border border-gray-200 px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50"
-                  >
-                    Üye Ol
-                  </a>
-                </div>
-              </>
-            ) : (
-              <>
-                <p className="text-sm leading-6 text-gray-600">
-                  Bu etkinlik herkese açıktır. Kayıt formunda iletişim bilgilerinizi paylaşarak misafir kaydınızı tamamlayabilirsiniz.
-                </p>
-                <div className="mt-5 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-                  <button
-                    type="button"
-                    onClick={() => setRegistrationNoticeEvent(null)}
-                    className="rounded-xl border border-gray-200 px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50"
-                  >
-                    Vazgeç
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handlePublicRegistrationContinue}
-                    className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
-                  >
-                    Kayıt Formuna Devam Et
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        </div>
+        <RegistrationNoticeModal
+          event={registrationNoticeEvent}
+          isFull={isEventAtCapacity(registrationNoticeEvent)}
+          isLoggedIn={!!user}
+          onClose={() => setRegistrationNoticeEvent(null)}
+          onContinue={handleNoticeContinue}
+        />
       )}
     </div>
   );

@@ -4,6 +4,7 @@ import { supabase } from '../../lib/supabase';
 import { useNavigate } from 'react-router-dom';
 import { DuesService } from '../../services/duesService';
 import { CheckCircle, Copy, CreditCard, AlertTriangle, Upload, FileText, X } from 'lucide-react';
+import DuesTariffInfo from '../../components/dues/DuesTariffInfo';
 
 interface AlumniProfile {
   id: string;
@@ -22,7 +23,6 @@ const PendingApproval: React.FC = () => {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const initialMembershipFee = DuesService.getInitialMembershipFee();
-  const annualMembershipDues = DuesService.getAnnualMembershipDues();
   const [profile, setProfile] = useState<AlumniProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [paymentConfirmed, setPaymentConfirmed] = useState(false);
@@ -437,17 +437,15 @@ const PendingApproval: React.FC = () => {
               </div>
               
               <div className="bg-white rounded-lg p-6 mb-6 shadow-sm">
+                <DuesTariffInfo variant="card" className="mb-4" />
                 <div className="flex items-start mb-4">
                   <AlertTriangle className="h-5 w-5 text-amber-500 mr-2 mt-0.5 flex-shrink-0" />
                   <div className="text-sm text-gray-700">
                     <p className="font-medium text-amber-800 mb-2">Önemli Bilgilendirme:</p>
                     <p className="mb-2">
-                      "Dernekler Kanununa göre üye olmamda herhangi bir sakınca yoktur. İlk sefere mahsus olmak üzere giriş 
-                      ödentisi olarak <strong>{initialMembershipFee.toLocaleString('tr-TR')} TL</strong> ve gelecek yılların Dernek Yönetim Kurulu tarafından belirlenecek aidatlarını 
+                      "Dernekler Kanununa göre üye olmamda herhangi bir sakınca yoktur. İlk sefere mahsus olmak üzere giriş
+                      ödentisi olarak <strong>{initialMembershipFee.toLocaleString('tr-TR')} TL</strong> ve gelecek yılların Dernek Yönetim Kurulu tarafından belirlenecek aidatlarını
                       ödemeyi kabul ve taahhüt ederim."
-                    </p>
-                    <p className="text-xs text-gray-500 mt-2">
-                      * Üyelik yenileme/yıllık aidat: {annualMembershipDues.toLocaleString('tr-TR')} TL (mevcut üyeler için)
                     </p>
                   </div>
                 </div>
@@ -507,19 +505,6 @@ const PendingApproval: React.FC = () => {
                           className="text-blue-600 hover:text-blue-700"
                         >
                           {copiedField === 'account' ? <CheckCircle className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="bg-gray-50 p-4 rounded-lg">
-                      <label className="block text-sm font-medium text-gray-700 mb-1">Giriş Aidatı</label>
-                      <div className="flex items-center justify-between">
-                        <span className="text-xl font-bold text-green-600">{initialMembershipFee.toLocaleString('tr-TR')} TL</span>
-                        <button
-                          onClick={() => copyToClipboard(initialMembershipFee.toString(), 'amount')}
-                          className="text-blue-600 hover:text-blue-700"
-                        >
-                          {copiedField === 'amount' ? <CheckCircle className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
                         </button>
                       </div>
                     </div>

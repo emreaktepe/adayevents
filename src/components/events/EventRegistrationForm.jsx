@@ -146,15 +146,23 @@ const EventDetailModal = ({ event, isRegistered, onClose, onRegister }) => {
 
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-lg max-w-4xl w-full max-h-[90vh] overflow-y-auto">
-        {/* Header */}
-        <div className="relative h-64 bg-gray-900">
+      <div className="bg-white rounded-lg max-w-4xl w-full max-h-[90dvh] overflow-y-auto">
+        {/* Header - görselin tamamı görünür: contain + blurlu dolgu arkaplanı */}
+        <div className="relative aspect-video w-full overflow-hidden bg-gray-900">
           {event.image_url && (
-            <img
-              src={event.image_url}
-              alt={event.title}
-              className="w-full h-full object-contain"
-            />
+            <>
+              <img
+                src={event.image_url}
+                alt=""
+                aria-hidden="true"
+                className="absolute inset-0 w-full h-full object-cover blur-2xl scale-110 opacity-50"
+              />
+              <img
+                src={event.image_url}
+                alt={event.title}
+                className="absolute inset-0 w-full h-full object-contain"
+              />
+            </>
           )}
           <div className="absolute inset-0 bg-black bg-opacity-40" />
           
@@ -283,7 +291,7 @@ const EventDetailModal = ({ event, isRegistered, onClose, onRegister }) => {
                     ) : canRegister ? (
                       <button
                         onClick={() => setShowRegistrationForm(true)}
-                        className="w-full bg-blue-600 text-white px-4 py-3 rounded-md hover:bg-blue-700 transition-colors font-medium"
+                        className="w-full bg-[#E30613] text-white px-4 py-3 rounded-md hover:bg-red-700 transition-colors font-medium"
                       >
                         Etkinliğe Kayıt Ol
                       </button>
@@ -455,7 +463,7 @@ const EventDetailModal = ({ event, isRegistered, onClose, onRegister }) => {
           <button
             type="submit"
             disabled={isSubmitting}
-                    className="flex-1 bg-blue-600 text-white px-6 py-3 rounded-md hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed font-medium"
+                    className="flex-1 bg-[#E30613] text-white px-6 py-3 rounded-md hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed font-medium"
           >
                     {isSubmitting ? 'Kayıt işlemi...' : 'Etkinliğe Kayıt Ol'}
           </button>

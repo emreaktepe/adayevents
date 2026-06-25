@@ -93,6 +93,10 @@ export interface Database {
           admin_approval_status: 'pending' | 'approved' | 'rejected' | 'under_review'
           tc_no: string | null
           diploma_number: string | null
+          is_legacy_member: boolean
+          derbis_registered: boolean
+          derbis_registered_at: string | null
+          derbis_notes: string | null
           created_at: string
           updated_at: string
         }
@@ -138,6 +142,10 @@ export interface Database {
           admin_approval_status?: 'pending' | 'approved' | 'rejected' | 'under_review'
           tc_no?: string | null
           diploma_number?: string | null
+          is_legacy_member?: boolean
+          derbis_registered?: boolean
+          derbis_registered_at?: string | null
+          derbis_notes?: string | null
           created_at?: string
           updated_at?: string
         }
@@ -183,6 +191,10 @@ export interface Database {
           admin_approval_status?: 'pending' | 'approved' | 'rejected' | 'under_review'
           tc_no?: string | null
           diploma_number?: string | null
+          is_legacy_member?: boolean
+          derbis_registered?: boolean
+          derbis_registered_at?: string | null
+          derbis_notes?: string | null
           created_at?: string
           updated_at?: string
         }

@@ -3,12 +3,16 @@ import { supabase } from '../../lib/supabase';
 import { Link } from 'react-router-dom';
 import { format } from 'date-fns';
 import { tr } from 'date-fns/locale';
-import { PlusCircle, Edit, Trash2, Search, CheckSquare, XSquare, Clock } from 'lucide-react';
+import { PlusCircle, Edit, Trash2, Search, CheckSquare, XSquare, Clock, Image as ImageIcon } from 'lucide-react';
 import Loading from '../../components/ui/Loading';
+import ShareImageGenerator from '../../components/shared/ShareImageGenerator';
 
 interface NewsArticle {
   id: string;
   title: string;
+  slug?: string;
+  summary?: string;
+  image_url?: string;
   category: string;
   status: 'published' | 'draft' | 'archived';
   author_name: string;
@@ -21,6 +25,7 @@ const ManageNews: React.FC = () => {
   const [news, setNews] = useState<NewsArticle[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
+  const [shareImageArticle, setShareImageArticle] = useState<NewsArticle | null>(null);
 
   useEffect(() => {
     fetchNews();
@@ -31,7 +36,7 @@ const ManageNews: React.FC = () => {
     try {
       const { data, error } = await supabase
         .from('news')
-        .select('id, title, category, status, author_name, published_at, created_at, views')
+        .select('id, title, slug, summary, image_url, category, status, author_name, published_at, created_at, views')
         .order('created_at', { ascending: false });
 
       if (error) throw error;
@@ -112,6 +117,13 @@ const ManageNews: React.FC = () => {
                   <div className="flex justify-between items-start mb-2">
                     <h3 className="text-sm font-medium text-gray-900 line-clamp-2 flex-1 mr-2">{article.title}</h3>
                     <div className="flex gap-2">
+                      <button
+                        onClick={() => setShareImageArticle(article)}
+                        className="text-purple-600 hover:text-purple-900"
+                        title="Paylaşım görseli oluştur"
+                      >
+                        <ImageIcon size={16} />
+                      </button>
                       <Link to={`/admin/news/edit/${article.id}`} className="text-blue-600 hover:text-blue-900">
                         <Edit size={16} />
                       </Link>
@@ -165,6 +177,13 @@ const ManageNews: React.FC = () => {
                     </td>
                     <td className="px-4 lg:px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                       <div className="flex items-center justify-end gap-3">
+                        <button
+                          onClick={() => setShareImageArticle(article)}
+                          className="text-purple-600 hover:text-purple-900"
+                          title="Paylaşım görseli oluştur"
+                        >
+                          <ImageIcon size={16} />
+                        </button>
                         <Link to={`/admin/news/edit/${article.id}`} className="text-blue-600 hover:text-blue-900">
                           <Edit size={16} />
                         </Link>
@@ -180,6 +199,15 @@ const ManageNews: React.FC = () => {
           </div>
         )}
       </div>
+
+      {/* Haber Paylaşım Görseli Modal */}
+      {shareImageArticle && (
+        <ShareImageGenerator
+          kind="news"
+          data={shareImageArticle}
+          onClose={() => setShareImageArticle(null)}
+        />
+      )}
     </div>
   );
 };

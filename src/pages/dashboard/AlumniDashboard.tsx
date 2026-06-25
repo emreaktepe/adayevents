@@ -13,6 +13,7 @@ import JobPostingsManagement from '../../components/jobs/JobPostingsManagement';
 import CVManagement from '../../components/alumni/CVManagement';
 import DuesStatus from '../../components/alumni/DuesStatus';
 import PaymentWarning from '../../components/dues/PaymentWarning';
+import DuesTariffInfo from '../../components/dues/DuesTariffInfo';
 import { useDuesStatus } from '../../hooks/useDuesStatus.tsx';
 import { Alumni, OnboardingStep, ApplicationDocument, Achievement, ProfileFormData } from '../../types/alumni';
 
@@ -73,15 +74,7 @@ const UniversalDashboard = () => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (userRole === 'alumni') {
-      fetchAlumniDashboardData();
-    } else if (userRole === 'admin') {
-      setActiveTab('admin');
-      fetchAlumniDashboardData(); // Admin users should also have access to alumni data
-    } else if (userRole === 'moderator') {
-      setActiveTab('moderation');
-      fetchAlumniDashboardData(); // Moderator users should also have access to alumni data
-    }
+    fetchAlumniDashboardData();
   }, [user, userRole]);
 
   const fetchAlumniDashboardData = async () => {
@@ -880,6 +873,9 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
               <p className="text-gray-600 max-w-md mx-auto mb-4">
                 İş ilanlarına erişmek için aidat borcunuzu ödemeniz gerekmektedir.
               </p>
+              <div className="max-w-lg mx-auto mb-4 text-left">
+                <DuesTariffInfo variant="banner" bannerTone="neutral" />
+              </div>
               <button
                 onClick={triggerPaymentPopup}
                 className="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg font-medium"
@@ -934,7 +930,7 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
       {/* Aidat Uyarı Banner - En üstte sabit */}
       {hasDuesRestriction && (
         <div className="bg-gradient-to-r from-red-600 to-red-700 text-white sticky top-16 z-30">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 space-y-3">
             <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 bg-white/20 rounded-full flex items-center justify-center">
@@ -957,6 +953,7 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
                 Ödeme Yap →
               </button>
             </div>
+            <DuesTariffInfo variant="onDark" />
           </div>
         </div>
       )}
@@ -982,7 +979,7 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
       {/* Navigation Tabs */}
       <div className="bg-white border-b border-gray-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <nav className="flex flex-wrap gap-2 py-3">
+          <nav className="flex gap-2 py-3 overflow-x-auto flex-nowrap sm:flex-wrap pb-2 sm:pb-3 [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {[
               { id: 0, name: 'Genel Bakış', icon: Eye },
               { id: 1, name: 'Profil', icon: Edit3 },
@@ -993,7 +990,8 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id)}
-                className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                type="button"
+                className={`flex shrink-0 items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap touch-manipulation ${
                   activeTab === tab.id
                     ? 'bg-blue-50 text-blue-700 border border-blue-200'
                     : 'text-gray-600 hover:bg-gray-50 border border-transparent'
@@ -1037,6 +1035,9 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
                     <p className="text-sm text-gray-600 mt-1">
                       Aidat borcunuzu ödemek için "Ödeme Yap" butonuna tıklayın. Ödeme bilgileri ve dekont yükleme alanı popup'ta açılacaktır.
                     </p>
+                    <div className="mt-3 max-w-xl">
+                      <DuesTariffInfo variant="banner" bannerTone="neutral" />
+                    </div>
                   </div>
                 </div>
                 <button

@@ -1,5 +1,6 @@
 import React from 'react';
-import { FileText, CheckCircle, XCircle, AlertTriangle, Mail } from 'lucide-react';
+import { FileText, CheckCircle, XCircle, AlertTriangle, Mail, CreditCard } from 'lucide-react';
+import DuesTariffInfo from '../../components/dues/DuesTariffInfo';
 
 const KullanimKosullari: React.FC = () => {
   return (
@@ -134,9 +135,21 @@ const KullanimKosullari: React.FC = () => {
             </div>
           </section>
 
-          {/* 5. Platform Kullanım Kuralları */}
+          {/* 5. Aidat bilgilendirmesi */}
           <section className="mb-8">
-            <h2 className="text-xl font-bold text-[#E30613] mb-4">5. Platform Kullanım Kuralları</h2>
+            <h2 className="text-xl font-bold text-gray-900 mb-4 flex items-center">
+              <CreditCard className="h-6 w-6 text-[#E30613] mr-2" />
+              5. Aidat Bilgilendirmesi
+            </h2>
+            <p className="text-gray-700 text-sm mb-3">
+              Güncel ödeme tutarları ve ilk üyelik / yıllık aidat ayrımı aşağıdadır.
+            </p>
+            <DuesTariffInfo variant="card" className="mb-0 rounded-xl border-indigo-100" />
+          </section>
+
+          {/* 6. Platform Kullanım Kuralları */}
+          <section className="mb-8">
+            <h2 className="text-xl font-bold text-[#E30613] mb-4">6. Platform Kullanım Kuralları</h2>
             <div className="bg-red-50 p-5 rounded-xl border border-red-200">
               <h3 className="text-base font-semibold text-[#E30613] mb-3 flex items-center">
                 <XCircle className="h-5 w-5 mr-2" />
@@ -171,9 +184,9 @@ const KullanimKosullari: React.FC = () => {
             </div>
           </section>
 
-          {/* 6. Üyeliğin Sona Ermesi */}
+          {/* 7. Üyeliğin Sona Ermesi */}
           <section className="mb-8">
-            <h2 className="text-xl font-bold text-gray-900 mb-4">6. Üyeliğin Sona Ermesi</h2>
+            <h2 className="text-xl font-bold text-gray-900 mb-4">7. Üyeliğin Sona Ermesi</h2>
             <p className="text-gray-700 mb-3 text-sm">Üyelik aşağıdaki durumlarda sona erer:</p>
             <div className="space-y-2 text-gray-700">
               {[
@@ -191,9 +204,9 @@ const KullanimKosullari: React.FC = () => {
             </div>
           </section>
 
-          {/* 7-9. Diğer Bölümler */}
+          {/* 8-10. Diğer Bölümler */}
           <section className="mb-8">
-            <h2 className="text-xl font-bold text-[#E30613] mb-4">7. Sorumluluk Sınırlaması</h2>
+            <h2 className="text-xl font-bold text-[#E30613] mb-4">8. Sorumluluk Sınırlaması</h2>
             <div className="border-l-4 border-[#E30613] pl-4">
               <p className="text-gray-700 text-sm leading-relaxed">
                 Dernek, platform üzerinden paylaşılan içeriklerin doğruluğundan sorumlu değildir. 
@@ -204,7 +217,7 @@ const KullanimKosullari: React.FC = () => {
           </section>
 
           <section className="mb-8">
-            <h2 className="text-xl font-bold text-gray-900 mb-4">8. Değişiklik Hakkı</h2>
+            <h2 className="text-xl font-bold text-gray-900 mb-4">9. Değişiklik Hakkı</h2>
             <div className="border-l-4 border-gray-300 pl-4">
               <p className="text-gray-700 text-sm leading-relaxed">
                 Dernek, bu kullanım şartlarını önceden haber vermek kaydıyla değiştirme hakkını saklı tutar. 
@@ -216,7 +229,7 @@ const KullanimKosullari: React.FC = () => {
           </section>
 
           <section className="mb-8">
-            <h2 className="text-xl font-bold text-[#E30613] mb-4">9. Uyuşmazlıkların Çözümü</h2>
+            <h2 className="text-xl font-bold text-[#E30613] mb-4">10. Uyuşmazlıkların Çözümü</h2>
             <div className="border-l-4 border-[#E30613] pl-4">
               <p className="text-gray-700 text-sm leading-relaxed">
                 İşbu kullanım şartlarından doğabilecek uyuşmazlıklarda <span className="text-[#E30613] font-semibold">Türk hukuku</span> uygulanır. 

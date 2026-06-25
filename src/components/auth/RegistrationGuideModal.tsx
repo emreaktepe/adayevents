@@ -13,6 +13,7 @@ import {
   Check,
   Clock,
 } from 'lucide-react';
+import { DuesService } from '../../services/duesService';
 
 interface RegistrationGuideModalProps {
   isOpen: boolean;
@@ -56,64 +57,71 @@ interface Step {
 // Tüm adımlar tek bir marka temasını paylaşır:
 // kırmızı (primary), lacivert (secondary) ve altın (accent) dışına çıkmaz.
 // Adımlar arasındaki ayrımı, sadece ikonun arka plan tonu sağlar.
-const STEPS: Step[] = [
-  {
-    icon: UserPlus,
-    badge: 'Adım 1',
-    title: 'Kayıt',
-    short: 'E-posta adresinizle ücretsiz hesabınızı oluşturun.',
-    bullets: [
-      'Geçerli bir e-posta adresi girin',
-      'En az 8 karakterlik güçlü bir şifre belirleyin (büyük/küçük harf + rakam)',
-      'Hesabınız 1 dakikada hazır olur',
-    ],
-  },
-  {
-    icon: Mail,
-    badge: 'Adım 2',
-    title: 'E-posta Doğrulama',
-    short: 'Size gönderilen linke tıklayın.',
-    bullets: [
-      'Kayıt sonrası e-postanıza bir doğrulama linki gelir',
-      'Linke tıklayarak hesabınızı aktive edin',
-      'Spam / Gereksiz klasörünü kontrol etmeyi unutmayın',
-    ],
-  },
-  {
-    icon: ClipboardList,
-    badge: 'Adım 3',
-    title: 'Üyelik Başvuru Formu',
-    short: 'Kişisel ve eğitim bilgilerinizi paylaşın, belgeleri yükleyin.',
-    bullets: [
-      'Kişisel bilgiler: ad, soyad, telefon, TC kimlik no',
-      'Eğitim: fakülte, bölüm, mezuniyet yılı',
-      'Belgeler: imzalı başvuru formu + mezuniyet belgesi (PDF)',
-      'KVKK · Kullanım Şartları · Gizlilik onayları',
-    ],
-  },
-  {
-    icon: CreditCard,
-    badge: 'Adım 4',
-    title: 'Aidat Ödemesi',
-    short: 'Yıllık aidatınızı banka havalesi ile yatırın.',
-    bullets: [
-      'Başvuru sonrası IBAN bilgileri size iletilir',
-      'Havaleyi yapın ve dekontu sisteme yükleyin',
-      'Bu adım üyeliğin onaylanması için gereklidir',
-    ],
-  },
-  {
-    icon: ShieldCheck,
-    badge: 'Adım 5',
-    title: 'Admin Onayı',
-    short: 'Üyelik dosyanız ve aidatınız birlikte değerlendirilir.',
-    bullets: [
-      'Yöneticilerimiz başvurunuzu inceler',
-      'Onay sonrası tüm mezun ayrıcalıklarına erişirsiniz',
-      'Sonuç hakkında e-posta ile bilgilendirilirsiniz',
-    ],
-  },
-];
+function getRegistrationSteps(): Step[] {
+  const initial = DuesService.getInitialMembershipFee().toLocaleString('tr-TR');
+  const annual = DuesService.getAnnualMembershipDues().toLocaleString('tr-TR');
+  const footnote = DuesService.getAidatTarifesiFootnote();
+
+  return [
+    {
+      icon: UserPlus,
+      badge: 'Adım 1',
+      title: 'Kayıt',
+      short: 'E-posta adresinizle ücretsiz hesabınızı oluşturun.',
+      bullets: [
+        'Geçerli bir e-posta adresi girin',
+        'En az 8 karakterlik güçlü bir şifre belirleyin (büyük/küçük harf + rakam)',
+        'Hesabınız 1 dakikada hazır olur',
+      ],
+    },
+    {
+      icon: Mail,
+      badge: 'Adım 2',
+      title: 'E-posta Doğrulama',
+      short: 'Size gönderilen linke tıklayın.',
+      bullets: [
+        'Kayıt sonrası e-postanıza bir doğrulama linki gelir',
+        'Linke tıklayarak hesabınızı aktive edin',
+        'Spam / Gereksiz klasörünü kontrol etmeyi unutmayın',
+      ],
+    },
+    {
+      icon: ClipboardList,
+      badge: 'Adım 3',
+      title: 'Üyelik Başvuru Formu',
+      short: 'Kişisel ve eğitim bilgilerinizi paylaşın, belgeleri yükleyin.',
+      bullets: [
+        'Kişisel bilgiler: ad, soyad, telefon, TC kimlik no',
+        'Eğitim: fakülte, bölüm, mezuniyet yılı',
+        'Belgeler: imzalı başvuru formu + mezuniyet belgesi (PDF)',
+        'KVKK · Kullanım Şartları · Gizlilik onayları',
+      ],
+    },
+    {
+      icon: CreditCard,
+      badge: 'Adım 4',
+      title: 'Aidat Ödemesi',
+      short: `İlk Üyelik Aidatı : ${initial} TL; Yıllık Aidat : ${annual} TL. Havale ve dekont yükleme.`,
+      bullets: [
+        `İlk Üyelik Aidatı : ${initial} TL`,
+        `Yıllık Aidat : ${annual} TL`,
+        `*${footnote}`,
+        'Başvuru sonrası IBAN bilgileri ekranda iletilir; havale dekontunu sisteme yükleyin',
+      ],
+    },
+    {
+      icon: ShieldCheck,
+      badge: 'Adım 5',
+      title: 'Admin Onayı',
+      short: 'Üyelik dosyanız ve aidatınız birlikte değerlendirilir.',
+      bullets: [
+        'Yöneticilerimiz başvurunuzu inceler',
+        'Onay sonrası tüm mezun ayrıcalıklarına erişirsiniz',
+        'Sonuç hakkında e-posta ile bilgilendirilirsiniz',
+      ],
+    },
+  ];
+}
 
 const HANDBOOK_URL_DEFAULT = '/docs/Bilgi-Mezun-El-Kitabi.pdf';
 
@@ -133,7 +141,9 @@ const RegistrationGuideModal: React.FC<RegistrationGuideModalProps> = ({
   const [videoAvailable, setVideoAvailable] = useState<boolean | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
 
-  const totalSteps = STEPS.length;
+  const steps = useMemo(() => getRegistrationSteps(), []);
+
+  const totalSteps = steps.length;
   const isFirst = stepIndex === 0;
   const isLast = stepIndex === totalSteps - 1;
   // Video kartını yalnızca dosya gerçekten varsa aktif göster
@@ -245,7 +255,7 @@ const RegistrationGuideModal: React.FC<RegistrationGuideModalProps> = ({
     setStepIndex(idx);
   };
 
-  const current = STEPS[stepIndex];
+  const current = steps[stepIndex];
   const Icon = current.icon;
 
   return (
@@ -315,7 +325,7 @@ const RegistrationGuideModal: React.FC<RegistrationGuideModalProps> = ({
         {/* Adım göstergesi (klikleyebilir) */}
         <div className="px-4 sm:px-8 pt-4">
           <ol className="flex items-center justify-between gap-1 sm:gap-2">
-            {STEPS.map((s, idx) => {
+            {steps.map((s, idx) => {
               const isCompleted = idx < stepIndex || showFinish;
               const isCurrent = idx === stepIndex && !showFinish;
               return (

@@ -1,10 +1,13 @@
 import { supabase } from '../lib/supabase';
+import { getDerbisDeadlineInfo } from '../utils/derbis';
 
 export interface UserFilters {
   role?: 'admin' | 'moderator' | 'alumni' | 'student' | 'all';
   status?: 'active' | 'inactive' | 'all';
   duesStatus?: 'paid' | 'pending' | 'not_paid' | 'overdue' | 'all';
   verificationStatus?: 'verified' | 'unverified' | 'all';
+  derbisStatus?: 'all' | 'registered' | 'pending' | 'overdue' | 'urgent';
+  memberType?: 'all' | 'legacy' | 'new';
   searchTerm?: string;
   year?: number;
 }
@@ -24,9 +27,14 @@ export interface SystemUser {
     member_id: string;
     membership_status?: string;
     admin_approval_status?: 'pending' | 'approved' | 'rejected' | 'under_review';
+    admin_approval_date?: string | null;
     graduation_year?: number;
     department?: string;
     faculty?: string;
+    is_legacy_member?: boolean;
+    derbis_registered?: boolean;
+    derbis_registered_at?: string | null;
+    derbis_notes?: string | null;
   };
   duesStatus?: {
     currentYearStatus: 'paid' | 'pending' | 'not_paid';
@@ -39,6 +47,11 @@ export interface SystemUser {
     paymentMethod?: string | null;
     paymentNotes?: string | null;
   };
+  /**
+   * Kullanıcının aidat durumundan dolayı erişimi kısıtlı mı?
+   * (gerçek `is_active` alanını EZMEK YERİNE ayrı bir bayrak olarak tutulur)
+   */
+  isDuesRestricted?: boolean;
   documents?: Array<{
     id: string;
     verification_status: 'pending' | 'verified' | 'rejected';
@@ -328,6 +341,136 @@ class AdminService {
         code: error?.code,
       });
       throw new Error(`Kullanıcı durumu güncellenirken hata oluştu: ${error?.message || 'Bilinmeyen hata'}`);
+    }
+  }
+
+  /**
+   * DERBİS kayıt durumunu günceller ve `application_timeline` tablosuna iz kaydı bırakır.
+   *
+   * @param alumniId   alumni.id (users.id değil!)
+   * @param registered true → kayıt yapıldı, false → kayıt sıfırlandı
+   * @param notes      Opsiyonel admin notu
+   */
+  async updateDerbisStatus(
+    alumniId: string,
+    registered: boolean,
+    notes?: string
+  ): Promise<void> {
+    try {
+      const { data: { user: authUser } } = await supabase.auth.getUser();
+
+      // Önce mevcut alumni durumunu çek (timeline öncesi/sonrası snapshot için)
+      const { data: previous, error: prevError } = await supabase
+        .from('alumni')
+        .select('derbis_registered, derbis_registered_at, derbis_notes, user_id, first_name, last_name')
+        .eq('id', alumniId)
+        .maybeSingle();
+
+      if (prevError || !previous) {
+        throw new Error('Mezun kaydı bulunamadı');
+      }
+
+      const updatePayload: Record<string, unknown> = {
+        derbis_registered: registered,
+        updated_at: new Date().toISOString(),
+      };
+
+      if (registered) {
+        // Kayıt yapıldıysa tarihi yoksa şu anı yaz, varsa koru
+        updatePayload.derbis_registered_at = previous.derbis_registered_at || new Date().toISOString();
+      } else {
+        // Kayıt sıfırlandıysa tarihi temizle
+        updatePayload.derbis_registered_at = null;
+      }
+
+      if (typeof notes === 'string') {
+        updatePayload.derbis_notes = notes.trim() === '' ? null : notes.trim();
+      }
+
+      const { error: updateError } = await supabase
+        .from('alumni')
+        .update(updatePayload)
+        .eq('id', alumniId);
+
+      if (updateError) throw updateError;
+
+      // İz takibi: application_timeline'a olay kaydı düş
+      try {
+        await supabase.from('application_timeline').insert({
+          alumni_id: alumniId,
+          event_type: registered ? 'derbis_registered' : 'derbis_unregistered',
+          event_description: registered
+            ? 'DERBİS kaydı yapıldı olarak işaretlendi'
+            : 'DERBİS kaydı yapılmadı olarak güncellendi',
+          event_data: {
+            previous: {
+              derbis_registered: previous.derbis_registered,
+              derbis_registered_at: previous.derbis_registered_at,
+              derbis_notes: previous.derbis_notes,
+            },
+            next: {
+              derbis_registered: registered,
+              derbis_registered_at: updatePayload.derbis_registered_at,
+              derbis_notes: updatePayload.derbis_notes ?? previous.derbis_notes,
+            },
+          },
+          performed_by: authUser?.id ?? null,
+        });
+      } catch (timelineError) {
+        // Timeline kaydı zorunlu değil — fail edersek de update başarılı sayılır
+        console.warn('⚠️ DERBİS timeline kaydı eklenemedi:', timelineError);
+      }
+
+      console.log(`✅ AdminService: DERBİS durumu güncellendi (${alumniId} → ${registered})`);
+    } catch (error: any) {
+      console.error('💥 AdminService: Error in updateDerbisStatus:', error);
+      throw new Error(`DERBİS durumu güncellenirken hata oluştu: ${error?.message || 'Bilinmeyen hata'}`);
+    }
+  }
+
+  /**
+   * Admin panelinin üst metrik kartı için DERBİS özet sayıları.
+   *
+   * - registered : DERBİS kaydı tamamlanmış toplam mezun
+   * - pending    : Onaylı, DERBİS kaydı yapılmamış (süre içinde)
+   * - urgent     : Onaylı, DERBİS kaydı yapılmamış, son 14 gün içinde
+   * - overdue    : Onaylı, DERBİS kaydı yapılmamış, 2 aylık yasal süre aşılmış
+   */
+  async getDerbisSummary(): Promise<{
+    registered: number;
+    pending: number;
+    urgent: number;
+    overdue: number;
+  }> {
+    try {
+      const { data, error } = await supabase
+        .from('alumni')
+        .select('admin_approval_status, admin_approval_date, derbis_registered, is_legacy_member')
+        .eq('admin_approval_status', 'approved');
+
+      if (error) throw error;
+
+      let registered = 0;
+      let pending = 0;
+      let urgent = 0;
+      let overdue = 0;
+
+      for (const row of data ?? []) {
+        const info = getDerbisDeadlineInfo(row as any);
+        if (info.registered) {
+          registered += 1;
+          continue;
+        }
+        if (!info.applicable) continue;
+        if (info.isOverdue) overdue += 1;
+        else if (info.isUrgent) urgent += 1;
+        else pending += 1;
+      }
+
+      return { registered, pending, urgent, overdue };
+    } catch (error: any) {
+      console.error('💥 AdminService: Error in getDerbisSummary:', error);
+      return { registered: 0, pending: 0, urgent: 0, overdue: 0 };
     }
   }
 
@@ -785,7 +928,12 @@ class AdminService {
   }
 
   /**
-   * Fetch approved alumni users with pagination and batch queries (no N+1)
+   * Fetch approved alumni users with pagination + SERVER-SIDE filters.
+   *
+   * Tüm filtreler server-side uygulandığı için `count` ve `pagination` doğru
+   * çalışır. Email/dues/DERBİS gibi yardımcı tablolardan beslenmesi gereken
+   * filtreler önce ID seti olarak çekilir, sonra ana sorguya `.in()` olarak
+   * eklenir.
    */
   async fetchAlumniUsers(
     filters: UserFilters = {},
@@ -793,6 +941,92 @@ class AdminService {
     pageSize: number = 25
   ): Promise<{ users: SystemUser[]; totalCount: number }> {
     try {
+      const currentYear = filters.year || new Date().getFullYear();
+
+      // ----------------------------------------------------------------------
+      // 1) Yardımcı sorgulardan elde edilen user_id kısıtlamalarını topla.
+      //    Birden fazla varsa hepsinin kesişimi alınır (AND mantığı).
+      // ----------------------------------------------------------------------
+      const idRestrictions: string[][] = [];
+
+      // 1a) Email araması → users tablosundan ID seti
+      if (filters.searchTerm && filters.searchTerm.includes('@')) {
+        const { data: emailMatches, error: emailError } = await supabase
+          .from('users')
+          .select('id')
+          .ilike('email', `%${filters.searchTerm}%`);
+
+        if (emailError) throw emailError;
+        idRestrictions.push((emailMatches || []).map(u => u.id));
+      }
+
+      // 1b) Rol filtresi (server-side; tek seferde users tablosundan ID al)
+      if (filters.role && filters.role !== 'all') {
+        const { data: roleUsers, error: roleError } = await supabase
+          .from('users')
+          .select('id')
+          .eq('role', filters.role);
+        if (roleError) throw roleError;
+        idRestrictions.push((roleUsers || []).map(u => u.id));
+      }
+
+      // 1c) Active/Inactive filtresi
+      if (filters.status && filters.status !== 'all') {
+        const { data: statusUsers, error: statusError } = await supabase
+          .from('users')
+          .select('id')
+          .eq('is_active', filters.status === 'active');
+        if (statusError) throw statusError;
+        idRestrictions.push((statusUsers || []).map(u => u.id));
+      }
+
+      // 1d) Aidat (dues) filtresi → user_dues_status view'ından ID seti
+      if (filters.duesStatus && filters.duesStatus !== 'all') {
+        let duesQuery = supabase
+          .from('user_dues_status')
+          .select('user_id, overall_status, dues_year')
+          .eq('dues_year', currentYear);
+
+        switch (filters.duesStatus) {
+          case 'paid':
+            duesQuery = duesQuery.eq('overall_status', 'paid');
+            break;
+          case 'pending':
+            duesQuery = duesQuery.eq('overall_status', 'pending');
+            break;
+          case 'not_paid':
+          case 'overdue':
+            duesQuery = duesQuery.eq('overall_status', 'not_paid');
+            break;
+        }
+
+        const { data: duesMatches, error: duesError } = await duesQuery;
+        if (duesError) throw duesError;
+        idRestrictions.push((duesMatches || []).map(d => d.user_id));
+      }
+
+      // Hiçbir kullanıcı kalmadıysa erken çık
+      if (idRestrictions.some(arr => arr.length === 0)) {
+        return { users: [], totalCount: 0 };
+      }
+
+      // İdeal kesişim setini hesapla
+      let restrictedUserIds: string[] | null = null;
+      if (idRestrictions.length > 0) {
+        restrictedUserIds = idRestrictions.reduce((acc, cur) => {
+          if (acc === null) return cur;
+          const set = new Set(cur);
+          return acc.filter(id => set.has(id));
+        }, null as string[] | null);
+
+        if (!restrictedUserIds || restrictedUserIds.length === 0) {
+          return { users: [], totalCount: 0 };
+        }
+      }
+
+      // ----------------------------------------------------------------------
+      // 2) Ana sorguyu kur. `users!inner` join sadece veriyi getirmek için.
+      // ----------------------------------------------------------------------
       let query = supabase
         .from('alumni')
         .select(`
@@ -809,29 +1043,60 @@ class AdminService {
         `, { count: 'exact' })
         .eq('admin_approval_status', 'approved');
 
-      if (filters.searchTerm) {
-        if (filters.searchTerm.includes('@')) {
-          // Email search — foreign table filter
-          query = query.ilike('users.email', `%${filters.searchTerm}%`);
+      if (restrictedUserIds) {
+        query = query.in('user_id', restrictedUserIds);
+      }
+
+      // Ad/soyad/üye id araması (email değilse)
+      if (filters.searchTerm && !filters.searchTerm.includes('@')) {
+        const term = filters.searchTerm.replace(/[,()]/g, ''); // Supabase .or() ayraçları
+        query = query.or(
+          `first_name.ilike.%${term}%,last_name.ilike.%${term}%,member_id.ilike.%${term}%`
+        );
+      }
+
+      // Üye tipi (eski/yeni)
+      if (filters.memberType && filters.memberType !== 'all') {
+        query = query.eq('is_legacy_member', filters.memberType === 'legacy');
+      }
+
+      // DERBİS filtresi — alumni tablosundan doğrudan
+      if (filters.derbisStatus && filters.derbisStatus !== 'all') {
+        if (filters.derbisStatus === 'registered') {
+          query = query.eq('derbis_registered', true);
         } else {
-          // Name / member_id search
-          query = query.or(`first_name.ilike.%${filters.searchTerm}%,last_name.ilike.%${filters.searchTerm}%,member_id.ilike.%${filters.searchTerm}%`);
+          // pending / urgent / overdue: kayıt yapılmamış + onaylı + eski üye değil
+          query = query
+            .eq('derbis_registered', false)
+            .eq('is_legacy_member', false)
+            .not('admin_approval_date', 'is', null);
+
+          // 2 aylık yasal süre (yaklaşık 60 gün) eşikleri
+          const now = new Date();
+          const sixtyDaysAgo = new Date(now);
+          sixtyDaysAgo.setDate(sixtyDaysAgo.getDate() - 60);
+          const fortySixDaysAgo = new Date(now);
+          fortySixDaysAgo.setDate(fortySixDaysAgo.getDate() - 46);
+
+          switch (filters.derbisStatus) {
+            case 'overdue':
+              query = query.lt('admin_approval_date', sixtyDaysAgo.toISOString());
+              break;
+            case 'urgent':
+              query = query
+                .gte('admin_approval_date', sixtyDaysAgo.toISOString())
+                .lt('admin_approval_date', fortySixDaysAgo.toISOString());
+              break;
+            case 'pending':
+              query = query.gte('admin_approval_date', fortySixDaysAgo.toISOString());
+              break;
+          }
         }
       }
 
-      if (filters.role && filters.role !== 'all') {
-        query = query.eq('users.role', filters.role);
-      }
-
-      if (filters.status && filters.status !== 'all') {
-        if (filters.status === 'active') {
-          query = query.eq('users.is_active', true);
-        } else if (filters.status === 'inactive') {
-          query = query.eq('users.is_active', false);
-        }
-      }
-
-      // Paginated fetch
+      // ----------------------------------------------------------------------
+      // 3) Sayfalama + sorgu
+      // ----------------------------------------------------------------------
       const from = page * pageSize;
       const to = from + pageSize - 1;
 
@@ -848,7 +1113,9 @@ class AdminService {
         return { users: [], totalCount: count || 0 };
       }
 
-      // Convert to SystemUser format
+      // ----------------------------------------------------------------------
+      // 4) SystemUser'a dönüştür
+      // ----------------------------------------------------------------------
       const systemUsers: SystemUser[] = alumniData.map((alumni: any) => {
         const user = alumni.users;
         return {
@@ -865,17 +1132,24 @@ class AdminService {
             last_name: alumni.last_name,
             member_id: alumni.member_id,
             membership_status: alumni.membership_status,
+            admin_approval_status: alumni.admin_approval_status,
+            admin_approval_date: alumni.admin_approval_date,
             graduation_year: alumni.graduation_year,
             department: alumni.department,
             faculty: alumni.faculty,
+            is_legacy_member: alumni.is_legacy_member ?? false,
+            derbis_registered: alumni.derbis_registered ?? false,
+            derbis_registered_at: alumni.derbis_registered_at ?? null,
+            derbis_notes: alumni.derbis_notes ?? null,
           }
         };
       });
 
-      // Batch fetch dues + documents for this page (2 queries instead of N*2)
+      // ----------------------------------------------------------------------
+      // 5) Batch: aidat + belge bilgilerini ek (sadece bu sayfa için)
+      // ----------------------------------------------------------------------
       const userIds = systemUsers.map(u => u.id);
       const alumniIds = systemUsers.map(u => u.alumni!.id);
-      const currentYear = filters.year || new Date().getFullYear();
 
       const [duesResult, docsResult] = await Promise.all([
         supabase
@@ -889,7 +1163,6 @@ class AdminService {
           .in('alumni_id', alumniIds)
       ]);
 
-      // Group dues by user_id
       const duesByUser = new Map<string, any[]>();
       if (duesResult.data) {
         for (const d of duesResult.data) {
@@ -899,7 +1172,6 @@ class AdminService {
         }
       }
 
-      // Group documents by alumni_id
       const docsByAlumni = new Map<string, any[]>();
       if (docsResult.data) {
         for (const d of docsResult.data) {
@@ -909,19 +1181,16 @@ class AdminService {
         }
       }
 
-      // Attach dues + documents to each user
       for (const su of systemUsers) {
         const duesData = duesByUser.get(su.id) || [];
         su.duesStatus = this.processDuesData(duesData, currentYear);
 
+        // Aidat kısıtlaması bayrağı — gerçek `is_active` alanını EZME.
         if (su.role === 'alumni' && su.duesStatus) {
-          const shouldBeInactive =
+          su.isDuesRestricted =
             su.duesStatus.currentYearStatus === 'not_paid' ||
             su.duesStatus.currentYearStatus === 'pending' ||
             su.duesStatus.overdueYears.length > 0;
-          if (shouldBeInactive && su.is_active) {
-            su.is_active = false;
-          }
         }
 
         const docs = docsByAlumni.get(su.alumni!.id);
@@ -930,27 +1199,7 @@ class AdminService {
         }
       }
 
-      // Client-side dues filter
-      let filtered = systemUsers;
-      if (filters.duesStatus && filters.duesStatus !== 'all') {
-        filtered = systemUsers.filter(user => {
-          if (!user.duesStatus) return filters.duesStatus === 'not_paid';
-          switch (filters.duesStatus) {
-            case 'paid':
-              return user.duesStatus.currentYearStatus === 'paid';
-            case 'pending':
-              return user.duesStatus.currentYearStatus === 'pending';
-            case 'not_paid':
-              return user.duesStatus.currentYearStatus === 'not_paid' || user.duesStatus.overdueYears.length > 0;
-            case 'overdue':
-              return user.duesStatus.overdueYears.length > 0;
-            default:
-              return true;
-          }
-        });
-      }
-
-      return { users: filtered, totalCount: count || 0 };
+      return { users: systemUsers, totalCount: count || 0 };
     } catch (error: any) {
       console.error('AdminService: Error in fetchAlumniUsers:', error);
       throw new Error(`Alumni kullanıcıları yüklenirken hata oluştu: ${error?.message || 'Bilinmeyen hata'}`);

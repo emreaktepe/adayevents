@@ -5,6 +5,11 @@ import Button from '../ui/Button';
 import Loading from '../ui/Loading';
 import { ExcelExportService } from '../../utils/excelExport';
 import {
+  getDerbisDeadlineInfo,
+  getDerbisStatusLabel,
+  getDerbisStatusTone,
+} from '../../utils/derbis';
+import {
   Users,
   Activity,
   CheckCircle,
@@ -28,7 +33,10 @@ import {
   CreditCard,
   MessageSquare,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  ClipboardCheck,
+  ClipboardList,
+  ShieldAlert,
 } from 'lucide-react';
 
 interface EnhancedUserManagementProps {
@@ -45,19 +53,37 @@ const EnhancedUserManagement: React.FC<EnhancedUserManagementProps> = ({ onUserU
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [derbisSummary, setDerbisSummary] = useState<{
+    registered: number;
+    pending: number;
+    urgent: number;
+    overdue: number;
+  } | null>(null);
 
   // Filter states
   const [filters, setFilters] = useState<UserFilters>({
     role: 'all',
     status: 'all',
     duesStatus: 'all',
+    derbisStatus: 'all',
+    memberType: 'all',
     searchTerm: '',
     year: new Date().getFullYear()
   });
 
   useEffect(() => {
     fetchUsers(0);
+    fetchDerbisSummary();
   }, []);
+
+  const fetchDerbisSummary = async () => {
+    try {
+      const summary = await adminService.getDerbisSummary();
+      setDerbisSummary(summary);
+    } catch (e) {
+      console.warn('DERBİS özeti yüklenemedi:', e);
+    }
+  };
 
   useEffect(() => {
     const delayedFetch = setTimeout(() => {
@@ -123,6 +149,35 @@ const EnhancedUserManagement: React.FC<EnhancedUserManagementProps> = ({ onUserU
     }
   };
 
+  const updateDerbisStatus = async (
+    userId: string,
+    alumniId: string | undefined,
+    registered: boolean
+  ) => {
+    if (!alumniId) {
+      setError('Bu kullanıcıya bağlı mezun kaydı bulunamadığı için DERBİS durumu güncellenemiyor.');
+      return;
+    }
+
+    try {
+      setActionLoading(userId);
+      setError(null);
+      await adminService.updateDerbisStatus(alumniId, registered);
+      setSuccess(
+        registered
+          ? 'DERBİS kaydı yapıldı olarak işaretlendi.'
+          : 'DERBİS kaydı yapılmadı olarak güncellendi.'
+      );
+      await Promise.all([fetchUsers(page), fetchDerbisSummary()]);
+      onUserUpdate?.();
+    } catch (error: any) {
+      console.error('Error updating DERBİS status:', error);
+      setError('DERBİS durumu güncellenirken hata oluştu: ' + (error?.message || 'Bilinmeyen hata'));
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
   const handleFilterChange = (key: keyof UserFilters, value: any) => {
     console.log(`🔧 Filter change: ${key} = ${value}`);
     setFilters(prev => ({
@@ -164,6 +219,62 @@ const EnhancedUserManagement: React.FC<EnhancedUserManagementProps> = ({ onUserU
       case 'student': return <Users className="h-3 w-3" />;
       default: return <Users className="h-3 w-3" />;
     }
+  };
+
+  /**
+   * Tek satırlık DERBİS rozeti — kullanıcı kartında Aidat rozetinin yanında gösterilir.
+   */
+  const renderDerbisBadge = (alumni?: SystemUser['alumni']) => {
+    if (!alumni) return null;
+    const info = getDerbisDeadlineInfo(alumni);
+    const tone = getDerbisStatusTone(info);
+    const label = getDerbisStatusLabel(info);
+
+    if (info.registered) {
+      return (
+        <Badge variant="success" className="text-xs">
+          <ClipboardCheck className="h-3 w-3 mr-1" />
+          DERBİS Kayıtlı
+        </Badge>
+      );
+    }
+
+    if (!info.applicable) {
+      return (
+        <Badge variant="secondary" className="text-xs">
+          <ClipboardList className="h-3 w-3 mr-1" />
+          DERBİS Bekleniyor
+        </Badge>
+      );
+    }
+
+    if (tone === 'danger') {
+      return (
+        <Badge variant="error" className="text-xs">
+          <ShieldAlert className="h-3 w-3 mr-1" />
+          {label}
+        </Badge>
+      );
+    }
+
+    if (tone === 'critical') {
+      return (
+        <Badge
+          variant="warning"
+          className="text-xs bg-orange-100 text-orange-800 border-orange-200"
+        >
+          <AlertTriangle className="h-3 w-3 mr-1" />
+          {label}
+        </Badge>
+      );
+    }
+
+    return (
+      <Badge variant="warning" className="text-xs">
+        <Clock className="h-3 w-3 mr-1" />
+        {label}
+      </Badge>
+    );
   };
 
   const getDuesStatusBadge = (duesStatus?: SystemUser['duesStatus']) => {
@@ -256,9 +367,9 @@ const EnhancedUserManagement: React.FC<EnhancedUserManagementProps> = ({ onUserU
         <div className="bg-gradient-to-br from-green-500 to-emerald-600 rounded-xl p-4 sm:p-6 text-white shadow-lg">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-xs sm:text-sm text-green-100 font-medium">Aktif Kullanıcılar</p>
+              <p className="text-xs sm:text-sm text-green-100 font-medium">Sayfada Aktif</p>
               <p className="text-2xl sm:text-3xl font-bold mt-1">{activeUsers}</p>
-              <p className="text-xs text-green-100 mt-1">{inactiveUsers} pasif</p>
+              <p className="text-xs text-green-100 mt-1">{inactiveUsers} pasif (bu sayfada)</p>
             </div>
             <Activity className="h-8 w-8 sm:h-10 sm:w-10 text-green-200" />
           </div>
@@ -297,6 +408,60 @@ const EnhancedUserManagement: React.FC<EnhancedUserManagementProps> = ({ onUserU
           </div>
         </div>
       </div>
+
+      {/* DERBİS Özet Bandı */}
+      {derbisSummary && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div className="bg-gradient-to-br from-emerald-500 to-emerald-600 rounded-xl p-4 text-white shadow-lg">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-xs text-emerald-100 font-medium">DERBİS Kayıtlı</p>
+                <p className="text-2xl font-bold mt-1">{derbisSummary.registered}</p>
+              </div>
+              <ClipboardCheck className="h-8 w-8 text-emerald-200" />
+            </div>
+          </div>
+
+          <div className="bg-gradient-to-br from-yellow-500 to-amber-500 rounded-xl p-4 text-white shadow-lg">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-xs text-yellow-100 font-medium">DERBİS Bekleyen</p>
+                <p className="text-2xl font-bold mt-1">{derbisSummary.pending}</p>
+                <p className="text-xs text-yellow-100 mt-1">Süre içinde</p>
+              </div>
+              <ClipboardList className="h-8 w-8 text-yellow-200" />
+            </div>
+          </div>
+
+          <div className="bg-gradient-to-br from-orange-500 to-orange-600 rounded-xl p-4 text-white shadow-lg">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-xs text-orange-100 font-medium">DERBİS Kritik</p>
+                <p className="text-2xl font-bold mt-1">{derbisSummary.urgent}</p>
+                <p className="text-xs text-orange-100 mt-1">≤ 14 gün kaldı</p>
+              </div>
+              <AlertTriangle className="h-8 w-8 text-orange-200" />
+            </div>
+          </div>
+
+          <div
+            className={`bg-gradient-to-br ${
+              derbisSummary.overdue > 0
+                ? 'from-red-600 to-rose-700 ring-2 ring-red-300 animate-pulse'
+                : 'from-gray-400 to-gray-500'
+            } rounded-xl p-4 text-white shadow-lg`}
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-xs text-red-100 font-medium">DERBİS Gecikti</p>
+                <p className="text-2xl font-bold mt-1">{derbisSummary.overdue}</p>
+                <p className="text-xs text-red-100 mt-1">Yasal süre aşılmış</p>
+              </div>
+              <ShieldAlert className="h-8 w-8 text-red-200" />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Filters */}
       <div className="bg-white rounded-lg shadow-sm border p-4 sm:p-6">
@@ -347,6 +512,30 @@ const EnhancedUserManagement: React.FC<EnhancedUserManagementProps> = ({ onUserU
                 <option value="pending">Beklemede</option>
                 <option value="not_paid">Ödenmedi</option>
                 <option value="overdue">Gecikme</option>
+              </select>
+
+              <select
+                value={filters.derbisStatus || 'all'}
+                onChange={(e) => handleFilterChange('derbisStatus', e.target.value)}
+                className="px-3 py-2 sm:py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-xs sm:text-sm w-full sm:w-auto"
+                title="DERBİS kayıt durumuna göre filtrele"
+              >
+                <option value="all">Tüm DERBİS</option>
+                <option value="registered">Kayıtlı</option>
+                <option value="pending">Bekleyen</option>
+                <option value="urgent">Kritik (≤14 gün)</option>
+                <option value="overdue">Süresi Aşılmış</option>
+              </select>
+
+              <select
+                value={filters.memberType || 'all'}
+                onChange={(e) => handleFilterChange('memberType', e.target.value)}
+                className="px-3 py-2 sm:py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-xs sm:text-sm w-full sm:w-auto"
+                title="Üye tipine göre filtrele (Eski/Yeni)"
+              >
+                <option value="all">Tüm Üyeler</option>
+                <option value="legacy">Eski Üye</option>
+                <option value="new">Yeni Üye</option>
               </select>
             </div>
           </div>
@@ -429,6 +618,17 @@ const EnhancedUserManagement: React.FC<EnhancedUserManagementProps> = ({ onUserU
                             {user.is_active ? 'Aktif' : 'Pasif'}
                           </Badge>
 
+                          {/* Aidat kısıtlaması rozeti (is_active'i ezmeden) */}
+                          {user.isDuesRestricted && user.is_active && (
+                            <Badge
+                              variant="warning"
+                              className="text-xs bg-amber-100 text-amber-800 border-amber-200"
+                              title="Kullanıcı aktif fakat aidat ödemesi tamamlanmamış"
+                            >
+                              Aidat Kısıtlı
+                            </Badge>
+                          )}
+
                           {/* Verification Badge */}
                           {user.is_verified && (
                             <Badge variant="outline" className="text-xs">
@@ -463,7 +663,20 @@ const EnhancedUserManagement: React.FC<EnhancedUserManagementProps> = ({ onUserU
 
                           {/* Dues Status Badge - Tüm kullanıcılar için göster */}
                           {getDuesStatusBadge(user.duesStatus)}
-                          
+
+                          {/* Üye tipi rozeti */}
+                          {user.alumni?.is_legacy_member && (
+                            <Badge
+                              variant="outline"
+                              className="text-xs bg-indigo-50 text-indigo-700 border-indigo-200"
+                            >
+                              Eski Üye
+                            </Badge>
+                          )}
+
+                          {/* DERBİS Status Badge */}
+                          {user.role === 'alumni' && renderDerbisBadge(user.alumni)}
+
                           {/* Document Status Badges */}
                           {user.documents && user.documents.length > 0 && (
                             <>
@@ -714,6 +927,76 @@ const EnhancedUserManagement: React.FC<EnhancedUserManagementProps> = ({ onUserU
                           </div>
                         </div>
                       )}
+
+                      {/* DERBİS Durumu */}
+                      {user.role === 'alumni' && user.alumni && (() => {
+                        const info = getDerbisDeadlineInfo(user.alumni);
+                        const tone = getDerbisStatusTone(info);
+                        const containerTone =
+                          tone === 'danger'
+                            ? 'bg-red-50 border border-red-200'
+                            : tone === 'critical'
+                              ? 'bg-orange-50 border border-orange-200'
+                              : tone === 'warning'
+                                ? 'bg-yellow-50 border border-yellow-200'
+                                : tone === 'success'
+                                  ? 'bg-green-50 border border-green-200'
+                                  : 'bg-gray-50 border border-gray-200';
+
+                        return (
+                          <div className={`mt-2 p-3 rounded-md ${containerTone}`}>
+                            <div className="flex items-center justify-between mb-2">
+                              <div className="text-xs font-medium text-gray-700">DERBİS Durumu</div>
+                              {renderDerbisBadge(user.alumni)}
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                              {user.alumni.is_legacy_member && (
+                                <div className="flex items-center text-indigo-700 col-span-full">
+                                  <ClipboardCheck className="h-3 w-3 mr-2" />
+                                  <span>Eski üye — DERBİS kaydı zaten mevcut.</span>
+                                </div>
+                              )}
+
+                              {user.alumni.derbis_registered_at && (
+                                <div className="flex items-center text-green-700">
+                                  <CheckCircle className="h-3 w-3 mr-2" />
+                                  <span>
+                                    Kayıt Tarihi:{' '}
+                                    {new Date(user.alumni.derbis_registered_at).toLocaleDateString('tr-TR')}
+                                  </span>
+                                </div>
+                              )}
+
+                              {info.applicable && info.deadline && (
+                                <div className="flex items-center text-gray-700">
+                                  <Clock className="h-3 w-3 mr-2" />
+                                  <span>
+                                    Yasal Son Tarih: {info.deadline.toLocaleDateString('tr-TR')}
+                                  </span>
+                                </div>
+                              )}
+
+                              {user.alumni.admin_approval_date && (
+                                <div className="flex items-center text-gray-600">
+                                  <Calendar className="h-3 w-3 mr-2" />
+                                  <span>
+                                    Onay Tarihi:{' '}
+                                    {new Date(user.alumni.admin_approval_date).toLocaleDateString('tr-TR')}
+                                  </span>
+                                </div>
+                              )}
+
+                              {user.alumni.derbis_notes && (
+                                <div className="flex items-start text-gray-600 col-span-full">
+                                  <MessageSquare className="h-3 w-3 mr-2 mt-0.5" />
+                                  <span>Not: {user.alumni.derbis_notes}</span>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
 
@@ -742,6 +1025,21 @@ const EnhancedUserManagement: React.FC<EnhancedUserManagementProps> = ({ onUserU
                       <option value="alumni">Mezun</option>
                       <option value="student">Öğrenci</option>
                     </select>
+
+                    {user.role === 'alumni' && user.alumni && (
+                      <select
+                        value={user.alumni.derbis_registered ? 'registered' : 'pending'}
+                        onChange={(e) =>
+                          updateDerbisStatus(user.id, user.alumni?.id, e.target.value === 'registered')
+                        }
+                        disabled={actionLoading === user.id}
+                        className="px-3 py-2 sm:py-3 border border-gray-300 rounded-md text-xs sm:text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 w-full sm:w-auto"
+                        title="DERBİS kayıt durumu"
+                      >
+                        <option value="registered">DERBİS: Yapıldı</option>
+                        <option value="pending">DERBİS: Yapılmadı</option>
+                      </select>
+                    )}
 
                     <Button
                       variant={user.is_active ? 'outline' : 'primary'}

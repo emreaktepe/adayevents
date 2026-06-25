@@ -16,6 +16,7 @@ import {
   FileText,
   Banknote
 } from 'lucide-react';
+import DuesTariffInfo from '../dues/DuesTariffInfo';
 
 interface DuesStatusProps {
   userId?: string;
@@ -118,23 +119,19 @@ const DuesStatus: React.FC<DuesStatusProps> = ({ userId }) => {
     }).format(amount);
   };
 
+  /**
+   * Bir ödeme kaydının "ilk üyelik (giriş) aidatı" olup olmadığını döndürür.
+   * Kayıt sırasında `dues_payments.amount` kullanıcı tipine göre doğru tutarla
+   * yazıldığı için, sadece bu tutara bakıyoruz (notes/reference heuristikleri kaldırıldı).
+   */
   const isInitialMembershipPayment = (payment: UserDuesStatus) => {
-    const notes = payment.payment_notes?.toLocaleLowerCase('tr-TR') || '';
-    const referenceNumber = payment.reference_number || '';
-
-    return (
-      referenceNumber.startsWith('PENDING-') ||
-      notes.includes('onboarding') ||
-      notes.includes('ilk üyelik') ||
-      payment.paid_amount === DuesService.getInitialMembershipFee()
-    );
+    return payment.paid_amount === DuesService.getInitialMembershipFee();
   };
 
   const getDisplayDuesAmount = (payment: UserDuesStatus) => {
-    if (isInitialMembershipPayment(payment)) {
-      return DuesService.getInitialMembershipFee();
+    if (payment.paid_amount && payment.paid_amount > 0) {
+      return payment.paid_amount;
     }
-
     return payment.dues_amount;
   };
 
@@ -172,6 +169,7 @@ const DuesStatus: React.FC<DuesStatusProps> = ({ userId }) => {
 
   return (
     <div className="space-y-6">
+      <DuesTariffInfo variant="card" className="mb-6" />
       <div className="flex items-center justify-between">
         <h2 className="text-xl font-semibold text-gray-900">Aidat Durumu</h2>
         <Button

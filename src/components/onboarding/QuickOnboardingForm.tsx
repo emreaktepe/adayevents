@@ -11,6 +11,7 @@ import {
   MEMBERSHIP_CONSENT_TEXT,
   type MembershipFormData
 } from '../../services/pdfFormService';
+import { DuesService } from '../../services/duesService';
 
 interface FormData {
   firstName: string;
@@ -34,7 +35,7 @@ interface FormData {
   kvkkAccepted: boolean;
   termsConditionsAccepted: boolean;
   privacyPolicyAccepted: boolean;
-  /** Üyelik & 1000 TL giriş aidatı taahhüt onayı (zorunlu). */
+  /** Üyelik & aidat taahhüt onayı (zorunlu; tutarlar DuesService ile uyumlu). */
   membershipDuesAccepted: boolean;
   // Document uploads
   membershipForm: File | null;
@@ -1189,9 +1190,21 @@ const QuickOnboardingForm: React.FC = () => {
                         className="w-4 h-4 mt-0.5 text-red-600 border-gray-300 rounded focus:ring-red-500 flex-shrink-0"
                       />
                       <span className="text-xs text-gray-800 font-medium leading-snug">
-                        Yukarıdaki üyelik şartlarını okudum, kabul ediyor ve giriş aidatı olan{' '}
-                        <strong className="text-red-700">1.000 TL</strong>'yi ödemeyi taahhüt
-                        ediyorum.
+                        Yukarıdaki üyelik şartlarını okudum, kabul ediyorum.
+                        {' '}
+                        <strong className="text-gray-900">İlk Üyelik Aidatı :</strong>{' '}
+                        <strong className="text-red-700">
+                          {DuesService.getInitialMembershipFee().toLocaleString('tr-TR')} TL
+                        </strong>
+                        {'; '}
+                        <strong className="text-gray-900">Yıllık Aidat :</strong>{' '}
+                        <strong className="text-red-700">
+                          {DuesService.getAnnualMembershipDues().toLocaleString('tr-TR')} TL
+                        </strong>
+                        . Giriş aidatı tutarını ödemeyi taahhüt ediyorum.
+                        <span className="block mt-1.5 text-[11px] text-gray-600 font-normal italic">
+                          *{DuesService.getAidatTarifesiFootnote()}
+                        </span>
                       </span>
                     </label>
                   </div>
@@ -1476,7 +1489,7 @@ const QuickOnboardingForm: React.FC = () => {
                 )}
                 {!formData.membershipDuesAccepted && (
                   <p className="text-sm text-red-600">
-                    ⚠️ Üyelik şartları ve 1.000 TL aidat taahhüdünü kabul etmelisiniz
+                    ⚠️ Üyelik şartları ve aidat (ilk üyelik / yıllık) taahhüdünü kabul etmelisiniz
                   </p>
                 )}
               </div>

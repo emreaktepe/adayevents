@@ -38,10 +38,8 @@ const Header: React.FC = () => {
     { name: 'Hakkımızda', href: '/kurumsal/hakkimizda', icon: Info },
   ];
 
-  // Dashboard link rolüne göre belirlenir
+  // Navbar Dashboard linki her zaman üye dashboard'ına gider; admin/moderasyon ayrı menüde
   function getDashboardLink() {
-    if (isAdmin) return '/admin';
-    if (isModerator) return '/moderation';
     return '/dashboard';
   }
 

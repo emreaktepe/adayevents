@@ -6,7 +6,7 @@ const NewsCard = ({ article }) => {
   return (
     <div className="bg-white rounded-lg shadow-md overflow-hidden">
       {/* Article Image */}
-      <div className="h-48 bg-gray-200">
+      <div className="aspect-video w-full bg-gray-200 overflow-hidden">
         {article.image_url && (
           <img
             src={article.image_url}
@@ -18,7 +18,7 @@ const NewsCard = ({ article }) => {
 
       <div className="p-6">
         {/* Article Category */}
-        <span className="inline-block px-3 py-1 text-sm font-semibold text-blue-600 bg-blue-100 rounded-full mb-2">
+        <span className="inline-block px-3 py-1 text-sm font-semibold text-primary bg-primary-50 border border-primary-100 rounded-md mb-2">
           {article.category}
         </span>
 
@@ -60,7 +60,7 @@ const NewsCard = ({ article }) => {
         {/* Read More Link */}
         <Link
           to={`/news/${article.id}`}
-          className="block w-full text-center bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700"
+          className="block w-full text-center bg-primary text-white px-4 py-2 rounded-md hover:bg-primary-700 transition-colors"
         >
           Read More
         </Link>

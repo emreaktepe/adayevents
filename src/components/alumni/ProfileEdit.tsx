@@ -804,33 +804,35 @@ const ProfileEdit: React.FC = () => {
   }
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
+    <div className="max-w-4xl mx-auto space-y-4 sm:space-y-6">
       {/* Header */}
-      <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-2xl font-bold text-gray-900">Profil Yönetimi</h2>
-            <p className="text-gray-600 mt-1">Profilinizi güncelleyin ve bilgilerinizi yönetin</p>
+      <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4 sm:p-6">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+          <div className="min-w-0 flex-1">
+            <h2 className="text-xl sm:text-2xl font-bold text-gray-900">Profil Yönetimi</h2>
+            <p className="text-gray-600 mt-1 text-sm sm:text-base">
+              Profilinizi güncelleyin ve bilgilerinizi yönetin
+            </p>
           </div>
-          <div className="flex items-center gap-4">
-            <div className="text-right">
+          <div className="flex flex-col gap-3 w-full lg:w-auto lg:max-w-md xl:max-w-none lg:items-end shrink-0">
+            <div className="w-full lg:w-auto">
               <p className="text-sm text-gray-500">Profil Tamamlama</p>
-              <div className="flex items-center gap-2">
-                <div className="w-24 bg-gray-200 rounded-full h-2">
-                  <div 
-                    className="bg-blue-600 h-2 rounded-full transition-all duration-300"
+              <div className="flex items-center gap-2 mt-1">
+                <div className="flex-1 min-w-0 bg-gray-200 rounded-full h-2">
+                  <div
+                    className="bg-blue-600 h-2 rounded-full transition-all duration-300 max-w-full"
                     style={{ width: `${completionPercentage}%` }}
-                  ></div>
+                  />
                 </div>
-                <span className="text-sm font-semibold text-blue-600">{completionPercentage}%</span>
+                <span className="text-sm font-semibold text-blue-600 tabular-nums shrink-0">{completionPercentage}%</span>
               </div>
             </div>
             <button
               onClick={handleSave}
               disabled={saving}
-              className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 flex items-center gap-2"
+              className="w-full sm:w-auto sm:self-end lg:self-end bg-blue-600 text-white px-4 py-2.5 rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-2 touch-manipulation"
             >
-              <Save className="w-4 h-4" />
+              <Save className="w-4 h-4 shrink-0" />
               {saving ? 'Kaydediliyor...' : 'Kaydet'}
             </button>
           </div>
@@ -838,22 +840,26 @@ const ProfileEdit: React.FC = () => {
       </div>
 
       {/* Tabs */}
-      <div className="bg-white rounded-lg shadow-sm border border-gray-200">
+      <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
         <div className="border-b border-gray-200">
-          <nav className="flex space-x-8 px-6" aria-label="Tabs">
+          <nav
+            className="flex overflow-x-auto gap-2 sm:gap-6 px-3 sm:px-6 pb-px snap-x snap-mandatory sm:snap-none [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            aria-label="Tabs"
+          >
             {tabs.map((tab) => {
               const Icon = tab.icon;
               return (
                 <button
                   key={tab.id}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`py-4 px-1 inline-flex items-center gap-2 border-b-2 font-medium text-sm transition-colors ${
+                  type="button"
+                  className={`py-4 px-2 sm:px-1 inline-flex items-center gap-2 shrink-0 snap-start whitespace-nowrap border-b-2 font-medium text-sm transition-colors touch-manipulation ${
                     activeTab === tab.id
                       ? 'border-blue-500 text-blue-600'
                       : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
                   }`}
                 >
-                  <Icon className="w-4 h-4" />
+                  <Icon className="w-4 h-4 shrink-0" aria-hidden />
                   {tab.label}
                 </button>
               );
@@ -862,7 +868,7 @@ const ProfileEdit: React.FC = () => {
         </div>
 
         {/* Tab Content */}
-        <div className="p-6">
+        <div className="p-4 sm:p-6">
           {activeTab === 'overview' && (
             <div className="space-y-6">
               <div className="text-center pb-6 border-b border-gray-200">

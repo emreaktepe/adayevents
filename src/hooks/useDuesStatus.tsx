@@ -19,6 +19,10 @@ export interface UserDuesInfo {
   hasPaidInitialFee: boolean;
   /** Pending durumda admin onayı bekleyen kullanıcılar için true. */
   isPendingApproval: boolean;
+  /**
+   * Sisteme excel ile aktarılmış mevcut üye mi? (true → giriş aidatı muafiyeti)
+   */
+  isLegacyMember: boolean;
 }
 
 export const useDuesStatus = () => {
@@ -33,6 +37,7 @@ export const useDuesStatus = () => {
     daysSinceOverdue: 0,
     hasPaidInitialFee: true,
     isPendingApproval: false,
+    isLegacyMember: false,
   });
   const [loading, setLoading] = useState(true);
 
@@ -71,10 +76,15 @@ export const useDuesStatus = () => {
         .filter(payment => payment.payment_status === 'approved')
         .map(payment => payment.dues_year);
 
+      // Kullanıcı sisteme excel ile aktarılmış mevcut üye mi?
+      // (true → giriş aidatından muaf, doğrudan yıllık yenileme aidatı öder)
+      const isLegacyMember = (profile as any).is_legacy_member === true;
+
       // Kullanıcı daha önce GİRİŞ AİDATI ödemesi yapmış mı?
-      // 1) Onaylanmış herhangi bir ödemesi varsa, mevcut üye sayılır → yenileme aidatı (500 TL).
-      // 2) Hiç onaylanmış ödemesi yoksa, yeni üye sayılır → giriş aidatı (1000 TL).
-      const hasPaidInitialFee = paidYears.length > 0;
+      // 1) Eski üye (legacy)                       → giriş aidatı muafiyeti var, yenileme aidatı (500 TL).
+      // 2) Onaylanmış herhangi bir ödemesi varsa   → mevcut üye, yenileme aidatı (500 TL).
+      // 3) Hiç onaylanmış ödemesi yoksa            → yeni üye, giriş aidatı (1000 TL).
+      const hasPaidInitialFee = isLegacyMember || paidYears.length > 0;
 
       // Onboarding tamamlandı fakat admin henüz onaylamadıysa pending kabul edilir.
       const isPendingApproval =
@@ -141,6 +151,7 @@ export const useDuesStatus = () => {
         daysSinceOverdue,
         hasPaidInitialFee,
         isPendingApproval,
+        isLegacyMember,
       });
 
       // Eğer kullanıcı pasif duruma geçmişse, veritabanında güncelle

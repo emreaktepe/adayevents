@@ -56,6 +56,19 @@ export interface Alumni {
   kvkk_accepted?: boolean;
   terms_conditions_accepted?: boolean;
   privacy_policy_accepted?: boolean;
+  /**
+   * true → Sisteme excel ile aktarılmış mevcut üye. Giriş aidatından muaftır,
+   *        sadece yıllık aidat öder.
+   * false → Onboarding ile katılan yeni üye. İlk yıl giriş aidatı,
+   *         sonraki yıllar yıllık aidat öder.
+   */
+  is_legacy_member?: boolean;
+  /** DERBİS (Dernekler Bilgi Sistemi) kayıt durumu — yapıldı/yapılmadı. */
+  derbis_registered?: boolean;
+  /** DERBİS kaydının yapıldığı tarih. */
+  derbis_registered_at?: string | null;
+  /** DERBİS kaydı için admin notu (opsiyonel). */
+  derbis_notes?: string | null;
 }
 
 export interface Achievement {

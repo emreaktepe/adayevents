@@ -84,7 +84,7 @@ const PodcastsSection: React.FC<PodcastsSectionProps> = ({ podcasts }) => {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
             {visiblePodcasts.map((podcast) => (
               <Card key={podcast.id} hoverable className="h-full flex flex-col group overflow-hidden">
-                <div className="relative h-64 w-full">
+                <div className="relative aspect-video w-full overflow-hidden">
                   <img
                     src={podcast.coverImage || 'https://images.pexels.com/photos/7672236/pexels-photo-7672236.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&dpr=2'}
                     alt={podcast.title}

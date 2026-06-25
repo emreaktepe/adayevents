@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { getDerbisDeadlineInfo, getDerbisStatusLabel } from './derbis';
 
 export interface ExcelExportOptions {
   filename?: string;
@@ -68,26 +69,47 @@ export class ExcelExportService {
       ? `sistem_kullanicilari_${year}.xlsx`
       : `sistem_kullanicilari_${new Date().toISOString().split('T')[0]}.xlsx`;
 
-    const exportData = users.map(user => ({
-      'Üye ID': user.member_id || (user.id ? `BU-${new Date().getFullYear().toString().slice(-2)}${user.id.slice(-4).toUpperCase()}` : 'Yok'),
-      'Ad': user.first_name || '',
-      'Soyad': user.last_name || '',
-      'Email': user.email || '',
-      'Telefon': user.phone_number || '',
-      'Öğrenci No': user.student_number || '',
-      'Mezuniyet Yılı': user.graduation_year || '',
-      'Fakülte': user.faculty || '',
-      'Bölüm': user.department || '',
-      'Rol': user.role === 'alumni' ? 'Mezun' : user.role === 'admin' ? 'Yönetici' : user.role === 'moderator' ? 'Moderatör' : user.role || '',
-      'Durum': user.is_active ? 'Aktif' : 'Pasif',
-      'Kayıt Tarihi': user.created_at ? new Date(user.created_at).toLocaleDateString('tr-TR') : '',
-      'Son Giriş': user.last_sign_in_at ? new Date(user.last_sign_in_at).toLocaleDateString('tr-TR') : 'Hiç giriş yapmamış',
-      'Aidat Durumu': user.duesStatus ? this.getDuesStatusText(user.duesStatus) : 'Bilgi yok',
-      'Son Ödeme Tarihi': user.duesStatus?.lastPaymentDate ? new Date(user.duesStatus.lastPaymentDate).toLocaleDateString('tr-TR') : 'Hiç ödeme yapmamış',
-      'Toplam Borç': user.duesStatus?.totalOwed ? `${user.duesStatus.totalOwed} TL` : '0 TL',
-      'Gecikmiş Yıllar': user.duesStatus?.overdueYears?.length ? user.duesStatus.overdueYears.join(', ') : 'Yok',
-      'Ödenen Yıllar': user.duesStatus?.paidYears?.length ? user.duesStatus.paidYears.join(', ') : 'Yok',
-    }));
+    const exportData = users.map(user => {
+      // Hem doğrudan hem nested alumni alanlarını destekle (SystemUser/PendingAlumni map'leri farklı)
+      const alumni = user.alumni || user;
+      const derbisInfo = getDerbisDeadlineInfo({
+        is_legacy_member: alumni.is_legacy_member,
+        admin_approval_status: alumni.admin_approval_status,
+        admin_approval_date: alumni.admin_approval_date,
+        derbis_registered: alumni.derbis_registered,
+        derbis_registered_at: alumni.derbis_registered_at,
+      });
+
+      return {
+        'Üye ID': user.member_id || alumni.member_id || (user.id ? `BU-${new Date().getFullYear().toString().slice(-2)}${user.id.slice(-4).toUpperCase()}` : 'Yok'),
+        'Ad': user.first_name || alumni.first_name || '',
+        'Soyad': user.last_name || alumni.last_name || '',
+        'Email': user.email || '',
+        'Telefon': user.phone_number || '',
+        'Öğrenci No': user.student_number || '',
+        'Mezuniyet Yılı': user.graduation_year || alumni.graduation_year || '',
+        'Fakülte': user.faculty || alumni.faculty || '',
+        'Bölüm': user.department || alumni.department || '',
+        'Rol': user.role === 'alumni' ? 'Mezun' : user.role === 'admin' ? 'Yönetici' : user.role === 'moderator' ? 'Moderatör' : user.role || '',
+        'Üye Tipi': alumni.is_legacy_member ? 'Eski Üye' : 'Yeni Üye',
+        'Durum': user.is_active ? 'Aktif' : 'Pasif',
+        'Kayıt Tarihi': user.created_at ? new Date(user.created_at).toLocaleDateString('tr-TR') : '',
+        'Son Giriş': user.last_sign_in_at ? new Date(user.last_sign_in_at).toLocaleDateString('tr-TR') : 'Hiç giriş yapmamış',
+        'Aidat Durumu': user.duesStatus ? this.getDuesStatusText(user.duesStatus) : 'Bilgi yok',
+        'Son Ödeme Tarihi': user.duesStatus?.lastPaymentDate ? new Date(user.duesStatus.lastPaymentDate).toLocaleDateString('tr-TR') : 'Hiç ödeme yapmamış',
+        'Toplam Borç': user.duesStatus?.totalOwed ? `${user.duesStatus.totalOwed} TL` : '0 TL',
+        'Gecikmiş Yıllar': user.duesStatus?.overdueYears?.length ? user.duesStatus.overdueYears.join(', ') : 'Yok',
+        'Ödenen Yıllar': user.duesStatus?.paidYears?.length ? user.duesStatus.paidYears.join(', ') : 'Yok',
+        'DERBİS Durumu': derbisInfo.registered
+          ? 'Kayıtlı'
+          : derbisInfo.applicable
+            ? getDerbisStatusLabel(derbisInfo)
+            : 'Bekleniyor',
+        'DERBİS Kayıt Tarihi': alumni.derbis_registered_at ? new Date(alumni.derbis_registered_at).toLocaleDateString('tr-TR') : '',
+        'DERBİS Son Tarih': derbisInfo.deadline ? derbisInfo.deadline.toLocaleDateString('tr-TR') : '',
+        'DERBİS Kalan Gün': derbisInfo.daysRemaining ?? '',
+      };
+    });
 
     // Kolon genişliklerini özel ayarla
     const customOptions = {
@@ -126,6 +148,7 @@ export class ExcelExportService {
       'Fakülte': 20,
       'Bölüm': 25,
       'Rol': 10,
+      'Üye Tipi': 12,
       'Durum': 8,
       'Kayıt Tarihi': 12,
       'Son Giriş': 15,
@@ -134,6 +157,10 @@ export class ExcelExportService {
       'Toplam Borç': 12,
       'Gecikmiş Yıllar': 15,
       'Ödenen Yıllar': 15,
+      'DERBİS Durumu': 25,
+      'DERBİS Kayıt Tarihi': 18,
+      'DERBİS Son Tarih': 18,
+      'DERBİS Kalan Gün': 14,
     };
   }
 

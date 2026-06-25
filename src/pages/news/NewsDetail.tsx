@@ -7,6 +7,8 @@ import { tr } from 'date-fns/locale';
 import { ArrowLeft, Calendar, User, Tag, Eye } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import rehypeRaw from 'rehype-raw';
+import ShareMenu from '../../components/shared/ShareMenu';
+import { buildNewsShareText, getNewsShareUrl } from '../../utils/share';
 
 interface NewsArticle {
   id: string;
@@ -96,7 +98,7 @@ const NewsDetail: React.FC = () => {
       <div className="flex flex-col items-center justify-center min-h-screen bg-gray-50 text-center">
         <h2 className="text-2xl font-bold text-gray-800">Haber Bulunamadı</h2>
         <p className="mt-2 text-gray-600">Aradığınız haber mevcut değil veya kaldırılmış olabilir.</p>
-        <Link to="/news" className="mt-6 inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500">
+        <Link to="/news" className="mt-6 inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-primary hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary">
           <ArrowLeft className="mr-2 -ml-1 h-5 w-5" />
           Tüm Haberlere Geri Dön
         </Link>
@@ -108,14 +110,14 @@ const NewsDetail: React.FC = () => {
     <div className="bg-white font-sans">
       <div className="max-w-4xl mx-auto py-12 px-4 sm:px-6 lg:px-8">
         {/* Back Button */}
-        <Link to="/news" className="inline-flex items-center gap-2 text-blue-600 hover:text-blue-800 transition-colors mb-8 group">
+        <Link to="/news" className="inline-flex items-center gap-2 text-primary hover:text-primary-700 transition-colors mb-8 group">
           <ArrowLeft className="h-5 w-5 group-hover:-translate-x-1 transition-transform" />
           <span className="font-semibold">Tüm Haberler</span>
         </Link>
         
         {/* Article Header */}
         <header className="mb-8">
-          <p className="text-base font-semibold text-blue-600 uppercase tracking-wider">{article.category}</p>
+          <p className="text-base font-semibold text-primary uppercase tracking-wider">{article.category}</p>
           <h1 className="mt-2 text-4xl md:text-5xl font-extrabold text-gray-900 tracking-tight">
             {article.title}
           </h1>
@@ -134,6 +136,12 @@ const NewsDetail: React.FC = () => {
                 <Eye className="h-5 w-5" />
                 <span>{article.views + 1} Görüntülenme</span>
             </div>
+            <ShareMenu
+              title={article.title}
+              text={buildNewsShareText(article)}
+              url={getNewsShareUrl(article)}
+              buttonClassName="inline-flex items-center gap-2 px-3 py-1.5 text-sm font-medium text-gray-600 bg-gray-50 border border-gray-200 rounded-lg hover:bg-gray-100 hover:text-gray-800 transition-colors"
+            />
           </div>
         </header>
 
@@ -149,7 +157,7 @@ const NewsDetail: React.FC = () => {
         )}
 
         {/* Article Content */}
-        <article className="prose prose-lg max-w-none prose-blue prose-img:rounded-xl prose-img:shadow-md">
+        <article className="prose prose-lg max-w-none prose-headings:text-gray-900 prose-a:text-primary hover:prose-a:text-primary-700 prose-strong:text-gray-900 prose-img:rounded-xl prose-img:shadow-md">
             <ReactMarkdown rehypePlugins={[rehypeRaw]}>{article.content}</ReactMarkdown>
         </article>
 

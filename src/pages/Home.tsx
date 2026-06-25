@@ -111,9 +111,10 @@ const Home: React.FC = () => {
           event_registrations(*)
         `)
         .eq('status', 'published')
-        .gte('start_date', new Date().toISOString()) // Gelecekteki etkinlikler (start_date kullan)
-        .order('start_date', { ascending: true }) // start_date'e göre sırala
-        .limit(6); // Ana sayfa için sadece 6 etkinlik
+        .gte('start_date', new Date().toISOString())
+        .order('featured', { ascending: false })
+        .order('start_date', { ascending: true })
+        .limit(6);
 
       if (error) {
         console.error('❌ Error fetching filtered events:', error);
@@ -162,7 +163,10 @@ const Home: React.FC = () => {
           agenda: item.agenda || [],
           status: item.status as any,
           createdAt: new Date(item.created_at),
-          updatedAt: new Date(item.updated_at)
+          updatedAt: new Date(item.updated_at),
+          custom_fields: Array.isArray(item.custom_fields) ? item.custom_fields : [],
+          requires_receipt: !!item.requires_receipt,
+          allow_waitlist: item.allow_waitlist !== false,
         };
       });
       
