@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Mail, Phone, MapPin } from 'lucide-react';
+import { Mail } from 'lucide-react';
 import { FaLinkedin, FaYoutube, FaInstagram, FaSpotify } from 'react-icons/fa';
 import { FaXTwitter } from 'react-icons/fa6';
 
@@ -85,16 +85,6 @@ const Footer: React.FC = () => {
           <div>
             <h3 className="text-base font-bold text-[#E30613] mb-4">İletişim</h3>
             <ul className="space-y-3">
-              <li className="flex items-start">
-                <MapPin size={16} className="mr-2 mt-0.5 flex-shrink-0 text-[#E30613]" />
-                <span className="text-sm text-gray-600">
-                  Eski Silahtarağa Elektrik Santralı, Kazım Karabekir Cad. No: 2/13, 34060 Eyüpsultan, İstanbul
-                </span>
-              </li>
-              <li className="flex items-center">
-                <Phone size={16} className="mr-2 flex-shrink-0 text-[#E30613]" />
-                <span className="text-sm text-gray-600">+90 212 311 50 00</span>
-              </li>
               <li className="flex items-center">
                 <Mail size={16} className="mr-2 flex-shrink-0 text-[#E30613]" />
                 <a href="mailto:info@bilgimezun.com.tr" className="text-sm text-gray-600 hover:text-[#E30613] transition-colors">

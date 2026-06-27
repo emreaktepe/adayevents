@@ -1,6 +1,7 @@
 import React, { lazy, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './hooks/useAuth.jsx';
+import { NavigationVisibilityProvider } from './hooks/useNavigationVisibility';
 import Layout from './components/layout/Layout';
 import ErrorBoundary from './components/ErrorBoundary';
 
@@ -25,6 +26,11 @@ const Podcasts = lazy(() => import('./pages/Podcasts'));
 const AlumniDirectory = lazy(() => import('./pages/alumni/Directory'));
 const AlumniView = lazy(() => import('./pages/alumni/AlumniProfile'));
 const Events = lazy(() => import('./pages/Events'));
+const BilgiliMarkalar = lazy(() => import('./pages/brands/BilgiliMarkalar'));
+const BrandDetail = lazy(() => import('./pages/brands/BrandDetail'));
+const BrandApplication = lazy(() => import('./pages/brands/BrandApplication'));
+const BrandPopupApplication = lazy(() => import('./pages/brands/BrandPopupApplication'));
+const BilgiArsiv = lazy(() => import('./pages/archive/BilgiArsiv'));
 const Jobs = lazy(() => import('./pages/jobs/Jobs'));
 const News = lazy(() => import('./pages/news/News'));
 const NewsDetail = lazy(() => import('./pages/news/NewsDetail'));
@@ -74,6 +80,7 @@ function App() {
     <ErrorBoundary>
       <Router>
         <AuthProvider>
+          <NavigationVisibilityProvider>
           <Suspense fallback={<LoadingFallback />}>
             <Routes>
               <Route element={<Layout />}>
@@ -138,6 +145,23 @@ function App() {
               </ProtectedRoute>
             } />
             <Route path="events" element={<Events />} />
+            <Route path="bilgili-markalar" element={<BilgiliMarkalar />} />
+            <Route path="bilgi-arsiv" element={<BilgiArsiv />} />
+            <Route path="bilgili-markalar/basvur" element={
+              <ProtectedRoute>
+                <DuesProtectedRoute>
+                  <BrandApplication />
+                </DuesProtectedRoute>
+              </ProtectedRoute>
+            } />
+            <Route path="bilgili-markalar/pop-up-basvur" element={
+              <ProtectedRoute>
+                <DuesProtectedRoute>
+                  <BrandPopupApplication />
+                </DuesProtectedRoute>
+              </ProtectedRoute>
+            } />
+            <Route path="bilgili-markalar/:slug" element={<BrandDetail />} />
             <Route path="jobs" element={
               <ProtectedRoute>
                 <DuesProtectedRoute>
@@ -223,6 +247,7 @@ function App() {
               </Route>
             </Routes>
           </Suspense>
+          </NavigationVisibilityProvider>
         </AuthProvider>
       </Router>
     </ErrorBoundary>

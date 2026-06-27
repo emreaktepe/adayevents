@@ -123,7 +123,7 @@ function getRegistrationSteps(): Step[] {
   ];
 }
 
-const HANDBOOK_URL_DEFAULT = '/docs/Bilgi-Mezun-El-Kitabi.pdf';
+const HANDBOOK_URL_DEFAULT = '/kurumsal/mezun-el-kitabi';
 
 const RegistrationGuideModal: React.FC<RegistrationGuideModalProps> = ({
   isOpen,
@@ -408,8 +408,6 @@ const RegistrationGuideModal: React.FC<RegistrationGuideModalProps> = ({
               <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <a
                   href={handbookUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
                   className="group flex items-start gap-3 text-left p-4 rounded-xl border-2 border-gray-200 hover:border-primary hover:bg-primary-50/40 transition-all"
                 >
                   <span className="flex-shrink-0 w-11 h-11 rounded-lg bg-primary-50 group-hover:bg-primary-100 flex items-center justify-center transition-colors">
@@ -420,7 +418,7 @@ const RegistrationGuideModal: React.FC<RegistrationGuideModalProps> = ({
                       Mezun El Kitabı
                     </span>
                     <span className="block text-xs text-gray-600 mt-0.5">
-                      Tüm süreçleri detaylı PDF olarak okuyun
+                      Portal rehberini görsel olarak keşfedin
                     </span>
                   </span>
                 </a>

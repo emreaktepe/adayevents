@@ -11,15 +11,20 @@
   display: none;  /* Chrome, Safari, Opera */
 }
 
-/* Spotify embed scrollbar gizleme */
-.spotify-embed-container,
-.spotify-embed-container * {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
+/* Spotify embed — tam boyut, taşma yok */
+.spotify-embed-container {
+  height: 352px;
+  min-width: 0;
+  overflow: hidden;
+  line-height: 0;
 }
-.spotify-embed-container::-webkit-scrollbar,
-.spotify-embed-container *::-webkit-scrollbar {
-  display: none;
+.spotify-embed-container iframe {
+  display: block;
+  width: 100% !important;
+  height: 352px !important;
+  min-width: 240px;
+  max-width: 100%;
+  border: 0;
 }
 
 /* Responsive Design Utilities */

@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { DuesService } from '../../services/duesService';
-import { UserDuesStatus, DuesStatistics, PaymentStatus, DuesPaymentFilters } from '../../types/dues';
+import { UserDuesStatus, DuesStatistics, PaymentStatus, DuesPaymentFilters, PaymentMethod } from '../../types/dues';
+import AdminFilterBar, { AdminFilterField } from './AdminFilterBar';
 import { ExcelExportService } from '../../utils/excelExport';
 import { emailService } from '../../services/emailService';
 import { Card } from '../ui/Card';
@@ -57,10 +58,12 @@ const DuesManagement: React.FC = () => {
   const [success, setSuccess] = useState<string | null>(null);
   
   // Filters
-  const [filters, setFilters] = useState<DuesPaymentFilters>({});
   const [searchTerm, setSearchTerm] = useState('');
-  const [selectedYear, setSelectedYear] = useState<number>(new Date().getFullYear());
-  const [selectedStatus, setSelectedStatus] = useState<PaymentStatus | 'all'>('all');
+  const [selectedYear, setSelectedYear] = useState<number | 'all'>(new Date().getFullYear());
+  const [selectedStatus, setSelectedStatus] = useState<PaymentStatus | 'all' | 'not_paid'>('all');
+  const [paymentMethod, setPaymentMethod] = useState<'all' | PaymentMethod>('all');
+  const [memberType, setMemberType] = useState<'all' | 'legacy' | 'new'>('all');
+  const [datePeriod, setDatePeriod] = useState<'all' | 'month' | '30days'>('all');
 
   // Pagination
   const [page, setPage] = useState(1);
@@ -94,6 +97,8 @@ const DuesManagement: React.FC = () => {
     notes: ''
   });
 
+  const skipInitialFilterFetch = useRef(true);
+
   useEffect(() => {
     fetchData();
   }, []);
@@ -101,12 +106,16 @@ const DuesManagement: React.FC = () => {
   // Filtre değiştiğinde sayfayı 1'e döndür ve yeniden sorgula
   useEffect(() => {
     setPage(1);
-  }, [searchTerm, selectedYear, selectedStatus, pageSize]);
+  }, [searchTerm, selectedYear, selectedStatus, pageSize, paymentMethod, memberType, datePeriod]);
 
   // Sayfa veya filtre değişiminde server-side sorgu
   useEffect(() => {
+    if (skipInitialFilterFetch.current) {
+      skipInitialFilterFetch.current = false;
+      return;
+    }
     applyFilters();
-  }, [searchTerm, selectedYear, selectedStatus, page, pageSize]);
+  }, [searchTerm, selectedYear, selectedStatus, page, pageSize, paymentMethod, memberType, datePeriod]);
 
   // Yıl değişince status sayımlarını yenile
   useEffect(() => {
@@ -120,9 +129,23 @@ const DuesManagement: React.FC = () => {
       page,
       pageSize,
     };
-    if (selectedYear) filterParams.year = selectedYear;
+    if (selectedYear !== 'all' && Number.isFinite(selectedYear)) {
+      filterParams.year = selectedYear;
+    }
     if (selectedStatus !== 'all') filterParams.status = selectedStatus;
     if (searchTerm.trim()) filterParams.searchTerm = searchTerm.trim();
+    if (paymentMethod !== 'all') filterParams.paymentMethod = paymentMethod;
+    if (memberType !== 'all') filterParams.memberType = memberType;
+    if (datePeriod === 'month') {
+      const now = new Date();
+      filterParams.startDate = new Date(now.getFullYear(), now.getMonth(), 1)
+        .toISOString()
+        .split('T')[0];
+    } else if (datePeriod === '30days') {
+      const d = new Date();
+      d.setDate(d.getDate() - 30);
+      filterParams.startDate = d.toISOString().split('T')[0];
+    }
     return filterParams;
   };
 
@@ -136,7 +159,7 @@ const DuesManagement: React.FC = () => {
           .from('alumni')
           .select('id', { count: 'exact', head: true })
           .eq('admin_approval_status', 'approved'),
-        DuesService.getDuesStatusCounts(selectedYear),
+        DuesService.getDuesStatusCounts(selectedYear === 'all' ? undefined : selectedYear),
       ]);
       setDuesPayments(paymentsRes.rows);
       setTotalCount(paymentsRes.totalCount);
@@ -157,14 +180,17 @@ const DuesManagement: React.FC = () => {
       setDuesPayments(paymentsRes.rows);
       setTotalCount(paymentsRes.totalCount);
     } catch (error: any) {
-      console.error('Error applying filters:', error);
-      setError('Filtreleme sırasında hata oluştu.');
+      const detail = error?.message || error?.details || error?.hint || String(error);
+      console.error('Error applying filters:', detail, error);
+      setError(`Filtreleme sırasında hata oluştu: ${detail}`);
     }
   };
 
   const fetchStatusCounts = async () => {
     try {
-      const counts = await DuesService.getDuesStatusCounts(selectedYear);
+      const counts = await DuesService.getDuesStatusCounts(
+        selectedYear === 'all' ? undefined : selectedYear
+      );
       setStatusCounts(counts);
     } catch (error: any) {
       console.error('Error fetching status counts:', error);
@@ -388,22 +414,12 @@ const DuesManagement: React.FC = () => {
 
   const handleExportData = async () => {
     try {
-      const filterParams: DuesPaymentFilters = {};
-      
-      if (selectedYear) {
-        filterParams.year = selectedYear;
-      }
-      
-      if (selectedStatus !== 'all') {
-        filterParams.status = selectedStatus;
-      }
-      
-      if (searchTerm.trim()) {
-        filterParams.searchTerm = searchTerm.trim();
-      }
-
+      const { page: _p, pageSize: _ps, ...filterParams } = buildFilterParams();
       const exportData = await DuesService.getExportData(filterParams);
-      ExcelExportService.exportDuesPayments(exportData, selectedYear);
+      ExcelExportService.exportDuesPayments(
+        exportData,
+        selectedYear === 'all' ? undefined : selectedYear
+      );
       
       setSuccess('Veriler başarıyla Excel dosyasına aktarıldı.');
     } catch (error: any) {
@@ -559,9 +575,112 @@ const DuesManagement: React.FC = () => {
     );
   };
 
-  // Generate years for filter dropdown
   const currentYear = new Date().getFullYear();
   const years = Array.from({ length: 5 }, (_, i) => currentYear - i + 1);
+
+  const duesFilterFields: AdminFilterField[] = useMemo(
+    () => [
+      {
+        key: 'year',
+        label: 'Yıl',
+        primary: true,
+        options: [
+          { value: 'all', label: 'Tüm yıllar' },
+          ...years.map((y) => ({ value: String(y), label: String(y) })),
+        ],
+      },
+      {
+        key: 'status',
+        label: 'Durum',
+        primary: true,
+        options: [
+          { value: 'all', label: `Tüm durumlar (${statusCounts.total})` },
+          { value: 'pending', label: `Beklemede (${statusCounts.pending})` },
+          { value: 'approved', label: `Onaylandı (${statusCounts.approved})` },
+          { value: 'rejected', label: `Reddedildi (${statusCounts.rejected})` },
+          { value: 'not_paid', label: `Ödenmemiş (${statusCounts.not_paid})` },
+        ],
+      },
+      {
+        key: 'paymentMethod',
+        label: 'Ödeme yöntemi',
+        options: [
+          { value: 'all', label: 'Tüm yöntemler' },
+          { value: 'bank_transfer', label: 'Havale/EFT' },
+          { value: 'credit_card', label: 'Kredi kartı' },
+          { value: 'cash', label: 'Nakit' },
+          { value: 'check', label: 'Çek' },
+          { value: 'other', label: 'Diğer' },
+        ],
+      },
+      {
+        key: 'memberType',
+        label: 'Üye tipi',
+        options: [
+          { value: 'all', label: 'Tüm üyeler' },
+          { value: 'legacy', label: 'Eski üye' },
+          { value: 'new', label: 'Yeni üye' },
+        ],
+      },
+      {
+        key: 'datePeriod',
+        label: 'Ödeme tarihi',
+        options: [
+          { value: 'all', label: 'Tüm tarihler' },
+          { value: 'month', label: 'Bu ay' },
+          { value: '30days', label: 'Son 30 gün' },
+        ],
+      },
+    ],
+    [years, statusCounts]
+  );
+
+  const duesFilterValues = useMemo(
+    () => ({
+      year: selectedYear === 'all' ? 'all' : String(selectedYear),
+      status: selectedStatus,
+      paymentMethod,
+      memberType,
+      datePeriod,
+    }),
+    [selectedYear, selectedStatus, paymentMethod, memberType, datePeriod]
+  );
+
+  const handleDuesFilterChange = (key: string, value: string) => {
+    switch (key) {
+      case 'year':
+        if (value === 'all') {
+          setSelectedYear('all');
+        } else {
+          const y = Number(value);
+          setSelectedYear(Number.isFinite(y) ? y : 'all');
+        }
+        break;
+      case 'status':
+        setSelectedStatus(value as PaymentStatus | 'all' | 'not_paid');
+        break;
+      case 'paymentMethod':
+        setPaymentMethod(value as 'all' | PaymentMethod);
+        break;
+      case 'memberType':
+        setMemberType(value as 'all' | 'legacy' | 'new');
+        break;
+      case 'datePeriod':
+        setDatePeriod(value as 'all' | 'month' | '30days');
+        break;
+      default:
+        break;
+    }
+  };
+
+  const clearDuesFilters = () => {
+    setSearchTerm('');
+    setSelectedYear(currentYear);
+    setSelectedStatus('all');
+    setPaymentMethod('all');
+    setMemberType('all');
+    setDatePeriod('all');
+  };
 
   if (loading) {
     return (
@@ -705,50 +824,20 @@ const DuesManagement: React.FC = () => {
         })}
       </div>
 
-      {/* Filters */}
+      <AdminFilterBar
+        searchPlaceholder="Ad, soyad, email veya öğrenci no ile ara..."
+        searchValue={searchTerm}
+        onSearchChange={setSearchTerm}
+        fields={duesFilterFields}
+        values={duesFilterValues}
+        onFieldChange={handleDuesFilterChange}
+        onClearAll={clearDuesFilters}
+      />
+
       <Card className="p-4">
         <div className="flex flex-wrap items-center gap-4">
           <div className="flex items-center gap-2">
-            <Filter className="w-4 h-4 text-gray-400" />
-            <span className="text-sm font-medium text-gray-700">Filtreler:</span>
-          </div>
-          
-          <div className="flex items-center gap-2">
-            <label className="text-sm text-gray-600">Yıl:</label>
-            <select
-              value={selectedYear}
-              onChange={(e) => setSelectedYear(parseInt(e.target.value))}
-              className="border border-gray-300 rounded-md px-3 py-1 text-sm"
-            >
-              <option value="">Tüm Yıllar</option>
-              {years.map(year => (
-                <option key={year} value={year}>{year}</option>
-              ))}
-            </select>
-          </div>
-          
-          <div className="flex items-center gap-2">
-            <label className="text-sm text-gray-600">Durum:</label>
-            <select
-              value={selectedStatus}
-              onChange={(e) => setSelectedStatus(e.target.value as PaymentStatus | 'all')}
-              className="border border-gray-300 rounded-md px-3 py-1 text-sm"
-            >
-              <option value="all">Tüm Durumlar ({statusCounts.total})</option>
-              <option value="pending">Beklemede ({statusCounts.pending})</option>
-              <option value="approved">Onaylandı ({statusCounts.approved})</option>
-              <option value="rejected">Reddedildi ({statusCounts.rejected})</option>
-              <option value="not_paid">Ödenmemiş ({statusCounts.not_paid})</option>
-            </select>
-            {selectedStatus === 'rejected' && statusCounts.rejected === 0 && (
-              <span className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-0.5">
-                {selectedYear} yılında reddedilmiş kayıt bulunmuyor
-              </span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2">
-            <label className="text-sm text-gray-600">Sayfa Boyutu:</label>
+            <label className="text-sm text-gray-600">Sayfa boyutu:</label>
             <select
               value={pageSize}
               onChange={(e) => setPageSize(parseInt(e.target.value))}
@@ -760,17 +849,11 @@ const DuesManagement: React.FC = () => {
               <option value={200}>200</option>
             </select>
           </div>
-          
-          <div className="flex items-center gap-2 flex-1 max-w-md">
-            <Search className="w-4 h-4 text-gray-400" />
-            <input
-              type="text"
-              placeholder="Ad, soyad, email veya öğrenci no ile ara..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="flex-1 border border-gray-300 rounded-md px-3 py-1 text-sm"
-            />
-          </div>
+          {selectedStatus === 'rejected' && statusCounts.rejected === 0 && (
+            <span className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-0.5">
+              {selectedYear === 'all' ? 'Seçili yılda' : selectedYear} reddedilmiş kayıt bulunmuyor
+            </span>
+          )}
         </div>
       </Card>
 

@@ -1,5 +1,23 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import {
+  ensureOnboardingEducation,
+  saveEducationHistory,
+  saveJobHistory,
+  syncPrimaryToAlumni,
+  loadEducationHistory,
+  getPrimaryEducationRow,
+  isOnboardingEducationRecord,
+  BILGI_UNIVERSITY,
+  translateDegreeLabel,
+  type EducationHistoryItem,
+  type JobHistoryItem,
+  type AlumniEducationSource,
+} from '../../services/educationService';
+import { isTcNoAvailable, normalizeTcNo, TC_DUPLICATE_MESSAGE } from '../../services/tcNoService';
+import { userDeletionService } from '../../services/userDeletionService';
+import { useAuthStore } from '../../store/authStore';
+import type { UserDeletionRequest } from '../../types/userDeletion';
 import { supabase } from '../../lib/supabase';
 import { storageService } from '../../services/storageService';
 import { 
@@ -31,8 +49,11 @@ import {
   CreditCard,
   Hash,
   BadgeCheck,
-  UserCircle2
+  UserCircle2,
+  AlertTriangle,
+  Images
 } from 'lucide-react';
+import ArchiveUploadPanel from '../archive/ArchiveUploadPanel';
 
 // Mezun kütüphanesinden çıkış yapan kullanıcının tekrar görünür olabilmesi
 // için beklemesi gereken süre. Sık değişiklik yapılmasını önlemek için.
@@ -124,6 +145,7 @@ interface ProfileData {
   contact_info_visible: boolean;
   profile_photo_visible: boolean;
   phone_number_visible: boolean;
+  archive_visible_on_profile: boolean;
   email_notifications: boolean;
   sms_notifications: boolean;
   newsletter_subscription: boolean;
@@ -193,41 +215,65 @@ const parseReferenceIds = (raw: any): string[] => {
   return [];
 };
 
-interface EducationItem {
-  id?: string;
-  university: string;
-  faculty: string;
-  department: string;
-  degree: string;
-  start_year: number;
-  graduation_year: number;
-  location: string;
-  description: string;
+interface EducationItem extends EducationHistoryItem {}
+
+interface JobItem extends JobHistoryItem {}
+
+const buildFormSnapshot = (
+  profile: ProfileData,
+  education: EducationItem[],
+  jobs: JobItem[]
+): string => {
+  const {
+    email: _email,
+    member_id: _memberId,
+    faculty: _faculty,
+    department: _department,
+    degree: _degree,
+    graduation_year: _graduationYear,
+    profile_photo: _profilePhoto,
+    ...editableProfile
+  } = profile;
+
+  const normalizeEducation = (items: EducationItem[]) =>
+    items.map(({ id: _id, ...item }) => item);
+
+  const normalizeJobs = (items: JobItem[]) =>
+    items.map(({ id: _id, ...item }) => item);
+
+  return JSON.stringify({
+    profile: editableProfile,
+    education: normalizeEducation(education),
+    jobs: normalizeJobs(jobs),
+  });
+};
+
+interface ProfileEditProps {
+  embedded?: boolean;
+  initialSection?: 'personal' | 'education' | 'career' | 'social' | 'preferences' | 'archive';
 }
 
-interface JobItem {
-  id?: string;
-  title: string;
-  company: string;
-  department: string;
-  type: string;
-  status: string;
-  start_date: string;
-  end_date: string;
-  location: string;
-  description: string;
-}
-
-const ProfileEdit: React.FC = () => {
+const ProfileEdit: React.FC<ProfileEditProps> = ({
+  embedded = false,
+  initialSection = 'personal',
+}) => {
   const [searchParams] = useSearchParams();
+  const { userRole } = useAuthStore();
+  const [deletionRequest, setDeletionRequest] = useState<UserDeletionRequest | null>(null);
+  const [deletionReason, setDeletionReason] = useState('');
+  const [deletionLoading, setDeletionLoading] = useState(false);
+  const [deletionError, setDeletionError] = useState<string | null>(null);
+  const [deletionSuccess, setDeletionSuccess] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState(() => {
-    // Check for tab query parameter
     const tabParam = searchParams.get('tab');
-    if (tabParam === 'profile') return 'preferences'; // Directly go to preferences tab
-    return 'overview'; // Default to overview
+    if (tabParam === 'profile') return initialSection;
+    if (tabParam === 'education') return 'education';
+    if (tabParam === 'archive' || searchParams.get('section') === 'archive') return 'archive';
+    return initialSection;
   });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null);
   const [profileData, setProfileData] = useState<ProfileData>({
     first_name: '',
     last_name: '',
@@ -258,6 +304,7 @@ const ProfileEdit: React.FC = () => {
     contact_info_visible: false,
     profile_photo_visible: true,
     phone_number_visible: false,
+    archive_visible_on_profile: false,
     email_notifications: true,
     sms_notifications: false,
     newsletter_subscription: true,
@@ -273,6 +320,9 @@ const ProfileEdit: React.FC = () => {
   
   const [educationItems, setEducationItems] = useState<EducationItem[]>([]);
   const [jobItems, setJobItems] = useState<JobItem[]>([]);
+  const [initialEducationIds, setInitialEducationIds] = useState<string[]>([]);
+  const [initialJobIds, setInitialJobIds] = useState<string[]>([]);
+  const [onboardingEducationRef, setOnboardingEducationRef] = useState<AlumniEducationSource | null>(null);
   const [completionPercentage, setCompletionPercentage] = useState(0);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -285,18 +335,77 @@ const ProfileEdit: React.FC = () => {
   const directoryLockRemainingMs = getOptOutLockRemainingMs(directoryOptOutAt);
   const isDirectoryLocked = directoryLockRemainingMs > 0 && !initialDirectoryVisible;
 
+  const currentSnapshot = useMemo(
+    () => buildFormSnapshot(profileData, educationItems, jobItems),
+    [profileData, educationItems, jobItems]
+  );
+  const hasUnsavedChanges = savedSnapshot !== null && currentSnapshot !== savedSnapshot;
+
   const tabs = [
-    { id: 'overview', label: 'Genel Bakış', icon: User, color: 'blue' },
-    { id: 'personal', label: 'Profil Düzenle', icon: Edit3, color: 'green' },
-    { id: 'education', label: 'Eğitim Geçmişi', icon: GraduationCap, color: 'purple' },
-    { id: 'career', label: 'Kariyer', icon: Briefcase, color: 'orange' },
-    { id: 'social', label: 'Sosyal Medya', icon: Globe, color: 'blue' },
-    { id: 'preferences', label: 'Tercihler', icon: Settings, color: 'gray' }
-  ];
+    { id: 'personal', label: 'Kişisel Bilgiler', icon: User },
+    { id: 'education', label: 'Eğitim Geçmişi', icon: GraduationCap },
+    { id: 'career', label: 'Kariyer', icon: Briefcase },
+    { id: 'social', label: 'Sosyal Medya', icon: Globe },
+    { id: 'archive', label: 'Bilgi Arşiv', icon: Images },
+    { id: 'preferences', label: 'Tercihler', icon: Settings },
+  ] as const;
 
   useEffect(() => {
     loadProfileData();
+    loadDeletionRequest();
   }, []);
+
+  const loadDeletionRequest = async () => {
+    try {
+      const request = await userDeletionService.getMyDeletionRequest();
+      setDeletionRequest(request);
+    } catch {
+      /* tablo henüz migrate edilmemiş olabilir */
+    }
+  };
+
+  const handleCreateDeletionRequest = async () => {
+    const ok = window.confirm(
+      'Hesap silme talebi oluşturmak üzeresiniz.\n\n' +
+      'Talebiniz admin onayına gönderilecektir. Onay sonrası tüm kişisel verileriniz ' +
+      've sistem kayıtlarınız kalıcı olarak silinecektir.\n\n' +
+      'Bu işlem geri alınamaz. Devam etmek istiyor musunuz?'
+    );
+    if (!ok) return;
+
+    setDeletionLoading(true);
+    setDeletionError(null);
+    setDeletionSuccess(null);
+    try {
+      await userDeletionService.createDeletionRequest(deletionReason);
+      setDeletionSuccess('Silme talebiniz oluşturuldu. Admin onayı bekleniyor.');
+      setDeletionReason('');
+      await loadDeletionRequest();
+    } catch (err) {
+      setDeletionError(err instanceof Error ? err.message : 'Talep oluşturulamadı');
+    } finally {
+      setDeletionLoading(false);
+    }
+  };
+
+  const handleCancelDeletionRequest = async () => {
+    if (!deletionRequest) return;
+    const ok = window.confirm('Silme talebinizi iptal etmek istediğinize emin misiniz?');
+    if (!ok) return;
+
+    setDeletionLoading(true);
+    setDeletionError(null);
+    setDeletionSuccess(null);
+    try {
+      await userDeletionService.cancelDeletionRequest(deletionRequest.id);
+      setDeletionSuccess('Silme talebiniz iptal edildi.');
+      setDeletionRequest(null);
+    } catch (err) {
+      setDeletionError(err instanceof Error ? err.message : 'Talep iptal edilemedi');
+    } finally {
+      setDeletionLoading(false);
+    }
+  };
 
   const loadProfileData = async () => {
     try {
@@ -330,9 +439,20 @@ const ProfileEdit: React.FC = () => {
 
       if (alumniError) throw alumniError;
 
-      if (alumni) {
+      let loadedProfile: ProfileData | null = null;
+      let loadedEducation: EducationItem[] = [];
+      let loadedJobs: JobItem[] = [];
 
-        setProfileData({
+      if (alumni) {
+        setOnboardingEducationRef({
+          id: alumni.id,
+          faculty: alumni.faculty,
+          department: alumni.department,
+          degree: alumni.degree,
+          graduation_year: alumni.graduation_year,
+        });
+
+        loadedProfile = {
           first_name: alumni.first_name || '',
           last_name: alumni.last_name || '',
           maiden_name: alumni.maiden_name || '',
@@ -360,9 +480,9 @@ const ProfileEdit: React.FC = () => {
           youtube_url: alumni.youtube_url || '',
           alumni_directory_visible: commPrefs?.alumni_directory_visible || false,
           contact_info_visible: commPrefs?.contact_info_visible || false,
-          // (state for opt-out lock tracking is set below)
           profile_photo_visible: commPrefs?.profile_photo_visible ?? true,
           phone_number_visible: commPrefs?.phone_number_visible || false,
+          archive_visible_on_profile: commPrefs?.archive_visible_on_profile || false,
           email_notifications: commPrefs?.email_notifications ?? true,
           sms_notifications: commPrefs?.sms_notifications || false,
           newsletter_subscription: commPrefs?.newsletter_subscription ?? true,
@@ -374,7 +494,7 @@ const ProfileEdit: React.FC = () => {
           terms_conditions_accepted: commPrefs?.terms_conditions_accepted || false,
           privacy_policy_accepted: commPrefs?.privacy_policy_accepted || false,
           data_processing_consent: commPrefs?.data_processing_consent || false
-        });
+        };
 
         setDirectoryOptOutAt(commPrefs?.directory_opt_out_at ?? null);
         setInitialDirectoryVisible(commPrefs?.alumni_directory_visible === true);
@@ -382,25 +502,38 @@ const ProfileEdit: React.FC = () => {
         setCompletionPercentage(alumni.profile_completion_percentage || 30);
       }
 
-      // Eğitim geçmişini yükle
-      const { data: education, error: educationError } = await supabase
-        .from('alumni_education')
-        .select('*')
-        .eq('alumni_id', alumni.id)
-        .order('graduation_year', { ascending: false });
+      let education = await loadEducationHistory(alumni.id, {
+        id: alumni.id,
+        faculty: alumni.faculty,
+        department: alumni.department,
+        degree: alumni.degree,
+        graduation_year: alumni.graduation_year,
+      });
+      if (alumni.faculty || alumni.department || alumni.graduation_year) {
+        education = await ensureOnboardingEducation(alumni);
+      }
 
-      if (!educationError && education) {
-        setEducationItems(education.map(item => ({
-          id: item.id,
-          university: item.university || '',
-          faculty: item.faculty || '',
-          department: item.department || '',
-          degree: item.degree || '',
-          start_year: item.start_year || 2020,
-          graduation_year: item.graduation_year || 2024,
-          location: item.location || '',
-          description: item.description || ''
-        })));
+      loadedEducation = education;
+      setEducationItems(education);
+      setInitialEducationIds(education.map((item) => item.id).filter(Boolean) as string[]);
+
+      const primaryEducation = getPrimaryEducationRow(education, {
+        id: alumni.id,
+        faculty: alumni.faculty,
+        department: alumni.department,
+        degree: alumni.degree,
+        graduation_year: alumni.graduation_year,
+      });
+      if (primaryEducation && loadedProfile) {
+        loadedProfile = {
+          ...loadedProfile,
+          faculty: primaryEducation.faculty || loadedProfile.faculty,
+          department: primaryEducation.department || loadedProfile.department,
+          degree: primaryEducation.degree || loadedProfile.degree,
+          graduation_year: primaryEducation.graduation_year
+            ? String(primaryEducation.graduation_year)
+            : loadedProfile.graduation_year,
+        };
       }
 
       // İş geçmişini yükle
@@ -411,7 +544,7 @@ const ProfileEdit: React.FC = () => {
         .order('start_date', { ascending: false });
 
       if (!jobsError && jobs) {
-        setJobItems(jobs.map(item => ({
+        loadedJobs = jobs.map(item => ({
           id: item.id,
           title: item.title || '',
           company: item.company || '',
@@ -422,7 +555,14 @@ const ProfileEdit: React.FC = () => {
           end_date: item.end_date || '',
           location: item.location || '',
           description: item.description || ''
-        })));
+        }));
+        setJobItems(loadedJobs);
+        setInitialJobIds(loadedJobs.map((item) => item.id).filter(Boolean) as string[]);
+      }
+
+      if (loadedProfile) {
+        setProfileData(loadedProfile);
+        setSavedSnapshot(buildFormSnapshot(loadedProfile, loadedEducation, loadedJobs));
       }
 
     } catch (error) {
@@ -516,17 +656,10 @@ const ProfileEdit: React.FC = () => {
     completedFields += personalFields.filter(field => field && field.trim() !== '').length;
 
     // Eğitim alanları (onboardingde alınır)
-    const eduOnboardingFields = [
-      profileData.faculty, profileData.department, profileData.degree, profileData.graduation_year
-    ];
-    totalFields += eduOnboardingFields.length;
-    completedFields += eduOnboardingFields.filter(field => field && field.trim() !== '').length;
-
-    // Eğitim geçmişi (ek)
+    totalFields += 1;
     if (educationItems.length > 0) {
       completedFields += 1;
     }
-    totalFields += 1;
 
     // Kariyer (onboardingde alınan company/title ve eklenen iş kayıtları)
     if (profileData.current_job_company || profileData.current_job_title) {
@@ -580,6 +713,47 @@ const ProfileEdit: React.FC = () => {
 
       if (!alumniData) throw new Error('Alumni kaydı bulunamadı');
 
+      const normalizedTcNo = normalizeTcNo(profileData.tc_no);
+      if (normalizedTcNo.length !== 11) {
+        alert('TC Kimlik No 11 haneli olmalıdır.');
+        setSaving(false);
+        return;
+      }
+
+      const tcAvailable = await isTcNoAvailable(normalizedTcNo, user.id);
+      if (!tcAvailable) {
+        alert(TC_DUPLICATE_MESSAGE);
+        setSaving(false);
+        return;
+      }
+
+      const savedEducation = await saveEducationHistory(
+        alumniData.id,
+        educationItems,
+        initialEducationIds,
+        onboardingEducationRef
+      );
+      setEducationItems(savedEducation);
+      setInitialEducationIds(savedEducation.map((item) => item.id!).filter(Boolean));
+      await syncPrimaryToAlumni(user.id, savedEducation, onboardingEducationRef);
+
+      const savedJobs = await saveJobHistory(alumniData.id, jobItems, initialJobIds);
+      setJobItems(savedJobs);
+      setInitialJobIds(savedJobs.map((item) => item.id!).filter(Boolean));
+
+      const primaryEducation = getPrimaryEducationRow(savedEducation, onboardingEducationRef);
+      if (primaryEducation) {
+        setProfileData((prev) => ({
+          ...prev,
+          faculty: primaryEducation.faculty || '',
+          department: primaryEducation.department || '',
+          degree: primaryEducation.degree || '',
+          graduation_year: primaryEducation.graduation_year
+            ? String(primaryEducation.graduation_year)
+            : '',
+        }));
+      }
+
       // Görünürlük geçişine göre opt-out zamanını güncelle
       let nextDirectoryOptOutAt: string | null = directoryOptOutAt;
       if (initialDirectoryVisible && !profileData.alumni_directory_visible) {
@@ -595,6 +769,7 @@ const ProfileEdit: React.FC = () => {
       // burada ayirip duzgun formatta gonderiyoruz.
       const {
         alumni_directory_visible, contact_info_visible, profile_photo_visible, phone_number_visible,
+        archive_visible_on_profile,
         email_notifications, sms_notifications,
         newsletter_subscription, event_notifications, job_notifications, profile_public,
         marketing_communications, data_processing_consent, terms_conditions_accepted,
@@ -602,19 +777,20 @@ const ProfileEdit: React.FC = () => {
         email: _email, // auth'tan geliyor, alumni tablosunda kolon yok
         member_id: _memberId, // sistem atar, kullanici degistiremez
         current_job_company, current_job_title,
-        graduation_year: graduationYearStr,
+        faculty: _faculty,
+        department: _department,
+        degree: _degree,
+        graduation_year: _graduationYear,
         reference_member_ids,
         ...profileDataWithoutPrefs
       } = profileData;
 
-      const graduationYearNum = graduationYearStr ? parseInt(graduationYearStr, 10) : null;
-
       const alumniUpdatePayload: Record<string, any> = {
         ...profileDataWithoutPrefs,
+        tc_no: normalizedTcNo,
         current_job: (current_job_company || current_job_title)
           ? { company: current_job_company, title: current_job_title }
           : null,
-        graduation_year: graduationYearNum && !Number.isNaN(graduationYearNum) ? graduationYearNum : null,
         reference_member_ids: JSON.stringify((reference_member_ids || []).filter(Boolean)),
         profile_completion_percentage: calculateCompletionPercentage(),
         updated_at: new Date().toISOString()
@@ -667,6 +843,7 @@ const ProfileEdit: React.FC = () => {
         contact_info_visible: profileData.contact_info_visible,
         profile_photo_visible: profileData.profile_photo_visible,
         phone_number_visible: profileData.phone_number_visible,
+        archive_visible_on_profile: profileData.archive_visible_on_profile,
         email_notifications: profileData.email_notifications,
         sms_notifications: profileData.sms_notifications,
         newsletter_subscription: profileData.newsletter_subscription,
@@ -735,6 +912,19 @@ const ProfileEdit: React.FC = () => {
         detail: { completionPercentage: newPercentage } 
       }));
 
+      const updatedProfile = primaryEducation
+        ? {
+            ...profileData,
+            faculty: primaryEducation.faculty || profileData.faculty,
+            department: primaryEducation.department || profileData.department,
+            degree: primaryEducation.degree || profileData.degree,
+            graduation_year: primaryEducation.graduation_year
+              ? String(primaryEducation.graduation_year)
+              : profileData.graduation_year,
+          }
+        : profileData;
+      setSavedSnapshot(buildFormSnapshot(updatedProfile, savedEducation, savedJobs));
+
       alert('Profil başarıyla güncellendi!');
       
     } catch (error) {
@@ -751,8 +941,8 @@ const ProfileEdit: React.FC = () => {
       faculty: '',
       department: '',
       degree: 'bachelor',
-      start_year: 2020,
-      graduation_year: 2024,
+      start_year: new Date().getFullYear() - 4,
+      graduation_year: new Date().getFullYear(),
       location: '',
       description: ''
     }]);
@@ -804,103 +994,87 @@ const ProfileEdit: React.FC = () => {
   }
 
   return (
-    <div className="max-w-4xl mx-auto space-y-4 sm:space-y-6">
-      {/* Header */}
-      <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4 sm:p-6">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-          <div className="min-w-0 flex-1">
-            <h2 className="text-xl sm:text-2xl font-bold text-gray-900">Profil Yönetimi</h2>
-            <p className="text-gray-600 mt-1 text-sm sm:text-base">
-              Profilinizi güncelleyin ve bilgilerinizi yönetin
-            </p>
+    <div className={`${embedded ? '' : 'w-full'} space-y-4 sm:space-y-6 pb-24`} id="profile-edit-section">
+      <div className="rounded-xl border border-gray-200 bg-white shadow-sm">
+        <div className="flex flex-col gap-4 border-b border-gray-100 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <div>
+            <h2 className="text-lg font-semibold text-secondary-500 sm:text-xl">
+              {embedded ? 'Profilim' : 'Profil Yönetimi'}
+            </h2>
+            {!embedded && (
+              <p className="mt-1 text-sm text-gray-500">
+                Kişisel bilgilerinizi ve eğitim geçmişinizi buradan yönetin
+              </p>
+            )}
           </div>
-          <div className="flex flex-col gap-3 w-full lg:w-auto lg:max-w-md xl:max-w-none lg:items-end shrink-0">
-            <div className="w-full lg:w-auto">
-              <p className="text-sm text-gray-500">Profil Tamamlama</p>
-              <div className="flex items-center gap-2 mt-1">
-                <div className="flex-1 min-w-0 bg-gray-200 rounded-full h-2">
-                  <div
-                    className="bg-blue-600 h-2 rounded-full transition-all duration-300 max-w-full"
-                    style={{ width: `${completionPercentage}%` }}
-                  />
-                </div>
-                <span className="text-sm font-semibold text-blue-600 tabular-nums shrink-0">{completionPercentage}%</span>
+          <div className="w-full sm:w-48">
+            <p className="text-xs font-medium uppercase tracking-wide text-gray-400">Profil Tamamlama</p>
+            <div className="mt-1 flex items-center gap-2">
+              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-gray-100">
+                <div
+                  className="h-full rounded-full bg-primary-600 transition-all duration-300"
+                  style={{ width: `${completionPercentage}%` }}
+                />
               </div>
+              <span className="text-sm font-semibold tabular-nums text-primary-600">{completionPercentage}%</span>
             </div>
-            <button
-              onClick={handleSave}
-              disabled={saving}
-              className="w-full sm:w-auto sm:self-end lg:self-end bg-blue-600 text-white px-4 py-2.5 rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-2 touch-manipulation"
-            >
-              <Save className="w-4 h-4 shrink-0" />
-              {saving ? 'Kaydediliyor...' : 'Kaydet'}
-            </button>
           </div>
         </div>
-      </div>
 
-      {/* Tabs */}
-      <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
-        <div className="border-b border-gray-200">
-          <nav
-            className="flex overflow-x-auto gap-2 sm:gap-6 px-3 sm:px-6 pb-px snap-x snap-mandatory sm:snap-none [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-            aria-label="Tabs"
-          >
-            {tabs.map((tab) => {
-              const Icon = tab.icon;
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => setActiveTab(tab.id)}
-                  type="button"
-                  className={`py-4 px-2 sm:px-1 inline-flex items-center gap-2 shrink-0 snap-start whitespace-nowrap border-b-2 font-medium text-sm transition-colors touch-manipulation ${
-                    activeTab === tab.id
-                      ? 'border-blue-500 text-blue-600'
-                      : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
-                  }`}
-                >
-                  <Icon className="w-4 h-4 shrink-0" aria-hidden />
-                  {tab.label}
-                </button>
-              );
-            })}
-          </nav>
-        </div>
+        <div className="flex flex-col lg:flex-row">
+          <aside className="border-b border-gray-100 bg-gray-50/80 lg:w-56 lg:shrink-0 lg:border-b-0 lg:border-r">
+            <nav className="flex gap-1 overflow-x-auto p-3 lg:flex-col lg:overflow-visible">
+              {tabs.map((tab) => {
+                const Icon = tab.icon;
+                const isActive = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`inline-flex shrink-0 items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors lg:w-full ${
+                      isActive
+                        ? 'bg-white text-primary-600 shadow-sm ring-1 ring-primary-100'
+                        : 'text-gray-600 hover:bg-white/70 hover:text-gray-900'
+                    }`}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </nav>
+          </aside>
 
-        {/* Tab Content */}
-        <div className="p-4 sm:p-6">
-          {activeTab === 'overview' && (
-            <div className="space-y-6">
-              <div className="text-center pb-6 border-b border-gray-200">
-                {/* Profile Photo with Upload */}
-                <div className="relative w-32 h-32 mx-auto mb-4 group">
-                  <div className="w-32 h-32 bg-gray-200 rounded-full overflow-hidden border-4 border-white shadow-lg">
+          <div className="min-w-0 flex-1 p-4 sm:p-6">
+
+          {activeTab === 'personal' && (
+            <div className="space-y-8">
+              <div className="flex flex-col items-center gap-4 border-b border-gray-100 pb-6 sm:flex-row sm:items-start">
+                <div className="relative h-28 w-28 shrink-0 group">
+                  <div className="h-28 w-28 overflow-hidden rounded-full border-4 border-white bg-gray-200 shadow-lg">
                     {profileData.profile_photo ? (
-                      <img 
-                        src={profileData.profile_photo} 
-                        alt="Profile" 
-                        className="w-full h-full object-cover"
+                      <img
+                        src={profileData.profile_photo}
+                        alt="Profil"
+                        className="h-full w-full object-cover"
                       />
                     ) : (
-                      <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-gray-100 to-gray-200">
-                        <User className="w-12 h-12 text-gray-400" />
+                      <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-gray-100 to-gray-200">
+                        <User className="h-10 w-10 text-gray-400" />
                       </div>
                     )}
                   </div>
-                  
-                  {/* Upload Overlay */}
-                  <div 
-                    className="absolute inset-0 bg-black bg-opacity-50 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                  <div
+                    className="absolute inset-0 flex cursor-pointer items-center justify-center rounded-full bg-black/50 opacity-0 transition-opacity group-hover:opacity-100"
                     onClick={() => !uploadingPhoto && fileInputRef.current?.click()}
                   >
                     {uploadingPhoto ? (
-                      <Loader2 className="w-8 h-8 text-white animate-spin" />
+                      <Loader2 className="h-7 w-7 animate-spin text-white" />
                     ) : (
-                      <Camera className="w-8 h-8 text-white" />
+                      <Camera className="h-7 w-7 text-white" />
                     )}
                   </div>
-                  
-                  {/* Hidden File Input */}
                   <input
                     ref={fileInputRef}
                     type="file"
@@ -909,267 +1083,37 @@ const ProfileEdit: React.FC = () => {
                     className="hidden"
                   />
                 </div>
-                
-                {/* Photo Action Buttons */}
-                <div className="flex items-center justify-center gap-2 mb-4">
-                  <button
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={uploadingPhoto}
-                    className="inline-flex items-center px-3 py-1.5 text-sm font-medium text-blue-600 bg-blue-50 rounded-full hover:bg-blue-100 transition-colors disabled:opacity-50"
-                  >
-                    <Upload className="w-4 h-4 mr-1" />
-                    {uploadingPhoto ? 'Yükleniyor...' : 'Fotoğraf Yükle'}
-                  </button>
-                  {profileData.profile_photo && (
+                <div className="flex-1 text-center sm:text-left">
+                  <h3 className="text-xl font-semibold text-secondary-500">
+                    {profileData.first_name} {profileData.last_name}
+                  </h3>
+                  {profileData.member_id && (
+                    <p className="mt-1 text-sm text-gray-500">Üye No: {profileData.member_id}</p>
+                  )}
+                  <div className="mt-3 flex flex-wrap justify-center gap-2 sm:justify-start">
                     <button
-                      onClick={handleRemovePhoto}
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
                       disabled={uploadingPhoto}
-                      className="inline-flex items-center px-3 py-1.5 text-sm font-medium text-red-600 bg-red-50 rounded-full hover:bg-red-100 transition-colors disabled:opacity-50"
+                      className="inline-flex items-center rounded-full border border-primary-200 bg-primary-50 px-3 py-1.5 text-xs font-medium text-primary-700 hover:bg-primary-100"
                     >
-                      <X className="w-4 h-4 mr-1" />
-                      Kaldır
+                      <Upload className="mr-1 h-3.5 w-3.5" />
+                      Fotoğraf Yükle
                     </button>
-                  )}
-                </div>
-                <p className="text-xs text-gray-500 mb-4">JPG, PNG veya WebP (max 5MB)</p>
-                
-                <h3 className="text-xl font-semibold text-gray-900">
-                  {profileData.first_name} {profileData.last_name}
-                </h3>
-                {profileData.member_id && (
-                  <div className="mt-2 inline-flex items-center gap-2 px-3 py-1 bg-blue-50 border border-blue-200 rounded-full">
-                    <BadgeCheck className="w-4 h-4 text-blue-600" />
-                    <span className="text-xs font-semibold text-blue-700">
-                      Üye No: {profileData.member_id}
-                    </span>
-                  </div>
-                )}
-                <p className="text-gray-600 mt-3">{profileData.bio || 'Henüz biyografi eklenmemiş'}</p>
-              </div>
-
-              {/* Stats Cards */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-blue-600 text-sm font-medium">Eğitim Geçmişi</p>
-                      <p className="text-2xl font-bold text-blue-900">{educationItems.length}</p>
-                    </div>
-                    <GraduationCap className="w-6 h-6 text-blue-500" />
-                  </div>
-                </div>
-
-                <div className="bg-green-50 border border-green-200 rounded-lg p-4">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-green-600 text-sm font-medium">İş Deneyimi</p>
-                      <p className="text-2xl font-bold text-green-900">{jobItems.length}</p>
-                    </div>
-                    <Briefcase className="w-6 h-6 text-green-500" />
-                  </div>
-                </div>
-
-                <div className="bg-purple-50 border border-purple-200 rounded-lg p-4">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-purple-600 text-sm font-medium">Profil Tamamlama</p>
-                      <p className="text-2xl font-bold text-purple-900">{completionPercentage}%</p>
-                    </div>
-                    <Award className="w-6 h-6 text-purple-500" />
-                  </div>
-                </div>
-              </div>
-
-              {/* Kişisel Bilgiler (onboarding verisi) */}
-              <div className="bg-white border border-gray-200 rounded-lg p-5">
-                <div className="flex items-center gap-2 mb-4 pb-3 border-b border-gray-200">
-                  <UserCircle2 className="w-5 h-5 text-blue-600" />
-                  <h4 className="font-semibold text-gray-900">Kişisel Bilgiler</h4>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="flex items-start gap-3 text-sm">
-                    <Mail className="w-4 h-4 text-gray-400 mt-0.5 flex-shrink-0" />
-                    <div>
-                      <p className="text-xs text-gray-500">E-posta</p>
-                      <p className="text-gray-900 break-all">{profileData.email || 'E-posta bulunamadı'}</p>
-                    </div>
-                  </div>
-                  <div className="flex items-start gap-3 text-sm">
-                    <Phone className="w-4 h-4 text-gray-400 mt-0.5 flex-shrink-0" />
-                    <div>
-                      <p className="text-xs text-gray-500">Telefon</p>
-                      <p className="text-gray-900">{profileData.phone_number || 'Telefon eklenmemiş'}</p>
-                    </div>
-                  </div>
-                  <div className="flex items-start gap-3 text-sm">
-                    <Calendar className="w-4 h-4 text-gray-400 mt-0.5 flex-shrink-0" />
-                    <div>
-                      <p className="text-xs text-gray-500">Doğum Tarihi</p>
-                      <p className="text-gray-900">{formatTRDate(profileData.birth_date) || 'Doğum tarihi eklenmemiş'}</p>
-                    </div>
-                  </div>
-                  <div className="flex items-start gap-3 text-sm">
-                    <User className="w-4 h-4 text-gray-400 mt-0.5 flex-shrink-0" />
-                    <div>
-                      <p className="text-xs text-gray-500">Cinsiyet</p>
-                      <p className="text-gray-900">{translateGender(profileData.gender) || 'Belirtilmemiş'}</p>
-                    </div>
-                  </div>
-                  <div className="flex items-start gap-3 text-sm">
-                    <MapPin className="w-4 h-4 text-gray-400 mt-0.5 flex-shrink-0" />
-                    <div>
-                      <p className="text-xs text-gray-500">Uyruk</p>
-                      <p className="text-gray-900">{profileData.nationality || 'Uyruk eklenmemiş'}</p>
-                    </div>
-                  </div>
-                  <div className="flex items-start gap-3 text-sm">
-                    <CreditCard className="w-4 h-4 text-gray-400 mt-0.5 flex-shrink-0" />
-                    <div>
-                      <p className="text-xs text-gray-500">TC Kimlik No</p>
-                      <p className="text-gray-900 font-mono">
-                        {maskTcNo(profileData.tc_no) || 'TC No eklenmemiş'}
-                      </p>
-                    </div>
-                  </div>
-                  {profileData.maiden_name && (
-                    <div className="flex items-start gap-3 text-sm md:col-span-2">
-                      <User className="w-4 h-4 text-gray-400 mt-0.5 flex-shrink-0" />
-                      <div>
-                        <p className="text-xs text-gray-500">Mezuniyet Soyadı</p>
-                        <p className="text-gray-900">{profileData.maiden_name}</p>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Eğitim Bilgileri (onboarding verisi) */}
-              <div className="bg-white border border-gray-200 rounded-lg p-5">
-                <div className="flex items-center gap-2 mb-4 pb-3 border-b border-gray-200">
-                  <GraduationCap className="w-5 h-5 text-purple-600" />
-                  <h4 className="font-semibold text-gray-900">Eğitim Bilgileri</h4>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="flex items-start gap-3 text-sm">
-                    <Building className="w-4 h-4 text-gray-400 mt-0.5 flex-shrink-0" />
-                    <div>
-                      <p className="text-xs text-gray-500">Fakülte / Enstitü</p>
-                      <p className="text-gray-900">{profileData.faculty || 'Belirtilmemiş'}</p>
-                    </div>
-                  </div>
-                  <div className="flex items-start gap-3 text-sm">
-                    <GraduationCap className="w-4 h-4 text-gray-400 mt-0.5 flex-shrink-0" />
-                    <div>
-                      <p className="text-xs text-gray-500">Bölüm</p>
-                      <p className="text-gray-900">{profileData.department || 'Belirtilmemiş'}</p>
-                    </div>
-                  </div>
-                  <div className="flex items-start gap-3 text-sm">
-                    <Award className="w-4 h-4 text-gray-400 mt-0.5 flex-shrink-0" />
-                    <div>
-                      <p className="text-xs text-gray-500">Derece</p>
-                      <p className="text-gray-900">{translateDegree(profileData.degree) || 'Belirtilmemiş'}</p>
-                    </div>
-                  </div>
-                  <div className="flex items-start gap-3 text-sm">
-                    <Calendar className="w-4 h-4 text-gray-400 mt-0.5 flex-shrink-0" />
-                    <div>
-                      <p className="text-xs text-gray-500">Mezuniyet Yılı</p>
-                      <p className="text-gray-900">{profileData.graduation_year || 'Belirtilmemiş'}</p>
-                    </div>
-                  </div>
-                  {profileData.student_number && (
-                    <div className="flex items-start gap-3 text-sm md:col-span-2">
-                      <Hash className="w-4 h-4 text-gray-400 mt-0.5 flex-shrink-0" />
-                      <div>
-                        <p className="text-xs text-gray-500">Öğrenci Numarası</p>
-                        <p className="text-gray-900">{profileData.student_number}</p>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* İş Bilgileri (onboarding + profil düzenleme) */}
-              <div className="bg-white border border-gray-200 rounded-lg p-5">
-                <div className="flex items-center gap-2 mb-4 pb-3 border-b border-gray-200">
-                  <Briefcase className="w-5 h-5 text-green-600" />
-                  <h4 className="font-semibold text-gray-900">Güncel İş Bilgileri</h4>
-                </div>
-                {(profileData.current_job_company || profileData.current_job_title) ? (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="flex items-start gap-3 text-sm">
-                      <Briefcase className="w-4 h-4 text-gray-400 mt-0.5 flex-shrink-0" />
-                      <div>
-                        <p className="text-xs text-gray-500">Pozisyon</p>
-                        <p className="text-gray-900">{profileData.current_job_title || 'Belirtilmemiş'}</p>
-                      </div>
-                    </div>
-                    <div className="flex items-start gap-3 text-sm">
-                      <Building className="w-4 h-4 text-gray-400 mt-0.5 flex-shrink-0" />
-                      <div>
-                        <p className="text-xs text-gray-500">Şirket</p>
-                        <p className="text-gray-900">{profileData.current_job_company || 'Belirtilmemiş'}</p>
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <p className="text-sm text-gray-500 italic">Güncel iş bilgisi eklenmemiş.</p>
-                )}
-              </div>
-
-              {/* Referanslar (onboarding verisi) */}
-              {profileData.reference_member_ids.length > 0 && (
-                <div className="bg-white border border-gray-200 rounded-lg p-5">
-                  <div className="flex items-center gap-2 mb-4 pb-3 border-b border-gray-200">
-                    <Users className="w-5 h-5 text-indigo-600" />
-                    <h4 className="font-semibold text-gray-900">Referans Üyeler</h4>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {profileData.reference_member_ids.map((refId, idx) => (
-                      <span
-                        key={idx}
-                        className="inline-flex items-center gap-1 px-3 py-1 bg-indigo-50 border border-indigo-200 text-indigo-800 text-xs font-mono rounded-full"
+                    {profileData.profile_photo && (
+                      <button
+                        type="button"
+                        onClick={handleRemovePhoto}
+                        disabled={uploadingPhoto}
+                        className="inline-flex items-center rounded-full border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-100"
                       >
-                        <Hash className="w-3 h-3" />
-                        {refId}
-                      </span>
-                    ))}
+                        Kaldır
+                      </button>
+                    )}
                   </div>
                 </div>
-              )}
-
-              {/* Sosyal Medya */}
-              <div className="bg-white border border-gray-200 rounded-lg p-5">
-                <div className="flex items-center gap-2 mb-4 pb-3 border-b border-gray-200">
-                  <Globe className="w-5 h-5 text-sky-600" />
-                  <h4 className="font-semibold text-gray-900">Sosyal Medya</h4>
-                </div>
-                <div className="space-y-3">
-                    {profileData.linkedin_url && (
-                      <div className="flex items-center gap-3 text-sm">
-                        <LinkIcon className="w-4 h-4 text-gray-400" />
-                        <a href={profileData.linkedin_url} target="_blank" rel="noopener noreferrer" 
-                           className="text-blue-600 hover:underline">LinkedIn</a>
-                      </div>
-                    )}
-                    {profileData.website && (
-                      <div className="flex items-center gap-3 text-sm">
-                        <Globe className="w-4 h-4 text-gray-400" />
-                        <a href={profileData.website} target="_blank" rel="noopener noreferrer" 
-                           className="text-blue-600 hover:underline">Website</a>
-                      </div>
-                    )}
-                    {!profileData.linkedin_url && !profileData.website && (
-                      <p className="text-sm text-gray-500">Sosyal medya linkleri eklenmemiş</p>
-                    )}
-                </div>
               </div>
-            </div>
-          )}
 
-          {activeTab === 'personal' && (
-            <div className="space-y-8">
               {/* Readonly sistem alanları */}
               {(profileData.member_id || profileData.email) && (
                 <div className="bg-gray-50 border border-gray-200 rounded-lg p-4">
@@ -1302,72 +1246,20 @@ const ProfileEdit: React.FC = () => {
                 </div>
               </div>
 
-              {/* Eğitim Bilgileri (onboarding ile alındı, düzenlenebilir) */}
               <div>
-                <h3 className="text-lg font-semibold text-gray-900 mb-4">Eğitim Bilgileri</h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Fakülte / Enstitü</label>
-                    <input
-                      type="text"
-                      value={profileData.faculty}
-                      onChange={(e) => setProfileData({...profileData, faculty: e.target.value})}
-                      placeholder="Örn: Mühendislik ve Doğa Bilimleri Fakültesi"
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Bölüm</label>
-                    <input
-                      type="text"
-                      value={profileData.department}
-                      onChange={(e) => setProfileData({...profileData, department: e.target.value})}
-                      placeholder="Örn: Bilgisayar Mühendisliği"
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Derece</label>
-                    <select
-                      value={profileData.degree}
-                      onChange={(e) => setProfileData({...profileData, degree: e.target.value})}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                    >
-                      <option value="">Seçiniz</option>
-                      <option value="bachelor">Lisans</option>
-                      <option value="master">Yüksek Lisans</option>
-                      <option value="phd">Doktora</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Mezuniyet Yılı</label>
-                    <input
-                      type="number"
-                      value={profileData.graduation_year}
-                      onChange={(e) => setProfileData({...profileData, graduation_year: e.target.value})}
-                      min={1950}
-                      max={new Date().getFullYear()}
-                      placeholder="Örn: 2020"
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                    />
-                  </div>
-
-                  <div className="md:col-span-2">
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                      Öğrenci Numarası <span className="text-xs font-normal text-gray-500">(opsiyonel)</span>
-                    </label>
-                    <input
-                      type="text"
-                      value={profileData.student_number}
-                      onChange={(e) => setProfileData({...profileData, student_number: e.target.value})}
-                      placeholder="Varsa okul öğrenci numaranız"
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                    />
-                  </div>
-                </div>
+                <label className="mb-2 block text-sm font-medium text-gray-700">
+                  Öğrenci Numarası <span className="text-xs font-normal text-gray-500">(opsiyonel)</span>
+                </label>
+                <input
+                  type="text"
+                  value={profileData.student_number}
+                  onChange={(e) => setProfileData({ ...profileData, student_number: e.target.value })}
+                  placeholder="Varsa okul öğrenci numaranız"
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-transparent focus:ring-2 focus:ring-primary-500"
+                />
+                <p className="mt-2 text-xs text-gray-500">
+                  Mezuniyet bilgilerinizi Eğitim Geçmişi bölümünden düzenleyin.
+                </p>
               </div>
 
               {/* Güncel İş Bilgileri */}
@@ -1403,35 +1295,58 @@ const ProfileEdit: React.FC = () => {
 
           {activeTab === 'education' && (
             <div className="space-y-6">
-              <div className="flex items-center justify-between">
-                <h3 className="text-lg font-semibold text-gray-900">Eğitim Geçmişi</h3>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h3 className="text-lg font-semibold text-secondary-500">Eğitim Geçmişi</h3>
+                  <p className="mt-1 text-sm text-gray-500">
+                    Bilgi Üniversitesi mezuniyetiniz otomatik eklenir; ek derecelerinizi buradan ekleyin.
+                  </p>
+                </div>
                 <button
+                  type="button"
                   onClick={handleEducationAdd}
-                  className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors flex items-center gap-2"
+                  className="inline-flex items-center gap-2 rounded-full bg-primary-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-primary-700"
                 >
-                  <Plus className="w-4 h-4" />
+                  <Plus className="h-4 w-4" />
                   Eğitim Ekle
                 </button>
               </div>
 
               {educationItems.length === 0 ? (
-                <div className="text-center py-8 text-gray-500">
-                  <GraduationCap className="w-12 h-12 mx-auto mb-4 text-gray-300" />
-                  <p>Henüz eğitim geçmişi eklenmemiş</p>
-                  <p className="text-sm">Eğitim bilgilerinizi ekleyerek profilinizi güçlendirin</p>
+                <div className="rounded-xl border border-dashed border-gray-200 py-10 text-center text-gray-500">
+                  <GraduationCap className="mx-auto mb-4 h-12 w-12 text-gray-300" />
+                  <p className="font-medium text-gray-700">Henüz eğitim kaydı yok</p>
+                  <p className="mx-auto mt-2 max-w-md text-sm">
+                    Bilgi Üniversitesi mezuniyetiniz otomatik eklenir; ek derecelerinizi buradan ekleyin.
+                  </p>
                 </div>
               ) : (
                 <div className="space-y-4">
-                  {educationItems.map((item, index) => (
-                    <div key={index} className="border border-gray-200 rounded-lg p-4">
-                      <div className="flex items-center justify-between mb-4">
-                        <h4 className="font-medium text-gray-900">Eğitim #{index + 1}</h4>
+                  {educationItems.map((item, index) => {
+                    const isOnboardingRecord = onboardingEducationRef
+                      ? isOnboardingEducationRecord(item, onboardingEducationRef)
+                      : item.description === 'Başvuru kaydı';
+
+                    return (
+                    <div key={item.id || index} className="rounded-lg border border-gray-200 p-4">
+                      <div className="mb-4 flex items-center justify-between gap-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h4 className="font-medium text-gray-900">Eğitim #{index + 1}</h4>
+                          {isOnboardingRecord && (
+                            <span className="rounded-full bg-primary-50 px-2.5 py-0.5 text-xs font-medium text-primary-700 ring-1 ring-primary-100">
+                              Başvuru kaydı
+                            </span>
+                          )}
+                        </div>
+                        {!isOnboardingRecord && (
                         <button
+                          type="button"
                           onClick={() => handleEducationDelete(index)}
-                          className="text-red-600 hover:text-red-800 transition-colors"
+                          className="text-red-600 transition-colors hover:text-red-800"
                         >
-                          <Trash2 className="w-4 h-4" />
+                          <Trash2 className="h-4 w-4" />
                         </button>
+                        )}
                       </div>
                       
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1439,9 +1354,15 @@ const ProfileEdit: React.FC = () => {
                           <label className="block text-sm font-medium text-gray-700 mb-1">Üniversite</label>
                           <input
                             type="text"
-                            value={item.university}
+                            value={isOnboardingRecord ? (item.university || BILGI_UNIVERSITY) : item.university}
+                            readOnly={isOnboardingRecord}
+                            placeholder={isOnboardingRecord ? undefined : 'Üniversite adı'}
                             onChange={(e) => handleEducationUpdate(index, 'university', e.target.value)}
-                            className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                            className={`w-full px-3 py-2 border rounded-lg focus:ring-2 focus:border-transparent ${
+                              isOnboardingRecord
+                                ? 'border-gray-200 bg-gray-50 text-gray-700'
+                                : 'border-gray-300 focus:ring-blue-500'
+                            }`}
                           />
                         </div>
 
@@ -1520,7 +1441,8 @@ const ProfileEdit: React.FC = () => {
                         />
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1728,6 +1650,8 @@ const ProfileEdit: React.FC = () => {
             </div>
           )}
 
+          {activeTab === 'archive' && <ArchiveUploadPanel />}
+
           {activeTab === 'preferences' && (
             <div className="space-y-6">
               <h3 className="text-lg font-semibold text-gray-900">İletişim ve Gizlilik Tercihleri</h3>
@@ -1854,6 +1778,23 @@ const ProfileEdit: React.FC = () => {
                   </div>
                 )}
 
+                {/* İletişim Bilgileri Görünürlüğü */}
+                <div className="flex items-center justify-between p-4 border border-teal-200 rounded-lg bg-teal-50">
+                  <div className="flex items-center gap-3">
+                    <Mail className="w-5 h-5 text-teal-500" />
+                    <div>
+                      <h4 className="font-medium text-gray-900">İletişim Bilgilerimi Göster</h4>
+                      <p className="text-sm text-gray-500">E-posta iletişimini mezun kütüphanesinde diğer mezunlara göster</p>
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={profileData.contact_info_visible}
+                    onChange={(e) => setProfileData({...profileData, contact_info_visible: e.target.checked})}
+                    className="h-4 w-4 text-teal-600 rounded border-gray-300 focus:ring-teal-500"
+                  />
+                </div>
+
                 {/* Profil Fotoğrafı Görünürlüğü */}
                 <div className="flex items-center justify-between p-4 border border-blue-200 rounded-lg bg-blue-50">
                   <div className="flex items-center gap-3">
@@ -1887,9 +1828,179 @@ const ProfileEdit: React.FC = () => {
                     className="h-4 w-4 text-purple-600 rounded border-gray-300 focus:ring-purple-500"
                   />
                 </div>
+
+                {/* Bilgi Arşiv profil görünürlüğü */}
+                <div className="flex items-center justify-between p-4 border border-rose-200 rounded-lg bg-rose-50">
+                  <div className="flex items-center gap-3">
+                    <Images className="w-5 h-5 text-rose-500" />
+                    <div>
+                      <h4 className="font-medium text-gray-900">Bilgi Arşivimi Profilimde Göster</h4>
+                      <p className="text-sm text-gray-500">Onaylanan arşiv fotoğraflarını profil sayfanızda sergileyin</p>
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={profileData.archive_visible_on_profile}
+                    onChange={(e) => setProfileData({...profileData, archive_visible_on_profile: e.target.checked})}
+                    className="h-4 w-4 text-rose-600 rounded border-gray-300 focus:ring-rose-500"
+                  />
+                </div>
+              </div>
+
+              {/* Hesap Silme */}
+              <div className="mt-8 pt-6 border-t border-gray-200">
+                <h4 className="text-lg font-semibold text-gray-900 mb-2 flex items-center gap-2">
+                  <Trash2 className="w-5 h-5 text-red-500" />
+                  Hesap Silme
+                </h4>
+
+                {userRole === 'admin' || userRole === 'moderator' ? (
+                  <p className="text-sm text-gray-600">
+                    Yönetici hesapları için self-servis hesap silme talebi kullanılamaz.
+                    Destek için dernek yönetimi ile iletişime geçin.
+                  </p>
+                ) : (
+                  <div className="space-y-4">
+                    <div className="p-4 bg-red-50 border border-red-200 rounded-lg text-sm text-red-800">
+                      <div className="flex gap-2">
+                        <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                        <p>
+                          KVKK kapsamında hesabınızın silinmesini talep edebilirsiniz. Admin onayı
+                          sonrası profiliniz, başvuru belgeleriniz, aidat kayıtlarınız ve diğer
+                          tüm sistem verileriniz kalıcı olarak silinir. Bu işlem geri alınamaz.
+                        </p>
+                      </div>
+                    </div>
+
+                    {deletionError && (
+                      <div className="p-3 bg-red-50 border border-red-200 rounded-md text-sm text-red-700">
+                        {deletionError}
+                      </div>
+                    )}
+                    {deletionSuccess && (
+                      <div className="p-3 bg-green-50 border border-green-200 rounded-md text-sm text-green-700">
+                        {deletionSuccess}
+                      </div>
+                    )}
+
+                    {deletionRequest?.status === 'pending' ? (
+                      <div className="p-4 bg-amber-50 border border-amber-200 rounded-lg space-y-3">
+                        <p className="text-sm text-amber-900 font-medium">
+                          Silme talebiniz inceleniyor. Hesabınız şu an aktif durumdadır.
+                        </p>
+                        <p className="text-xs text-amber-800">
+                          Talep tarihi: {new Date(deletionRequest.requested_at).toLocaleString('tr-TR')}
+                        </p>
+                        {deletionRequest.reason && (
+                          <p className="text-sm text-amber-800">
+                            Sebep: {deletionRequest.reason}
+                          </p>
+                        )}
+                        <button
+                          type="button"
+                          onClick={handleCancelDeletionRequest}
+                          disabled={deletionLoading}
+                          className="text-sm text-amber-900 underline hover:text-amber-700 disabled:opacity-50"
+                        >
+                          {deletionLoading ? 'İşleniyor...' : 'Talebi İptal Et'}
+                        </button>
+                      </div>
+                    ) : deletionRequest?.status === 'rejected' ? (
+                      <div className="p-4 bg-gray-50 border border-gray-200 rounded-lg space-y-3">
+                        <p className="text-sm text-gray-800 font-medium">
+                          Son silme talebiniz reddedildi.
+                        </p>
+                        {deletionRequest.admin_notes && (
+                          <p className="text-sm text-gray-600">
+                            Gerekçe: {deletionRequest.admin_notes}
+                          </p>
+                        )}
+                        <div>
+                          <label className="block text-sm font-medium text-gray-700 mb-1">
+                            Sebep (opsiyonel)
+                          </label>
+                          <textarea
+                            value={deletionReason}
+                            onChange={(e) => setDeletionReason(e.target.value)}
+                            rows={2}
+                            placeholder="Silme talebinizin sebebini yazabilirsiniz..."
+                            className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-red-500"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleCreateDeletionRequest}
+                          disabled={deletionLoading}
+                          className="px-4 py-2 bg-red-600 text-white text-sm font-medium rounded-lg hover:bg-red-700 disabled:opacity-50"
+                        >
+                          {deletionLoading ? 'Gönderiliyor...' : 'Yeni Silme Talebi Oluştur'}
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        <div>
+                          <label className="block text-sm font-medium text-gray-700 mb-1">
+                            Sebep (opsiyonel)
+                          </label>
+                          <textarea
+                            value={deletionReason}
+                            onChange={(e) => setDeletionReason(e.target.value)}
+                            rows={2}
+                            placeholder="Silme talebinizin sebebini yazabilirsiniz..."
+                            className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-red-500"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleCreateDeletionRequest}
+                          disabled={deletionLoading}
+                          className="px-4 py-2 bg-red-600 text-white text-sm font-medium rounded-lg hover:bg-red-700 disabled:opacity-50"
+                        >
+                          {deletionLoading ? 'Gönderiliyor...' : 'Silme Talebi Oluştur'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           )}
+        </div>
+        </div>
+      </div>
+
+      <div
+        className={`fixed inset-x-0 bottom-0 z-40 border-t bg-white/95 shadow-[0_-8px_24px_-8px_rgba(0,0,0,0.08)] backdrop-blur-sm transition-all duration-300 ${
+          hasUnsavedChanges ? 'border-amber-200/80 bg-amber-50/95' : 'border-gray-200/80'
+        }`}
+      >
+        <div className={`mx-auto flex max-w-7xl items-center gap-3 px-4 py-3 sm:px-6 ${hasUnsavedChanges ? 'justify-between' : 'justify-end'}`}>
+          <div className="min-w-0 flex-1">
+            {hasUnsavedChanges && (
+              <p className="flex items-center gap-2 text-sm text-amber-800/90">
+                <span className="relative flex h-2 w-2 shrink-0">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-60" />
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-amber-500" />
+                </span>
+                <span className="truncate">
+                  Kaydedilmemiş değişiklikler var — lütfen kaydetmeyi unutmayın
+                </span>
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={saving}
+            className={`inline-flex shrink-0 items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold text-white transition-all disabled:opacity-50 ${
+              hasUnsavedChanges
+                ? 'bg-primary-600 shadow-md ring-2 ring-primary-200 hover:bg-primary-700'
+                : 'bg-primary-600 hover:bg-primary-700'
+            }`}
+          >
+            <Save className="h-4 w-4 shrink-0" />
+            {saving ? 'Kaydediliyor...' : 'Kaydet'}
+          </button>
         </div>
       </div>
     </div>

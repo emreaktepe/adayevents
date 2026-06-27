@@ -181,6 +181,7 @@ export interface CommunicationPreference {
   contact_info_visible: boolean;
   profile_photo_visible: boolean;
   phone_number_visible: boolean;
+  archive_visible_on_profile: boolean;
   profile_public: boolean;
   marketing_communications: boolean;
   data_processing_consent: boolean;

@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import { Briefcase, MapPin, Clock, Building } from 'lucide-react';
 import { Card, CardContent } from '../ui/Card';
 import Button from '../ui/Button';
+import HomeSectionHeading from './HomeSectionHeading';
+import HomeSectionMoreButton from './HomeSectionMoreButton';
 import Badge from '../ui/Badge';
 import { formatDate } from '../../lib/utils';
 import { JobPosting, WorkType } from '../../types';
@@ -22,12 +24,7 @@ const JobsSection: React.FC<JobsSectionProps> = ({ jobs }) => {
   return (
     <section className="py-16 bg-gray-50">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="text-center mb-12">
-          <h2 className="text-3xl font-bold text-gray-900">Kariyer Fırsatları</h2>
-          <p className="mt-4 text-lg text-gray-600 max-w-3xl mx-auto">
-            Mezunlarımıza özel iş ve staj fırsatları. Kariyerinizde bir sonraki adımı atmak için göz atın.
-          </p>
-        </div>
+        <HomeSectionHeading title="Kariyer Fırsatları" variant="jobs" />
         
         <div className="space-y-6">
           {jobs.slice(0, 4).map((job) => (
@@ -113,11 +110,7 @@ const JobsSection: React.FC<JobsSectionProps> = ({ jobs }) => {
         </div>
         
         <div className="mt-12 text-center">
-          <Link to="/jobs">
-            <Button variant="outline" size="lg">
-              Tüm İş İlanlarını Gör
-            </Button>
-          </Link>
+          <HomeSectionMoreButton to="/jobs">Tüm İş İlanlarını Gör</HomeSectionMoreButton>
         </div>
       </div>
     </section>

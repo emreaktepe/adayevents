@@ -1,6 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../../lib/supabase';
 import { useAuthStore } from '../../store/authStore';
+import {
+  batchFetchAlumniByUserIds,
+  batchFetchJobsByIds,
+  batchFetchUsersByIds,
+} from '../../utils/adminEnrichment';
 import { 
   Briefcase, 
   Eye, 
@@ -94,214 +99,174 @@ const JobManagement: React.FC = () => {
     pending_applications: 0
   });
   const [loading, setLoading] = useState(true);
+  const [applicationsLoading, setApplicationsLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [jobsPage, setJobsPage] = useState(0);
+  const [jobsTotalCount, setJobsTotalCount] = useState(0);
+  const [applicationsPage, setApplicationsPage] = useState(0);
+  const [applicationsTotalCount, setApplicationsTotalCount] = useState(0);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const JOB_PAGE_SIZE = 25;
+  const APP_PAGE_SIZE = 25;
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(searchTerm), 350);
+    return () => clearTimeout(timer);
+  }, [searchTerm]);
+
+  useEffect(() => {
+    setJobsPage(0);
+  }, [debouncedSearch, statusFilter, activeTab]);
+
   useEffect(() => {
     if (user) {
-      fetchJobPostings();
-      fetchApplications();
       fetchStats();
     }
   }, [user]);
 
+  useEffect(() => {
+    if (user && (activeTab === 'pending' || activeTab === 'active')) {
+      fetchJobPostings();
+    }
+  }, [user, activeTab, jobsPage, debouncedSearch, statusFilter]);
+
+  useEffect(() => {
+    if (user && activeTab === 'applications') {
+      fetchApplications(applicationsPage);
+    }
+  }, [user, activeTab, applicationsPage]);
+
+  const JOB_COLUMNS =
+    'id, title, company, description, location, work_type, experience_level, salary_min, salary_max, currency, status, featured, application_count, view_count, created_at, application_deadline, application_email, posted_by';
+
+  const resolveJobStatus = (): string | undefined => {
+    if (statusFilter !== 'all') return statusFilter;
+    if (activeTab === 'pending') return 'pending_approval';
+    if (activeTab === 'active') return 'active';
+    return undefined;
+  };
+
   const fetchJobPostings = async () => {
     try {
       setError(null);
-      
-      const { data, error } = await supabase
+      setLoading(true);
+
+      const status = resolveJobStatus();
+      let query = supabase
         .from('job_postings')
-        .select('*')
+        .select(JOB_COLUMNS, { count: 'exact' })
         .order('created_at', { ascending: false });
 
+      if (status) {
+        query = query.eq('status', status);
+      }
+
+      const term = debouncedSearch.trim();
+      if (term) {
+        query = query.or(`title.ilike.%${term.replace(/[,()]/g, '')}%,company.ilike.%${term.replace(/[,()]/g, '')}%`);
+      }
+
+      const from = jobsPage * JOB_PAGE_SIZE;
+      const { data, error, count } = await query.range(from, from + JOB_PAGE_SIZE - 1);
+
       if (error) {
-        console.error('❌ Job postings error:', error);
         setError(`Job postings error: ${error.message}`);
         throw error;
       }
-      
-      // Fetch user and alumni info separately to avoid relationship conflicts
-      const enrichedData = await Promise.all((data || []).map(async (job) => {
-        let userInfo = null;
-        let alumniInfo = null;
-        
-        if (job.posted_by) {
-          try {
-            // Get user info with proper error handling
-            const { data: userData, error: userError } = await supabase
-              .from('users')
-              .select('email')
-              .eq('id', job.posted_by)
-              .maybeSingle();
-            
-            if (userError) {
-              console.warn('🔍 User query error for job:', job.id, userError);
-            } else if (userData) {
-              userInfo = userData;
-              
-              // Get alumni info
-              const { data: alumniData, error: alumniError } = await supabase
-                .from('alumni')
-                .select('first_name, last_name, member_id')
-                .eq('user_id', job.posted_by)
-                .maybeSingle();
-              
-              if (alumniError) {
-                console.warn('🔍 Alumni query error for job:', job.id, alumniError);
-              } else if (alumniData) {
-                alumniInfo = alumniData;
-              }
-            }
-          } catch (error) {
-            console.warn('🔍 Error fetching user data for job:', job.id, error);
-          }
-        }
-        
-        return {
-          ...job,
-          users: userInfo,
-          alumni: alumniInfo
-        };
+
+      setJobsTotalCount(count || 0);
+
+      const postedByIds = (data || []).map((job) => job.posted_by).filter(Boolean) as string[];
+      const [usersMap, alumniMap] = await Promise.all([
+        batchFetchUsersByIds(postedByIds),
+        batchFetchAlumniByUserIds(postedByIds),
+      ]);
+
+      const enrichedData = (data || []).map((job) => ({
+        ...job,
+        users: job.posted_by ? usersMap.get(job.posted_by) || null : null,
+        alumni: job.posted_by ? alumniMap.get(job.posted_by) || null : null,
       }));
-      
+
       setJobPostings(enrichedData);
     } catch (error) {
-      console.error('❌ Error fetching job postings:', error);
+      console.error('Error fetching job postings:', error);
       setError(`Fetch error: ${error instanceof Error ? error.message : 'Unknown error'}`);
     } finally {
       setLoading(false);
     }
   };
 
-  const fetchApplications = async () => {
+  const fetchApplications = async (page = 0) => {
     try {
-      
-      const { data, error } = await supabase
+      setApplicationsLoading(true);
+      const from = page * APP_PAGE_SIZE;
+      const { data, error, count } = await supabase
         .from('job_applications')
-        .select('*')
-        .order('applied_at', { ascending: false });
+        .select('id, job_id, user_id, cover_letter, contact_email, contact_phone, status, applied_at', { count: 'exact' })
+        .order('applied_at', { ascending: false })
+        .range(from, from + APP_PAGE_SIZE - 1);
 
-      if (error) {
-        console.error('❌ Job applications error:', error);
-        throw error;
-      }
-      
-      // Fetch related info separately
-      const enrichedData = await Promise.all((data || []).map(async (app) => {
-        let jobInfo = null;
-        let userInfo = null;
-        let alumniInfo = null;
-        
-        // Get job info
-        if (app.job_id) {
-          try {
-            const { data: jobData, error: jobError } = await supabase
-              .from('job_postings')
-              .select('title, company')
-              .eq('id', app.job_id)
-              .maybeSingle();
-            
-            if (jobError) {
-              console.warn('🔍 Job query error for application:', app.id, jobError);
-            } else if (jobData) {
-              jobInfo = jobData;
-            }
-          } catch (error) {
-            console.warn('🔍 Error fetching job data for application:', app.id, error);
-          }
-        }
-        
-        // Get user info
-        if (app.user_id) {
-          try {
-            const { data: userData, error: userError } = await supabase
-              .from('users')
-              .select('email')
-              .eq('id', app.user_id)
-              .maybeSingle();
-            
-            if (userError) {
-              console.warn('🔍 User query error for application:', app.id, userError);
-            } else if (userData) {
-              userInfo = userData;
-              
-              // Get alumni info
-              const { data: alumniData, error: alumniError } = await supabase
-                .from('alumni')
-                .select('first_name, last_name, member_id')
-                .eq('user_id', app.user_id)
-                .maybeSingle();
-              
-              if (alumniError) {
-                console.warn('🔍 Alumni query error for application:', app.id, alumniError);
-              } else if (alumniData) {
-                alumniInfo = alumniData;
-              }
-            }
-          } catch (error) {
-            console.warn('🔍 Error fetching user data for application:', app.id, error);
-          }
-        }
-        
-        return {
-          ...app,
-          job_postings: jobInfo,
-          users: userInfo,
-          alumni: alumniInfo
-        };
+      if (error) throw error;
+
+      setApplicationsTotalCount(count || 0);
+
+      const jobIds = (data || []).map((app) => app.job_id).filter(Boolean) as string[];
+      const userIds = (data || []).map((app) => app.user_id).filter(Boolean) as string[];
+
+      const [jobsMap, usersMap, alumniMap] = await Promise.all([
+        batchFetchJobsByIds(jobIds),
+        batchFetchUsersByIds(userIds),
+        batchFetchAlumniByUserIds(userIds),
+      ]);
+
+      const enrichedData = (data || []).map((app) => ({
+        ...app,
+        job_postings: app.job_id ? jobsMap.get(app.job_id) || null : null,
+        users: app.user_id ? usersMap.get(app.user_id) || null : null,
+        alumni: app.user_id ? alumniMap.get(app.user_id) || null : null,
       }));
-      
+
       setApplications(enrichedData);
     } catch (error) {
-      console.error('❌ Error fetching applications:', error);
+      console.error('Error fetching applications:', error);
+    } finally {
+      setApplicationsLoading(false);
     }
   };
 
   const fetchStats = async () => {
     try {
-      
-      const { count: totalJobs } = await supabase
-        .from('job_postings')
-        .select('*', { count: 'exact', head: true });
+      const [
+        { count: totalJobs },
+        { count: pendingJobs },
+        { count: activeJobs },
+        { count: rejectedJobs },
+        { count: totalApplications },
+        { count: pendingApplications },
+      ] = await Promise.all([
+        supabase.from('job_postings').select('id', { count: 'exact', head: true }),
+        supabase.from('job_postings').select('id', { count: 'exact', head: true }).eq('status', 'pending_approval'),
+        supabase.from('job_postings').select('id', { count: 'exact', head: true }).eq('status', 'active'),
+        supabase.from('job_postings').select('id', { count: 'exact', head: true }).eq('status', 'rejected'),
+        supabase.from('job_applications').select('id', { count: 'exact', head: true }),
+        supabase.from('job_applications').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
+      ]);
 
-      const { count: pendingJobs } = await supabase
-        .from('job_postings')
-        .select('*', { count: 'exact', head: true })
-        .eq('status', 'pending_approval');
-
-      const { count: activeJobs } = await supabase
-        .from('job_postings')
-        .select('*', { count: 'exact', head: true })
-        .eq('status', 'active');
-
-      const { count: rejectedJobs } = await supabase
-        .from('job_postings')
-        .select('*', { count: 'exact', head: true })
-        .eq('status', 'rejected');
-
-      const { count: totalApplications } = await supabase
-        .from('job_applications')
-        .select('*', { count: 'exact', head: true });
-
-      const { count: pendingApplications } = await supabase
-        .from('job_applications')
-        .select('*', { count: 'exact', head: true })
-        .eq('status', 'pending');
-
-      const statsData = {
+      setStats({
         total_jobs: totalJobs || 0,
         pending_jobs: pendingJobs || 0,
         active_jobs: activeJobs || 0,
         rejected_jobs: rejectedJobs || 0,
         total_applications: totalApplications || 0,
-        pending_applications: pendingApplications || 0
-      };
-
-      setStats(statsData);
+        pending_applications: pendingApplications || 0,
+      });
     } catch (error) {
-      console.error('❌ Error fetching stats:', error);
+      console.error('Error fetching stats:', error);
     }
   };
 
@@ -309,21 +274,20 @@ const JobManagement: React.FC = () => {
     setActionLoading(jobId);
     try {
       const newStatus = action === 'approve' ? 'active' : 'rejected';
-      
+
       const { error } = await supabase
         .from('job_postings')
-        .update({ 
+        .update({
           status: newStatus,
           admin_approved_by: user?.id,
-          admin_approved_at: new Date().toISOString()
+          admin_approved_at: new Date().toISOString(),
         })
         .eq('id', jobId);
 
       if (error) throw error;
 
-      await fetchJobPostings();
-      await fetchStats();
-      
+      await Promise.all([fetchJobPostings(), fetchStats()]);
+
       alert(`İş ilanı ${action === 'approve' ? 'onaylandı' : 'reddedildi'}!`);
     } catch (error) {
       console.error('Error updating job status:', error);
@@ -381,30 +345,18 @@ const JobManagement: React.FC = () => {
     }
   };
 
-  const filteredJobs = jobPostings.filter(job => {
-    const matchesSearch = searchTerm === '' || 
-      job.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      job.company.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      job.alumni?.first_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      job.alumni?.last_name?.toLowerCase().includes(searchTerm.toLowerCase());
-    
-    const matchesStatus = statusFilter === 'all' || job.status === statusFilter;
-    
-    return matchesSearch && matchesStatus;
+  const filteredJobs = jobPostings.filter((job) => {
+    if (!debouncedSearch.trim()) return true;
+    const term = debouncedSearch.toLowerCase();
+    return (
+      job.alumni?.first_name?.toLowerCase().includes(term) ||
+      job.alumni?.last_name?.toLowerCase().includes(term)
+    );
   });
 
-  const getTabJobs = (tab: string) => {
-    switch (tab) {
-      case 'pending':
-        return filteredJobs.filter(job => job.status === 'pending_approval');
-      case 'active':
-        return filteredJobs.filter(job => job.status === 'active');
-      default:
-        return filteredJobs;
-    }
-  };
+  const tabJobs = filteredJobs;
 
-  if (loading) {
+  if (loading && (activeTab === 'pending' || activeTab === 'active')) {
     return (
       <div className="flex justify-center items-center h-64">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
@@ -426,8 +378,8 @@ const JobManagement: React.FC = () => {
             setLoading(true);
             setError(null);
             fetchJobPostings();
-            fetchApplications();
             fetchStats();
+            if (activeTab === 'applications') fetchApplications(applicationsPage);
           }}
           className="px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600"
         >
@@ -553,7 +505,7 @@ const JobManagement: React.FC = () => {
 
               {/* Job Listings */}
               <div className="space-y-4">
-                {getTabJobs(activeTab).map((job) => (
+                {tabJobs.map((job) => (
                   <div key={job.id} className="border border-gray-200 rounded-lg p-6 hover:shadow-md transition-shadow">
                     <div className="flex justify-between items-start">
                       <div className="flex-1">
@@ -632,7 +584,7 @@ const JobManagement: React.FC = () => {
                   </div>
                 ))}
 
-                {getTabJobs(activeTab).length === 0 && (
+                {tabJobs.length === 0 && (
                   <div className="text-center py-12">
                     <Briefcase className="w-12 h-12 text-gray-400 mx-auto mb-4" />
                     <h3 className="text-lg font-medium text-gray-900 mb-2">
@@ -647,13 +599,44 @@ const JobManagement: React.FC = () => {
                   </div>
                 )}
               </div>
+
+              {jobsTotalCount > JOB_PAGE_SIZE && (
+                <div className="flex items-center justify-between pt-4 border-t border-gray-200">
+                  <span className="text-sm text-gray-600">
+                    {jobsPage * JOB_PAGE_SIZE + 1}–{Math.min((jobsPage + 1) * JOB_PAGE_SIZE, jobsTotalCount)} / {jobsTotalCount}
+                  </span>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={jobsPage === 0}
+                      onClick={() => setJobsPage((p) => Math.max(0, p - 1))}
+                      className="px-3 py-1.5 text-sm border border-gray-300 rounded-lg disabled:opacity-50 hover:bg-gray-50"
+                    >
+                      Önceki
+                    </button>
+                    <button
+                      type="button"
+                      disabled={(jobsPage + 1) * JOB_PAGE_SIZE >= jobsTotalCount}
+                      onClick={() => setJobsPage((p) => p + 1)}
+                      className="px-3 py-1.5 text-sm border border-gray-300 rounded-lg disabled:opacity-50 hover:bg-gray-50"
+                    >
+                      Sonraki
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
           {activeTab === 'applications' && (
             <div className="space-y-6">
+              {applicationsLoading ? (
+                <div className="flex justify-center items-center h-32">
+                  <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+                </div>
+              ) : (
               <div className="space-y-4">
-                {applications.slice(0, 10).map((application) => (
+                {applications.map((application) => (
                   <div key={application.id} className="border border-gray-200 rounded-lg p-6">
                     <div className="flex justify-between items-start">
                       <div className="flex-1">
@@ -702,6 +685,33 @@ const JobManagement: React.FC = () => {
                   </div>
                 )}
               </div>
+              )}
+
+              {applicationsTotalCount > APP_PAGE_SIZE && (
+                <div className="flex items-center justify-between pt-4 border-t border-gray-200">
+                  <span className="text-sm text-gray-600">
+                    {applicationsPage * APP_PAGE_SIZE + 1}–{Math.min((applicationsPage + 1) * APP_PAGE_SIZE, applicationsTotalCount)} / {applicationsTotalCount}
+                  </span>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={applicationsPage === 0}
+                      onClick={() => setApplicationsPage((p) => Math.max(0, p - 1))}
+                      className="px-3 py-1.5 text-sm border border-gray-300 rounded-lg disabled:opacity-50 hover:bg-gray-50"
+                    >
+                      Önceki
+                    </button>
+                    <button
+                      type="button"
+                      disabled={(applicationsPage + 1) * APP_PAGE_SIZE >= applicationsTotalCount}
+                      onClick={() => setApplicationsPage((p) => p + 1)}
+                      className="px-3 py-1.5 text-sm border border-gray-300 rounded-lg disabled:opacity-50 hover:bg-gray-50"
+                    >
+                      Sonraki
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

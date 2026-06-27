@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabaseClient';
 import LegalTextModal from './LegalTextModal';
 import { KVKKText, TermsAndConditionsText, PrivacyPolicyText } from './LegalTexts';
@@ -12,6 +12,9 @@ import {
   type MembershipFormData
 } from '../../services/pdfFormService';
 import { DuesService } from '../../services/duesService';
+import { ensureOnboardingEducation } from '../../services/educationService';
+import { isTcNoAvailable, TC_DUPLICATE_MESSAGE, TC_DUPLICATE_HINT } from '../../services/tcNoService';
+import { useAuthStore } from '../../store/authStore';
 
 interface FormData {
   firstName: string;
@@ -41,6 +44,116 @@ interface FormData {
   membershipForm: File | null;
   diplomaDocument: File | null;
 }
+
+type AlumniRow = Record<string, unknown>;
+
+const parseReferenceMemberIds = (raw: unknown): string[] => {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw.map(String).filter(Boolean);
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        return Array.isArray(parsed) ? parsed.map(String).filter(Boolean) : [];
+      } catch {
+        const matches = trimmed.match(/['"]([^'"]+)['"]/g);
+        if (matches) return matches.map((m) => m.replace(/['"]/g, ''));
+      }
+    }
+    return trimmed.split(',').map((id) => id.trim()).filter(Boolean);
+  }
+  return [];
+};
+
+const mapAlumniToFormData = (alumni: AlumniRow): FormData => {
+  const currentJob = (alumni.current_job as { company?: string; title?: string } | null) ?? {};
+  const refs = parseReferenceMemberIds(alumni.reference_member_ids);
+
+  return {
+    firstName: String(alumni.first_name || ''),
+    lastName: String(alumni.last_name || ''),
+    phoneNumber: String(alumni.phone_number || ''),
+    birthDate: alumni.birth_date ? String(alumni.birth_date).slice(0, 10) : '',
+    birthPlace: String(alumni.birth_place || ''),
+    graduationSurname: String(alumni.graduation_surname || alumni.last_name || ''),
+    homeAddress: String(alumni.home_address || ''),
+    homeCityDistrict: String(alumni.home_city_district || ''),
+    gender: String(alumni.gender || ''),
+    nationality: String(alumni.nationality || 'Türkiye'),
+    tcNo: String(alumni.tc_no || ''),
+    company: String(currentJob.company || ''),
+    jobTitle: String(currentJob.title || ''),
+    faculty: String(alumni.faculty || ''),
+    degree: String(alumni.degree || ''),
+    department: String(alumni.department || ''),
+    graduationYear: alumni.graduation_year ? String(alumni.graduation_year) : '',
+    referenceMemberIDs: refs.length > 0 ? refs : [''],
+    kvkkAccepted: false,
+    termsConditionsAccepted: false,
+    privacyPolicyAccepted: false,
+    membershipDuesAccepted: false,
+    membershipForm: null,
+    diplomaDocument: null,
+  };
+};
+
+async function fetchExistingAlumni(userId: string) {
+  const { data, error } = await supabase
+    .from('alumni')
+    .select('*')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (error) throw error;
+  return data;
+}
+
+const buildAlumniUpdatePayload = (
+  formData: FormData,
+  existingProfile: AlumniRow,
+  isResubmittingRejected: boolean
+) => {
+  const payload: Record<string, unknown> = {
+    first_name: formData.firstName,
+    last_name: formData.lastName,
+    phone_number: formData.phoneNumber,
+    birth_date: formData.birthDate,
+    gender: formData.gender,
+    nationality: formData.nationality,
+    tc_no: formData.tcNo,
+    current_job: {
+      company: formData.company,
+      title: formData.jobTitle,
+    },
+    faculty: formData.faculty,
+    degree: formData.degree,
+    department: formData.department,
+    graduation_year: parseInt(formData.graduationYear, 10),
+    reference_member_ids: JSON.stringify(formData.referenceMemberIDs.filter((ref) => ref.trim())),
+    onboarding_status: 'completed',
+    onboarding_completed_at: new Date().toISOString(),
+    kvkk_accepted: formData.kvkkAccepted,
+    terms_conditions_accepted: formData.termsConditionsAccepted,
+    privacy_policy_accepted: formData.privacyPolicyAccepted,
+    updated_at: new Date().toISOString(),
+  };
+
+  if (isResubmittingRejected) {
+    payload.admin_approval_status = 'pending';
+    payload.membership_status = 'pending';
+    payload.rejection_reason = null;
+    payload.admin_approval_date = null;
+    payload.approved_by = null;
+  } else {
+    payload.admin_approval_status = existingProfile.admin_approval_status;
+  }
+
+  return payload;
+};
 
 // Helper function to generate unique member ID
 const generateUniqueMemberId = async (): Promise<string> => {
@@ -109,9 +222,17 @@ const generateUniqueMemberId = async (): Promise<string> => {
 
 const QuickOnboardingForm: React.FC = () => {
   const navigate = useNavigate();
+  const refreshProfile = useAuthStore((state) => state.refreshProfile);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>('');
   const [success, setSuccess] = useState<string>('');
+  const [tcNoError, setTcNoError] = useState<string>('');
+  const [tcDuplicate, setTcDuplicate] = useState(false);
+  const [checkingTcNo, setCheckingTcNo] = useState(false);
+  const [profileLoading, setProfileLoading] = useState(true);
+  const [isReapplication, setIsReapplication] = useState(false);
+  const [existingAlumniId, setExistingAlumniId] = useState<string | null>(null);
+  const [previousRejectionReason, setPreviousRejectionReason] = useState<string | null>(null);
   
   // Modal states for legal texts
   const [showKVKKModal, setShowKVKKModal] = useState(false);
@@ -183,64 +304,42 @@ const QuickOnboardingForm: React.FC = () => {
     ]);
   };
 
-  // Load existing profile data for reapplication
+  // Reddedilmiş başvuruda mevcut alumni kaydını forma yükle (UPDATE akışı)
   useEffect(() => {
-    // Initialize with one empty reference field if none exist
-    if (formData.referenceMemberIDs.length === 0) {
-      setFormData(prev => ({ ...prev, referenceMemberIDs: [''] }));
-    }
-    
     const loadExistingProfile = async () => {
       try {
+        setProfileLoading(true);
         const { data: { user } } = await supabase.auth.getUser();
         if (!user) return;
 
-        const { data: existingAlumni, error } = await supabase
-          .from('alumni')
-          .select('*')
-          .eq('user_id', user.id)
-          .single();
-
-        if (existingAlumni && existingAlumni.admin_approval_status === 'rejected') {
-          setFormData({
-            firstName: existingAlumni.first_name || '',
-            lastName: existingAlumni.last_name || '',
-            phoneNumber: existingAlumni.phone_number || '',
-            birthDate: existingAlumni.birth_date || '',
-            birthPlace: existingAlumni.birth_place || '',
-            graduationSurname: existingAlumni.graduation_surname || '',
-            homeAddress: existingAlumni.home_address || '',
-            homeCityDistrict: existingAlumni.home_city_district || '',
-            gender: existingAlumni.gender || '',
-            nationality: existingAlumni.nationality || '',
-            tcNo: existingAlumni.tc_no || '',
-            company: existingAlumni.current_job?.company || '',
-            jobTitle: existingAlumni.current_job?.title || '',
-            faculty: existingAlumni.faculty || '',
-            degree: existingAlumni.degree || '',
-            department: existingAlumni.department || '',
-            graduationYear: existingAlumni.graduation_year?.toString() || '',
-            referenceMemberIDs: existingAlumni.reference_member_ids ? (() => {
-              try {
-                return JSON.parse(existingAlumni.reference_member_ids);
-              } catch (e) {
-                // If JSON parse fails, try comma-separated string
-                if (typeof existingAlumni.reference_member_ids === 'string') {
-                  return existingAlumni.reference_member_ids.split(',').map((id: string) => id.trim()).filter((id: string) => id.length > 0);
-                }
-                return [];
-              }
-            })() : [],
-            kvkkAccepted: false, // Always require re-acceptance
-            termsConditionsAccepted: false,
-            privacyPolicyAccepted: false,
-            membershipDuesAccepted: false,
-            membershipForm: null, // Documents need to be re-uploaded
-            diplomaDocument: null
-          });
+        const existingAlumni = await fetchExistingAlumni(user.id);
+        if (!existingAlumni) {
+          setFormData((prev) => ({
+            ...prev,
+            referenceMemberIDs: prev.referenceMemberIDs.length > 0 ? prev.referenceMemberIDs : [''],
+          }));
+          return;
         }
-      } catch (error) {
-        console.error('Error loading existing profile:', error);
+
+        setExistingAlumniId(existingAlumni.id);
+
+        if (existingAlumni.admin_approval_status === 'rejected') {
+          setIsReapplication(true);
+          setPreviousRejectionReason(
+            typeof existingAlumni.rejection_reason === 'string'
+              ? existingAlumni.rejection_reason
+              : null
+          );
+          setFormData(mapAlumniToFormData(existingAlumni));
+          if (parseReferenceMemberIds(existingAlumni.reference_member_ids).length > 0) {
+            setShowReferences(true);
+          }
+        }
+      } catch (loadError) {
+        console.error('Error loading existing profile:', loadError);
+        setError('Mevcut başvuru bilgileri yüklenemedi. Sayfayı yenileyip tekrar deneyin.');
+      } finally {
+        setProfileLoading(false);
       }
     };
 
@@ -321,6 +420,33 @@ const QuickOnboardingForm: React.FC = () => {
     if (!formData.graduationYear) missing.push('Mezuniyet Yılı');
     if (!formData.degree) missing.push('Derece');
     return { ok: missing.length === 0, missing };
+  };
+
+  const validateTcNoAvailability = async (tcNo: string): Promise<boolean> => {
+    if (tcNo.length !== 11) {
+      setTcNoError(tcNo.length > 0 ? 'TC Kimlik No 11 haneli olmalıdır' : '');
+      return false;
+    }
+
+    try {
+      setCheckingTcNo(true);
+      const { data: { user } } = await supabase.auth.getUser();
+      const available = await isTcNoAvailable(tcNo, user?.id);
+      if (!available) {
+        setTcNoError(TC_DUPLICATE_MESSAGE);
+        setTcDuplicate(true);
+        return false;
+      }
+      setTcNoError('');
+      setTcDuplicate(false);
+      return true;
+    } catch (err) {
+      console.error('TC availability check failed:', err);
+      setTcNoError('TC Kimlik No doğrulanamadı. Lütfen tekrar deneyin.');
+      return false;
+    } finally {
+      setCheckingTcNo(false);
+    }
   };
 
   const handleDownloadAutoFilledForm = async () => {
@@ -586,59 +712,65 @@ const QuickOnboardingForm: React.FC = () => {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error('Kullanıcı oturumu bulunamadı');
 
-      // Check for existing profile
-      const { data: existingProfile } = await supabase
-        .from('alumni')
-        .select('*')
-        .eq('user_id', user.id)
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .single();
+      if (formData.tcNo.length !== 11) {
+        throw new Error('TC Kimlik No 11 haneli olmalıdır');
+      }
+
+      const tcAvailable = await isTcNoAvailable(formData.tcNo, user.id);
+      if (!tcAvailable) {
+        setTcNoError(TC_DUPLICATE_MESSAGE);
+        setTcDuplicate(true);
+        throw new Error(TC_DUPLICATE_MESSAGE);
+      }
+
+      // Mevcut alumni kaydı varsa her zaman UPDATE; yeni kayıt oluşturma
+      let existingProfile: AlumniRow | null = null;
+
+      if (existingAlumniId) {
+        const { data, error: byIdError } = await supabase
+          .from('alumni')
+          .select('*')
+          .eq('id', existingAlumniId)
+          .maybeSingle();
+        if (byIdError) throw byIdError;
+        existingProfile = data;
+      }
+
+      if (!existingProfile) {
+        existingProfile = await fetchExistingAlumni(user.id);
+        if (existingProfile?.id) {
+          setExistingAlumniId(String(existingProfile.id));
+        }
+      }
 
       if (existingProfile) {
-        
-        // Determine new approval status
-        let newApprovalStatus = existingProfile.admin_approval_status;
-        if (existingProfile.admin_approval_status === 'rejected') {
-          newApprovalStatus = 'pending';
-        }
+        const isResubmittingRejected = existingProfile.admin_approval_status === 'rejected';
 
-        // Direct UPDATE without CASE statements
         const { data: updatedProfile, error: updateError } = await supabase
           .from('alumni')
-          .update({
-            first_name: formData.firstName,
-            last_name: formData.lastName,
-            phone_number: formData.phoneNumber,
-            birth_date: formData.birthDate,
-            gender: formData.gender,
-            nationality: formData.nationality,
-            tc_no: formData.tcNo,
-            current_job: {
-              company: formData.company,
-              title: formData.jobTitle
-            },
-            faculty: formData.faculty,
-            degree: formData.degree,
-            department: formData.department,
-            graduation_year: parseInt(formData.graduationYear),
-            reference_member_ids: JSON.stringify(formData.referenceMemberIDs),
-            admin_approval_status: newApprovalStatus,
-            onboarding_status: 'completed',
-            onboarding_completed_at: new Date().toISOString(),
-            kvkk_accepted: formData.kvkkAccepted,
-            terms_conditions_accepted: formData.termsConditionsAccepted,
-            privacy_policy_accepted: formData.privacyPolicyAccepted,
-            rejection_reason: null, // Clear rejection reason
-            updated_at: new Date().toISOString()
-          })
+          .update(buildAlumniUpdatePayload(formData, existingProfile, isResubmittingRejected))
           .eq('id', existingProfile.id)
           .select()
           .single();
 
         if (updateError) {
           console.error('Alumni profile update error:', updateError);
+          if (
+            updateError.code === '23505' ||
+            updateError.message?.includes('DUPLICATE_TC') ||
+            updateError.message?.includes('alumni_tc_no_unique')
+          ) {
+            setTcNoError(TC_DUPLICATE_MESSAGE);
+            setTcDuplicate(true);
+            throw new Error(TC_DUPLICATE_MESSAGE);
+          }
           throw new Error(`Profil güncellenemedi: ${updateError.message}`);
+        }
+
+        try {
+          await ensureOnboardingEducation(updatedProfile);
+        } catch (seedError) {
+          console.error('Education seed error:', seedError);
         }
 
         // Mevcut profil güncellendikten sonra belgeleri yükle
@@ -650,17 +782,24 @@ const QuickOnboardingForm: React.FC = () => {
               `${updatedProfile.first_name} ${updatedProfile.last_name}`.trim()
             );
           }
-          alert(`Yeniden başvurunuz başarıyla güncellendi! ${uploadedDocs.length} belge yüklendi. Başvurunuz yöneticiler tarafından değerlendirilecektir.`);
+          alert(
+            isResubmittingRejected
+              ? `Yeniden başvurunuz alındı! ${uploadedDocs.length} belge yüklendi. Başvurunuz tekrar onay bekliyor durumuna alındı.`
+              : `Başvurunuz güncellendi! ${uploadedDocs.length} belge yüklendi.`
+          );
         } catch (uploadError) {
           console.error('Belge yükleme hatası:', uploadError);
           alert('Profil güncellendi ancak belgeler yüklenirken hata oluştu. Lütfen belgelerinizi yeniden yükleyin.');
         }
-        
+
+        await refreshProfile();
         navigate('/pending-approval');
-        
+
+      } else if (existingAlumniId) {
+        throw new Error('Mevcut başvuru kaydı bulunamadı. Lütfen sayfayı yenileyip tekrar deneyin.');
       } else {
         
-        // Use the safe database function to create profile
+        // İlk kez başvuru — yalnızca alumni kaydı yoksa yeni profil oluştur
         const profileData = {
           first_name: formData.firstName,
           last_name: formData.lastName,
@@ -698,7 +837,7 @@ const QuickOnboardingForm: React.FC = () => {
 
         if (!functionResult || !functionResult.success) {
           console.error('Function failed:', functionResult);
-          throw new Error(functionResult?.error || 'Profil oluşturulamadı');
+          throw new Error(functionResult?.message || functionResult?.error || 'Profil oluşturulamadı');
         }
 
         // Extract alumni_id from the result
@@ -724,6 +863,12 @@ const QuickOnboardingForm: React.FC = () => {
           throw new Error('Profil oluşturuldu ancak bilgiler alınamadı');
         }
 
+        try {
+          await ensureOnboardingEducation(newProfile);
+        } catch (seedError) {
+          console.error('Education seed error:', seedError);
+        }
+
         // Yeni profil oluşturulduktan sonra belgeleri yükle
         try {
           const uploadedDocs = await uploadDocuments(newProfile.id, user.id, newProfile.member_id);
@@ -738,7 +883,8 @@ const QuickOnboardingForm: React.FC = () => {
           console.error('Belge yükleme hatası:', uploadError);
           alert('Profil oluşturuldu ancak belgeler yüklenirken hata oluştu. Lütfen belgelerinizi yeniden yükleyin.');
         }
-        
+
+        await refreshProfile();
         navigate('/pending-approval');
       }
 
@@ -753,7 +899,30 @@ const QuickOnboardingForm: React.FC = () => {
   return (
     <div className="max-w-2xl mx-auto p-6">
       <div className="bg-white shadow-lg rounded-lg p-8">
-        <h2 className="text-2xl font-bold text-center mb-6">Üyelik Başvuru Formu</h2>
+        <h2 className="text-2xl font-bold text-center mb-6">
+          {isReapplication ? 'Yeniden Başvuru Formu' : 'Üyelik Başvuru Formu'}
+        </h2>
+
+        {profileLoading && (
+          <div className="bg-gray-50 border border-gray-200 rounded-md p-4 mb-4 text-sm text-gray-600">
+            Mevcut başvuru bilgileriniz yükleniyor...
+          </div>
+        )}
+
+        {isReapplication && !profileLoading && (
+          <div className="bg-amber-50 border border-amber-200 rounded-md p-4 mb-4">
+            <p className="text-sm font-medium text-amber-900 mb-1">Yeniden başvuru</p>
+            <p className="text-sm text-amber-800">
+              Mevcut başvuru kaydınız güncellenecek; yeni üyelik kaydı oluşturulmayacaktır.
+              Formu gönderdiğinizde durumunuz tekrar <strong>onay bekliyor</strong> olacaktır.
+            </p>
+            {previousRejectionReason && (
+              <p className="text-sm text-amber-700 mt-2">
+                Önceki red sebebi: {previousRejectionReason}
+              </p>
+            )}
+          </div>
+        )}
 
         {error && (
           <div className="bg-red-50 border border-red-200 rounded-md p-4 mb-4">
@@ -838,22 +1007,47 @@ const QuickOnboardingForm: React.FC = () => {
                   name="tcNo"
                   value={formData.tcNo}
                   onChange={(e) => {
-                    // Sadece rakam girişine izin ver
                     const value = e.target.value.replace(/\D/g, '');
                     if (value.length <= 11) {
                       setFormData(prev => ({ ...prev, tcNo: value }));
+                      if (tcNoError) setTcNoError('');
+                      if (tcDuplicate) setTcDuplicate(false);
+                    }
+                  }}
+                  onBlur={() => {
+                    if (formData.tcNo.length === 11) {
+                      void validateTcNoAvailability(formData.tcNo);
                     }
                   }}
                   required
                   maxLength={11}
                   placeholder="11 haneli TC Kimlik No"
                   className={`w-full px-3 py-2 border rounded-md focus:outline-none focus:ring-2 ${
-                    formData.tcNo && formData.tcNo.length !== 11 
-                      ? 'border-red-300 focus:ring-red-500' 
+                    tcNoError || (formData.tcNo && formData.tcNo.length !== 11)
+                      ? 'border-red-300 focus:ring-red-500'
                       : 'border-gray-300 focus:ring-blue-500'
                   }`}
                 />
-                {formData.tcNo && formData.tcNo.length > 0 && formData.tcNo.length !== 11 && (
+                {checkingTcNo && (
+                  <p className="text-xs text-gray-500 mt-1">TC Kimlik No kontrol ediliyor...</p>
+                )}
+                {tcNoError && (
+                  <div className="mt-1">
+                    <p className="text-xs text-red-600">{tcNoError}</p>
+                    {tcDuplicate && (
+                      <>
+                        <p className="text-xs text-red-600 mt-1">{TC_DUPLICATE_HINT}</p>
+                        <Link
+                          to="/forgot-password"
+                          className="text-xs text-blue-600 hover:text-blue-800 font-medium mt-1 inline-block"
+                        >
+                          Şifrenizi sıfırlamak için tıklayın →
+                        </Link>
+                      </>
+                    )}
+                  </div>
+                )}
+                {!tcNoError && formData.tcNo && formData.tcNo.length > 0 && formData.tcNo.length !== 11 && (
                   <p className="text-xs text-red-600 mt-1">
                     TC Kimlik No 11 haneli olmalıdır
                   </p>
@@ -1462,6 +1656,8 @@ const QuickOnboardingForm: React.FC = () => {
               type="submit"
               disabled={
                 loading ||
+                checkingTcNo ||
+                tcDuplicate ||
                 !formData.membershipForm ||
                 !formData.diplomaDocument ||
                 !formData.kvkkAccepted ||

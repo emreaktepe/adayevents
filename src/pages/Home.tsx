@@ -8,6 +8,7 @@ import NewsSection from '../components/home/NewsSection';
 import EventsSection from '../components/home/EventsSection';
 import JobsSection from '../components/home/JobsSection';
 import PodcastsSection from '../components/home/PodcastsSection';
+import HomeSectionHeading from '../components/home/HomeSectionHeading';
 import Button from '../components/ui/Button';
 import { podcastService, SimplePodcast } from '../services/podcastService';
 import { supabase } from '../lib/supabase';
@@ -80,100 +81,74 @@ const Home: React.FC = () => {
     }
   };
 
+  const mapDbEvent = (item: any): Event => ({
+    id: item.id,
+    title: item.title,
+    description: item.description,
+    type: item.type as any,
+    category: item.category,
+    startDate: new Date(item.start_date),
+    endDate: item.end_date ? new Date(item.end_date) : new Date(item.start_date),
+    start_date: item.start_date,
+    date: item.date,
+    end_date: item.end_date,
+    event_registrations: item.event_registrations || [],
+    max_attendees: item.max_attendees,
+    registration_required: item.registration_required,
+    registration_deadline: item.registration_deadline,
+    featured: item.featured,
+    tags: item.tags,
+    organizer: item.organizer,
+    location: item.location || '',
+    venue: item.venue || '',
+    show_attendee_count: item.show_attendee_count ?? false,
+    capacity: item.max_attendees || item.capacity,
+    registrationDeadline: item.registration_deadline ? new Date(item.registration_deadline) : undefined,
+    price: item.price,
+    currency: item.currency || 'TRY',
+    coverImage: item.image_url || item.cover_image,
+    image_url: item.image_url,
+    organizers: item.organizers || [],
+    sponsors: item.sponsors || [],
+    agenda: item.agenda || [],
+    status: item.status as any,
+    createdAt: new Date(item.created_at),
+    updatedAt: new Date(item.updated_at),
+    custom_fields: Array.isArray(item.custom_fields) ? item.custom_fields : [],
+    requires_receipt: !!item.requires_receipt,
+    allow_waitlist: item.allow_waitlist !== false,
+  });
+
   const loadEvents = async () => {
     setEventsLoading(true);
     try {
-      console.log('🔍 Loading events from database...');
-      
-      // Önce tüm etkinlikleri kontrol et
-      const { data: allEvents, error: allError } = await supabase
-        .from('events')
-        .select('*')
-        .limit(10);
-      
-      console.log('📊 All events (first 10):', allEvents);
-      console.log('📊 All events count:', allEvents?.length || 0);
-      
-      // Etkinliklerin status ve tarih bilgilerini kontrol et
-      if (allEvents && allEvents.length > 0) {
-        console.log('📊 Event statuses:', allEvents.map(e => ({ title: e.title, status: e.status, start_date: e.start_date, date: e.date })));
-      }
-      
-      if (allError) {
-        console.error('❌ Error fetching all events:', allError);
-      }
-      
-      // Şimdi filtrelenmiş sorguyu yap
-      const { data, error } = await supabase
-        .from('events')
-        .select(`
-          *,
-          event_registrations(*)
-        `)
-        .eq('status', 'published')
-        .gte('start_date', new Date().toISOString())
-        .order('featured', { ascending: false })
-        .order('start_date', { ascending: true })
-        .limit(6);
+      const now = new Date().toISOString();
+      const eventSelect = '*, event_registrations(*)';
 
-      if (error) {
-        console.error('❌ Error fetching filtered events:', error);
-        throw error;
-      }
-      
-      console.log('📊 Filtered events data:', data);
-      console.log('📊 Number of filtered events found:', data?.length || 0);
-      
-      // Veritabanı verilerini Event type'ına dönüştür
-      const mappedEvents = (data || []).map((item: any) => {
-        console.log('🔄 Mapping event:', item.title, 'Start Date:', item.start_date, 'Status:', item.status);
-        return {
-          id: item.id,
-          title: item.title,
-          description: item.description,
-          type: item.type as any,
-          category: item.category,
-          startDate: new Date(item.start_date), // start_date kullan
-          endDate: item.end_date ? new Date(item.end_date) : new Date(item.start_date),
-          // EventCard için gerekli alanlar (snake_case)
-          start_date: item.start_date,
-          date: item.date,
-          end_date: item.end_date,
-          event_registrations: item.event_registrations || [],
-          max_attendees: item.max_attendees,
-          registration_required: item.registration_required,
-          registration_deadline: item.registration_deadline,
-          featured: item.featured,
-          tags: item.tags,
-          organizer: item.organizer,
-          location: {
-            type: item.location?.type || 'physical',
-            venue: item.venue,
-            address: item.location?.address,
-            onlineLink: item.location?.onlineLink
-          },
-          capacity: item.max_attendees || item.capacity,
-          registrationDeadline: item.registration_deadline ? new Date(item.registration_deadline) : undefined,
-          price: item.price,
-          currency: item.currency || 'TRY',
-          coverImage: item.image_url || item.cover_image,
-          image_url: item.image_url, // EventCard için gerekli
-          organizers: item.organizers || [],
-          sponsors: item.sponsors || [],
-          agenda: item.agenda || [],
-          status: item.status as any,
-          createdAt: new Date(item.created_at),
-          updatedAt: new Date(item.updated_at),
-          custom_fields: Array.isArray(item.custom_fields) ? item.custom_fields : [],
-          requires_receipt: !!item.requires_receipt,
-          allow_waitlist: item.allow_waitlist !== false,
-        };
-      });
-      
-      console.log('✅ Mapped events:', mappedEvents);
-      setEvents(mappedEvents);
+      const [upcomingResult, pastResult] = await Promise.all([
+        supabase
+          .from('events')
+          .select(eventSelect)
+          .eq('status', 'published')
+          .gte('start_date', now)
+          .order('start_date', { ascending: true })
+          .limit(3),
+        supabase
+          .from('events')
+          .select(eventSelect)
+          .eq('status', 'published')
+          .lt('start_date', now)
+          .order('start_date', { ascending: false })
+          .limit(3),
+      ]);
+
+      if (upcomingResult.error) throw upcomingResult.error;
+      if (pastResult.error) throw pastResult.error;
+
+      const combined = [...(upcomingResult.data || []), ...(pastResult.data || [])];
+      setEvents(combined.map(mapDbEvent));
     } catch (error) {
-      console.error('❌ Error loading events:', error);
+      console.error('Error loading events:', error);
     } finally {
       setEventsLoading(false);
     }
@@ -345,12 +320,7 @@ const Home: React.FC = () => {
       ) : (
         <section className="py-16 bg-gray-50">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="text-center mb-10">
-              <h2 className="text-3xl font-bold text-gray-900">Kariyer Fırsatları</h2>
-              <p className="mt-4 text-lg text-gray-600 max-w-3xl mx-auto">
-                Mezunlarımıza özel iş ve staj fırsatlarına erişmek için derneğe üye olun veya giriş yapın.
-              </p>
-            </div>
+            <HomeSectionHeading title="Kariyer Fırsatları" variant="jobs" className="mb-10" />
 
             <div className="max-w-2xl mx-auto bg-white border border-gray-200 rounded-2xl shadow-sm p-8 md:p-10 text-center">
               <div className="mx-auto w-16 h-16 rounded-full bg-[#E30613]/10 flex items-center justify-center mb-6">
@@ -403,8 +373,8 @@ const Home: React.FC = () => {
                   Bilgi Mezun El Kitabı
                 </h3>
                 <p className="text-white/90 text-sm md:text-base max-w-2xl">
-                  Derneğimiz, üyelik avantajları, etkinlikler ve kariyer fırsatları hakkında
-                  bilmek istediğiniz her şey tek bir rehberde.
+                  Derneğimiz, üyelik avantajları, etkinlikler, mezun markaları ve
+                  portal kullanım rehberi — hepsi tek bir kaynakta.
                 </p>
               </div>
 
@@ -419,8 +389,7 @@ const Home: React.FC = () => {
                   </Button>
                 </Link>
                 <a
-                  href="/docs/Bilgi-Mezun-El-Kitabi.pdf"
-                  download
+                  href="/kurumsal/mezun-el-kitabi#teknik-el-kitabi"
                   className="w-full sm:w-auto"
                 >
                   <Button
@@ -429,7 +398,7 @@ const Home: React.FC = () => {
                     className="border-white text-white hover:bg-white hover:text-[#E30613] w-full sm:w-auto"
                   >
                     <Download className="h-5 w-5 mr-2" />
-                    İndir (PDF)
+                    Teknik PDF
                   </Button>
                 </a>
               </div>

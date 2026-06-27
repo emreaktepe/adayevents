@@ -1,10 +1,25 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Menu, X, ChevronDown, User, LogOut, Shield, Home, Newspaper, Calendar, Users, Briefcase, MessageSquare, Info, BookOpen } from 'lucide-react';
+import { Menu, X, ChevronDown, User, LogOut, Shield, Home, Newspaper, Calendar, Users, Briefcase, MessageSquare, Info, BookOpen, Store, Archive, LucideIcon } from 'lucide-react';
 import Button from '../ui/Button';
 import Avatar from '../ui/Avatar';
 import { useAuth } from '../../hooks/useAuth.jsx';
 import { useAuthStore } from '../../store/authStore';
+import { NAVIGATION_PAGE_CONFIGS } from '../../config/navigationPages';
+import { useNavigationVisibility } from '../../hooks/useNavigationVisibility';
+
+const NAV_ICONS: Record<string, LucideIcon> = {
+  Home,
+  User,
+  Newspaper,
+  Calendar,
+  Store,
+  Archive,
+  Users,
+  Briefcase,
+  MessageSquare,
+  Info,
+};
 
 const Header: React.FC = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -12,6 +27,7 @@ const Header: React.FC = () => {
   const { user, logout, profile } = useAuth();
   const authStore = useAuthStore();
   const location = useLocation();
+  const { isPageVisibleInMenu } = useNavigationVisibility();
   
   const userMenuRef = useRef<HTMLDivElement>(null);
 
@@ -26,28 +42,21 @@ const Header: React.FC = () => {
     profile.admin_approval_status === 'pending' &&
     !isAdminOrModerator;
 
-  // Navigation items - Dashboard sadece login olmuş kullanıcılara gösterilecek
-  const navigation = [
-    { name: 'Ana Sayfa', href: '/', icon: Home },
-    ...(user ? [{ name: 'Dashboard', href: getDashboardLink(), icon: User }] : []),
-    { name: 'Haberler', href: '/news', icon: Newspaper },
-    { name: 'Etkinlikler', href: '/events', icon: Calendar },
-    { name: 'Mezunlar', href: '/alumni', icon: Users },
-    { name: 'Kariyer', href: '/jobs', icon: Briefcase },
-    { name: 'Forum', href: '/forum', icon: MessageSquare },
-    { name: 'Hakkımızda', href: '/kurumsal/hakkimizda', icon: Info },
-  ];
-
-  // Navbar Dashboard linki her zaman üye dashboard'ına gider; admin/moderasyon ayrı menüde
-  function getDashboardLink() {
-    return '/dashboard';
-  }
+  const navigation = useMemo(() => {
+    return NAVIGATION_PAGE_CONFIGS
+      .filter((page) => isPageVisibleInMenu(page.key))
+      .map((page) => ({
+        name: page.label,
+        href: page.path,
+        icon: NAV_ICONS[page.icon] ?? Home,
+      }));
+  }, [isPageVisibleInMenu]);
 
   // Dashboard links based on role
   const getDashboardLinks = () => {
     const links = [];
     
-    if (user) {
+    if (user && isPageVisibleInMenu('dashboard')) {
       links.push({
         name: 'Dashboard',
         href: '/dashboard',
@@ -236,7 +245,7 @@ const Header: React.FC = () => {
                         <BookOpen className="h-4 w-4 mr-3 text-[#E30613]" />
                         <div>
                           <div className="font-medium">Mezun El Kitabı</div>
-                          <div className="text-xs text-gray-500">Kurumsal rehberi görüntüle</div>
+                          <div className="text-xs text-gray-500">Portal rehberini keşfedin</div>
                         </div>
                       </Link>
                     </div>
@@ -316,7 +325,7 @@ const Header: React.FC = () => {
                   <BookOpen className="h-4 w-4 mr-3 text-white/70" />
                   <div>
                     <div className="font-medium">Mezun El Kitabı</div>
-                    <div className="text-xs text-white/60">Kurumsal rehberi görüntüle</div>
+                    <div className="text-xs text-white/60">Portal rehberini keşfedin</div>
                   </div>
                 </Link>
               </div>

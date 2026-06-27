@@ -5,6 +5,11 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/Ca
 import Button from '../../components/ui/Button';
 import { Eye, EyeOff, Check, X, HelpCircle } from 'lucide-react';
 import { emailService } from '../../services/emailService';
+import {
+  EMAIL_DUPLICATE_MESSAGE,
+  isEmailRegistered,
+  isValidEmailFormat,
+} from '../../services/emailRegistrationService';
 import RegistrationGuideModal from '../../components/auth/RegistrationGuideModal';
 
 const GUIDE_SEEN_STORAGE_KEY = 'bilgi:registration_guide_seen_v1';
@@ -28,6 +33,9 @@ const Register = () => {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [passwordFocused, setPasswordFocused] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
+  const [emailError, setEmailError] = useState('');
+  const [emailDuplicate, setEmailDuplicate] = useState(false);
+  const [checkingEmail, setCheckingEmail] = useState(false);
   
   const { register } = useAuth();
   const navigate = useNavigate();
@@ -85,7 +93,40 @@ const Register = () => {
   }, [showSuccess, countdown, navigate]);
 
   const handleChange = (e: any) => {
-    setFormData({ ...formData, [e.target.name]: e.target.value });
+    const { name, value } = e.target;
+    setFormData({ ...formData, [name]: value });
+    if (name === 'email') {
+      setEmailError('');
+      setEmailDuplicate(false);
+    }
+  };
+
+  const validateEmailAvailability = async (email: string): Promise<boolean> => {
+    if (!isValidEmailFormat(email)) {
+      setEmailError('');
+      setEmailDuplicate(false);
+      return true;
+    }
+
+    try {
+      setCheckingEmail(true);
+      const registered = await isEmailRegistered(email);
+      if (registered) {
+        setEmailError(EMAIL_DUPLICATE_MESSAGE);
+        setEmailDuplicate(true);
+        return false;
+      }
+      setEmailError('');
+      setEmailDuplicate(false);
+      return true;
+    } catch (err) {
+      console.error('Email availability check failed:', err);
+      setEmailError('E-posta doğrulanamadı. Lütfen tekrar deneyin.');
+      setEmailDuplicate(false);
+      return false;
+    } finally {
+      setCheckingEmail(false);
+    }
   };
 
   const handleSubmit = async (e: any) => {
@@ -104,6 +145,12 @@ const Register = () => {
 
     if (formData.password !== formData.confirmPassword) {
       setError('Şifreler eşleşmiyor');
+      setLoading(false);
+      return;
+    }
+
+    const emailAvailable = await validateEmailAvailability(formData.email);
+    if (!emailAvailable) {
       setLoading(false);
       return;
     }
@@ -141,6 +188,13 @@ const Register = () => {
         message.toLowerCase().includes('rate limit')
       ) {
         setError('Çok fazla kayıt denemesi yapıldı. Lütfen birkaç dakika bekleyip tekrar deneyin. E-posta geldiyse spam/gereksiz klasörünü de kontrol edin.');
+      } else if (
+        message.toLowerCase().includes('already registered') ||
+        message.toLowerCase().includes('already exists') ||
+        message.toLowerCase().includes('user already')
+      ) {
+        setEmailError(EMAIL_DUPLICATE_MESSAGE);
+        setEmailDuplicate(true);
       } else {
         setError(message || 'Kayıt sırasında bir hata oluştu');
       }
@@ -263,9 +317,32 @@ const Register = () => {
                 required
                 value={formData.email}
                 onChange={handleChange}
-                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-primary focus:border-primary"
+                onBlur={() => {
+                  if (isValidEmailFormat(formData.email)) {
+                    void validateEmailAvailability(formData.email);
+                  }
+                }}
+                className={`mt-1 block w-full px-3 py-2 border rounded-md shadow-sm focus:outline-none focus:ring-primary focus:border-primary ${
+                  emailError ? 'border-red-300' : 'border-gray-300'
+                }`}
                 placeholder="ornek@email.com"
               />
+              {checkingEmail && (
+                <p className="text-xs text-gray-500 mt-1">E-posta kontrol ediliyor...</p>
+              )}
+              {emailError && (
+                <div className="mt-1">
+                  <p className="text-xs text-red-600">{emailError}</p>
+                  {emailDuplicate && (
+                    <Link
+                      to={`/forgot-password?email=${encodeURIComponent(formData.email)}`}
+                      className="text-xs text-primary hover:text-primary-dark font-medium mt-1 inline-block"
+                    >
+                      Şifrenizi sıfırlamak için tıklayın →
+                    </Link>
+                  )}
+                </div>
+              )}
             </div>
 
             <div>
@@ -400,7 +477,7 @@ const Register = () => {
               type="submit"
               fullWidth
               isLoading={loading}
-              disabled={loading}
+              disabled={loading || checkingEmail || emailDuplicate}
             >
               {loading ? 'Kayıt Oluşturuluyor...' : 'Kayıt Ol'}
             </Button>

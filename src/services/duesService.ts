@@ -131,7 +131,7 @@ export class DuesService {
       .from('user_dues_status')
       .select('*', { count: 'exact' });
 
-    if (filters.year) {
+    if (filters.year != null && Number.isFinite(filters.year)) {
       query = query.eq('dues_year', filters.year);
     }
 
@@ -158,11 +158,15 @@ export class DuesService {
       );
     }
 
+    if (filters.memberType && filters.memberType !== 'all') {
+      query = query.eq('is_legacy_member', filters.memberType === 'legacy');
+    }
+
     const from = (page - 1) * pageSize;
     const to = from + pageSize - 1;
 
     const { data, error, count } = await query
-      .order('payment_date', { ascending: false, nullsFirst: false })
+      .order('payment_date', { ascending: false })
       .range(from, to);
 
     if (error) throw error;

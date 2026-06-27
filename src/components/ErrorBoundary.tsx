@@ -192,12 +192,6 @@ ${this.state.errorInfo?.componentStack}
                   >
                     support@bilgi.edu.tr
                   </a>
-                  <a
-                    href="tel:+902123115000"
-                    className="text-blue-600 hover:text-blue-500"
-                  >
-                    +90 212 311 50 00
-                  </a>
                 </div>
               </div>
             </div>

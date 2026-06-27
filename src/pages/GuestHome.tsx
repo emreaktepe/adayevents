@@ -119,16 +119,6 @@ const GuestHome: React.FC = () => {
               </h3>
               <div className="space-y-3">
                 <div className="flex items-center">
-                  <span className="w-5 h-5 mr-3">📍</span>
-                  <span className="text-gray-700">
-                    Eski Silahtarağa Elektrik Santralı, Kazım Karabekir Cad. No: 2/13, 34060 Eyüpsultan, İstanbul
-                  </span>
-                </div>
-                <div className="flex items-center">
-                  <span className="w-5 h-5 mr-3">📞</span>
-                  <span className="text-gray-700">+90 212 311 50 00</span>
-                </div>
-                <div className="flex items-center">
                   <span className="w-5 h-5 mr-3">✉️</span>
                   <a href="mailto:info@bilgimezun.com.tr" className="text-gray-700 hover:text-[#E30613]">info@bilgimezun.com.tr</a>
                 </div>

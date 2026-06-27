@@ -1,9 +1,13 @@
-import React, { useState, useEffect } from 'react';
-import { adminService, SystemUser, UserFilters } from '../../services/adminService';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { adminService, SystemUser, UserFilters, getSystemUserPipelineStatus } from '../../services/adminService';
+import { userDeletionService } from '../../services/userDeletionService';
+import { useAuthStore } from '../../store/authStore';
+import AdminFilterBar, { AdminFilterField } from './AdminFilterBar';
 import { buildPublicUrl } from '../../lib/appUrl';
 import Badge from '../ui/Badge';
 import Button from '../ui/Button';
 import Loading from '../ui/Loading';
+import DeleteUserConfirmModal, { DeleteUserTarget } from './DeleteUserConfirmModal';
 import { ExcelExportService } from '../../utils/excelExport';
 import { emailAPI } from '../../api/emailAPI';
 import { 
@@ -20,14 +24,69 @@ import {
   Clock,
   Mail,
   Send,
-  X
+  X,
+  Trash2,
 } from 'lucide-react';
 
 interface SystemUsersManagementProps {
   onUserUpdate?: () => void;
 }
 
+const ONBOARDING_FILTER_FIELDS: AdminFilterField[] = [
+  {
+    key: 'systemUserStatus',
+    label: 'Süreç durumu',
+    primary: true,
+    options: [
+      { value: 'all', label: 'Tüm süreçler' },
+      { value: 'email_pending', label: 'Email onayı bekliyor' },
+      { value: 'onboarding_pending', label: 'Onboarding bekliyor' },
+      { value: 'rejected_reapply', label: 'Yeniden başvuru bekliyor' },
+    ],
+  },
+  {
+    key: 'role',
+    label: 'Rol',
+    primary: true,
+    options: [
+      { value: 'all', label: 'Tüm roller' },
+      { value: 'admin', label: 'Admin' },
+      { value: 'moderator', label: 'Moderatör' },
+      { value: 'student', label: 'Öğrenci' },
+      { value: 'alumni', label: 'Mezun' },
+    ],
+  },
+  {
+    key: 'status',
+    label: 'Hesap durumu',
+    options: [
+      { value: 'all', label: 'Tüm hesaplar' },
+      { value: 'active', label: 'Aktif hesap' },
+      { value: 'inactive', label: 'Pasif hesap' },
+    ],
+  },
+  {
+    key: 'verificationStatus',
+    label: 'E-posta doğrulama',
+    options: [
+      { value: 'all', label: 'Tüm e-postalar' },
+      { value: 'verified', label: 'Doğrulanmış e-posta' },
+      { value: 'unverified', label: 'Doğrulanmamış e-posta' },
+    ],
+  },
+  {
+    key: 'registrationPeriod',
+    label: 'Kayıt tarihi',
+    options: [
+      { value: 'all', label: 'Tüm tarihler' },
+      { value: 'week', label: 'Son 7 gün' },
+      { value: 'month', label: 'Son 30 gün' },
+    ],
+  },
+];
+
 const SystemUsersManagement: React.FC<SystemUsersManagementProps> = () => {
+  const { user: currentUser, userRole } = useAuthStore();
   const [users, setUsers] = useState<SystemUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -38,23 +97,37 @@ const SystemUsersManagement: React.FC<SystemUsersManagementProps> = () => {
   const [customSubject, setCustomSubject] = useState('');
   const [customContent, setCustomContent] = useState('');
   const [sendingMail, setSendingMail] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<DeleteUserTarget | null>(null);
+  const [deleteLoading, setDeleteLoading] = useState(false);
 
   // Filter states
   const [filters, setFilters] = useState<UserFilters>({
+    systemUserStatus: 'all',
     role: 'all',
     status: 'all',
-    duesStatus: 'all',
+    verificationStatus: 'all',
+    registrationPeriod: 'all',
     searchTerm: '',
-    year: new Date().getFullYear()
   });
+  const [countApproximate, setCountApproximate] = useState(false);
+
+  const [page, setPage] = useState(0);
+  const [totalCount, setTotalCount] = useState(0);
+  const PAGE_SIZE = 50;
+  const skipInitialFilterFetch = useRef(true);
 
   useEffect(() => {
-    fetchUsers();
+    fetchUsers(0);
   }, []);
 
   useEffect(() => {
+    if (skipInitialFilterFetch.current) {
+      skipInitialFilterFetch.current = false;
+      return;
+    }
     const delayedFetch = setTimeout(() => {
-      fetchUsers();
+      setPage(0);
+      fetchUsers(0);
     }, 300);
 
     return () => clearTimeout(delayedFetch);
@@ -64,28 +137,76 @@ const SystemUsersManagement: React.FC<SystemUsersManagementProps> = () => {
     setSelectedUserIds(prev => prev.filter(id => users.some(user => user.id === id)));
   }, [users]);
 
-  const fetchUsers = async () => {
+  const fetchUsers = async (p = page) => {
     try {
       setLoading(true);
       setError(null);
-      console.log('🔄 Fetching system users with filters:', filters);
-      const userData = await adminService.fetchOnboardingUsers(filters);
-      console.log('📊 Fetched system users count:', userData.length);
-      setUsers(userData);
-    } catch (error: any) {
+      const result = await adminService.fetchOnboardingUsers(filters, p, PAGE_SIZE);
+      setUsers(result.users);
+      setTotalCount(result.totalCount);
+      setCountApproximate(Boolean(result.countApproximate));
+      setPage(p);
+    } catch (error: unknown) {
       console.error('Error fetching system users:', error);
-      setError('Sistem kullanıcıları yüklenirken hata oluştu: ' + (error?.message || 'Bilinmeyen hata'));
+      const message = error instanceof Error ? error.message : 'Bilinmeyen hata';
+      setError('Sistem kullanıcıları yüklenirken hata oluştu: ' + message);
     } finally {
       setLoading(false);
     }
   };
 
-  const handleFilterChange = (key: keyof UserFilters, value: any) => {
-    console.log(`🔧 Filter change: ${key} = ${value}`);
+  const openDeleteModal = (user: SystemUser) => {
+    setDeleteTarget({
+      id: user.id,
+      email: user.email,
+      role: user.role,
+      displayName: user.email,
+    });
+  };
+
+  const handleConfirmDelete = async (adminConfirmedName: string) => {
+    if (!deleteTarget) return;
+    setDeleteLoading(true);
+    setError(null);
+    try {
+      await userDeletionService.deleteUserManually(deleteTarget.id, adminConfirmedName);
+      setSuccess('Kullanıcı kalıcı olarak silindi.');
+      setDeleteTarget(null);
+      await fetchUsers(page);
+    } catch (err) {
+      throw err;
+    } finally {
+      setDeleteLoading(false);
+    }
+  };
+
+  const handleFilterChange = (key: keyof UserFilters, value: string) => {
     setFilters(prev => ({
       ...prev,
-      [key]: value
+      [key]: value,
     }));
+  };
+
+  const onboardingFilterValues = useMemo(
+    () => ({
+      systemUserStatus: filters.systemUserStatus ?? 'all',
+      role: filters.role ?? 'all',
+      status: filters.status ?? 'all',
+      verificationStatus: filters.verificationStatus ?? 'all',
+      registrationPeriod: filters.registrationPeriod ?? 'all',
+    }),
+    [filters]
+  );
+
+  const clearOnboardingFilters = () => {
+    setFilters({
+      systemUserStatus: 'all',
+      role: 'all',
+      status: 'all',
+      verificationStatus: 'all',
+      registrationPeriod: 'all',
+      searchTerm: '',
+    });
   };
 
   const exportUsers = () => {
@@ -95,8 +216,7 @@ const SystemUsersManagement: React.FC<SystemUsersManagementProps> = () => {
     }
 
     try {
-      ExcelExportService.exportSystemUsers(users, filters.year);
-      console.log('✅ Excel export başarılı');
+      ExcelExportService.exportSystemUsers(users);
     } catch (error) {
       console.error('❌ Excel export hatası:', error);
       alert('Excel dosyası oluşturulurken bir hata oluştu.');
@@ -267,6 +387,37 @@ const SystemUsersManagement: React.FC<SystemUsersManagementProps> = () => {
     return isActive ? 'Aktif' : 'Pasif';
   };
 
+  const getPipelineStatus = (user: SystemUser) => {
+    switch (getSystemUserPipelineStatus(user)) {
+      case 'rejected_reapply':
+        return {
+          label: 'Yeniden başvuru bekliyor',
+          className: 'bg-red-100 text-red-800 border-red-200',
+        };
+      case 'email_pending':
+        return {
+          label: 'Email onayı bekliyor',
+          className: 'bg-amber-100 text-amber-800 border-amber-200',
+        };
+      case 'onboarding_pending':
+        return {
+          label: 'Onboarding bekliyor',
+          className: 'bg-blue-100 text-blue-800 border-blue-200',
+        };
+      default:
+        return {
+          label: 'Bilinmeyen durum',
+          className: 'bg-gray-100 text-gray-800 border-gray-200',
+        };
+    }
+  };
+
+  const pipelineStats = useMemo(() => ({
+    emailPending: users.filter((u) => getSystemUserPipelineStatus(u) === 'email_pending').length,
+    onboardingPending: users.filter((u) => getSystemUserPipelineStatus(u) === 'onboarding_pending').length,
+    rejectedReapply: users.filter((u) => getSystemUserPipelineStatus(u) === 'rejected_reapply').length,
+  }), [users]);
+
   const formatDate = (dateString: string) => {
     return new Date(dateString).toLocaleDateString('tr-TR', {
       year: 'numeric',
@@ -310,7 +461,10 @@ const SystemUsersManagement: React.FC<SystemUsersManagementProps> = () => {
       <div className="flex justify-between items-center">
         <div>
           <h2 className="text-2xl font-bold text-gray-900">Sistem Kullanıcıları</h2>
-          <p className="text-gray-600">Kayıt olmuş ancak onboarding sürecini tamamlamamış kullanıcılar (email onaylı ve onaysız)</p>
+          <p className="text-gray-600">
+            Onaya çıkmamış kayıtlar: email/onboarding bekleyenler ve reddedilip yeniden başvurması gerekenler.
+            Admin onayı bekleyenler (pending) Gösterge Paneli&apos;nden takip edilir.
+          </p>
         </div>
         <div className="flex gap-2">
           <Button
@@ -323,7 +477,7 @@ const SystemUsersManagement: React.FC<SystemUsersManagementProps> = () => {
           </Button>
           <Button
             variant="outline"
-            onClick={fetchUsers}
+            onClick={() => fetchUsers(page)}
             disabled={loading}
             className="flex items-center gap-2"
           >
@@ -453,108 +607,72 @@ const SystemUsersManagement: React.FC<SystemUsersManagementProps> = () => {
       )}
 
       {/* Statistics Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="bg-gradient-to-br from-blue-500 to-blue-600 p-6 rounded-xl text-white shadow-lg">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-blue-100 text-sm font-medium">Toplam Kullanıcı</p>
-              <p className="text-3xl font-bold mt-1">{users.length}</p>
+              <p className="text-blue-100 text-sm font-medium">Toplam</p>
+              <p className="text-3xl font-bold mt-1">{totalCount}</p>
             </div>
             <Users className="h-10 w-10 text-blue-200" />
           </div>
-          <p className="text-blue-100 text-xs mt-2">Onboarding bekleyen</p>
-        </div>
-
-        <div className="bg-gradient-to-br from-green-500 to-green-600 p-6 rounded-xl text-white shadow-lg">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-green-100 text-sm font-medium">Email Onaylanmış</p>
-              <p className="text-3xl font-bold mt-1">{users.filter(u => u.is_verified).length}</p>
-            </div>
-            <CheckCircle className="h-10 w-10 text-green-200" />
-          </div>
-          <p className="text-green-100 text-xs mt-2">✓ Doğrulanmış hesaplar</p>
+          <p className="text-blue-100 text-xs mt-2">Sistem kullanıcıları</p>
         </div>
 
         <div className="bg-gradient-to-br from-amber-500 to-orange-500 p-6 rounded-xl text-white shadow-lg">
           <div className="flex items-center justify-between">
             <div>
               <p className="text-amber-100 text-sm font-medium">Email Onayı Bekliyor</p>
-              <p className="text-3xl font-bold mt-1">{users.filter(u => !u.is_verified).length}</p>
+              <p className="text-3xl font-bold mt-1">
+                {pipelineStats.emailPending}
+              </p>
             </div>
             <Clock className="h-10 w-10 text-amber-200" />
           </div>
-          <p className="text-amber-100 text-xs mt-2">⏳ Onay bekleyen</p>
+          <p className="text-amber-100 text-xs mt-2">Henüz e-posta doğrulanmadı</p>
         </div>
-      </div>
 
-      {/* Filters */}
-      <div className="bg-white p-4 rounded-lg shadow-sm border">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
-              Rol
-            </label>
-            <select
-              value={filters.role || 'all'}
-              onChange={(e) => handleFilterChange('role', e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="all">Tüm Roller</option>
-              <option value="admin">Admin</option>
-              <option value="moderator">Moderatör</option>
-              <option value="student">Öğrenci</option>
-              <option value="alumni">Alumni</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
-              Durum
-            </label>
-            <select
-              value={filters.status || 'all'}
-              onChange={(e) => handleFilterChange('status', e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="all">Tüm Durumlar</option>
-              <option value="active">Aktif</option>
-              <option value="inactive">Pasif</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
-              Email Onayı
-            </label>
-            <select
-              value={filters.verificationStatus || 'all'}
-              onChange={(e) => handleFilterChange('verificationStatus', e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="all">Tümü</option>
-              <option value="verified">✓ Onaylanmış</option>
-              <option value="unverified">⏳ Onay Bekliyor</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
-              Arama
-            </label>
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
-              <input
-                type="text"
-                placeholder="Email ile ara..."
-                value={filters.searchTerm || ''}
-                onChange={(e) => handleFilterChange('searchTerm', e.target.value)}
-                className="w-full pl-10 pr-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
+        <div className="bg-gradient-to-br from-indigo-500 to-violet-600 p-6 rounded-xl text-white shadow-lg">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-indigo-100 text-sm font-medium">Onboarding Bekliyor</p>
+              <p className="text-3xl font-bold mt-1">
+                {pipelineStats.onboardingPending}
+              </p>
             </div>
+            <GraduationCap className="h-10 w-10 text-indigo-200" />
           </div>
+          <p className="text-indigo-100 text-xs mt-2">Form doldurulmadı</p>
+        </div>
+
+        <div className="bg-gradient-to-br from-red-500 to-rose-600 p-6 rounded-xl text-white shadow-lg">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-red-100 text-sm font-medium">Yeniden Başvuru Bekliyor</p>
+              <p className="text-3xl font-bold mt-1">
+                {pipelineStats.rejectedReapply}
+              </p>
+            </div>
+            <AlertTriangle className="h-10 w-10 text-red-200" />
+          </div>
+          <p className="text-red-100 text-xs mt-2">Reddedilmiş başvurular</p>
         </div>
       </div>
+
+      <AdminFilterBar
+        searchPlaceholder="E-posta ile ara..."
+        searchValue={filters.searchTerm || ''}
+        onSearchChange={(v) => handleFilterChange('searchTerm', v)}
+        fields={ONBOARDING_FILTER_FIELDS}
+        values={onboardingFilterValues}
+        onFieldChange={(key, value) => handleFilterChange(key as keyof UserFilters, value)}
+        onClearAll={clearOnboardingFilters}
+        countWarning={
+          countApproximate
+            ? 'Toplam sayı yaklaşık — RPC migration çalıştırılırsa kesinleşir'
+            : undefined
+        }
+      />
 
       {/* Users List */}
       <div className="bg-white rounded-lg shadow-sm border">
@@ -563,10 +681,11 @@ const SystemUsersManagement: React.FC<SystemUsersManagementProps> = () => {
             <div>
               <h3 className="text-lg font-semibold text-gray-900 flex items-center">
                 <Users className="h-5 w-5 mr-2 text-blue-600" />
-                Onboarding Bekleyen Kullanıcılar ({users.length})
+                Onboarding Bekleyen Kullanıcılar ({totalCount})
               </h3>
               <p className="text-sm text-gray-500 mt-1">
-                Kayıt olmuş ancak profil bilgilerini henüz doldurmamış kullanıcılar (email onaylı ve onaysız)
+                Email/onboarding bekleyenler ve reddedilip yeniden başvurması gerekenler.
+                Admin onayı bekleyenler Gösterge Paneli&apos;ndedir.
               </p>
             </div>
             <Button
@@ -590,6 +709,10 @@ const SystemUsersManagement: React.FC<SystemUsersManagementProps> = () => {
           <div className="divide-y divide-gray-200">
             {users.map((user) => {
               const RoleIcon = getRoleIcon(user.role);
+              const pipelineStatus = getPipelineStatus(user);
+              const displayName = user.alumni
+                ? `${user.alumni.first_name} ${user.alumni.last_name}`.trim()
+                : user.email;
               return (
                 <div key={user.id} className="p-4 hover:bg-gray-50 transition-colors">
                   <div className="flex items-center justify-between">
@@ -604,13 +727,13 @@ const SystemUsersManagement: React.FC<SystemUsersManagementProps> = () => {
 
                       {/* Avatar */}
                       <div className="w-12 h-12 rounded-full bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center text-white font-bold">
-                        {user.email[0].toUpperCase()}
+                        {(user.alumni?.first_name?.[0] || user.email[0]).toUpperCase()}
                       </div>
 
                       {/* User Info */}
                       <div className="flex-1">
                         <div className="flex flex-col sm:flex-row sm:items-center gap-2 mb-1">
-                          <h4 className="text-sm font-medium text-gray-900">{user.email}</h4>
+                          <h4 className="text-sm font-medium text-gray-900">{displayName}</h4>
                           <div className="flex flex-wrap items-center gap-1.5">
                             <Badge variant={getStatusColor(user.is_active)}>
                               {getStatusText(user.is_active)}
@@ -619,7 +742,6 @@ const SystemUsersManagement: React.FC<SystemUsersManagementProps> = () => {
                               <RoleIcon className="h-3 w-3 mr-1" />
                               {user.role}
                             </Badge>
-                            {/* Email Verification Status Badge */}
                             {user.is_verified ? (
                               <Badge variant="success" className="text-xs">
                                 ✓ Email Onaylandı
@@ -629,13 +751,16 @@ const SystemUsersManagement: React.FC<SystemUsersManagementProps> = () => {
                                 ⏳ Email Onayı Bekliyor
                               </Badge>
                             )}
-                            {/* Onboarding Status Badge */}
-                            <Badge variant="secondary" className="text-xs">
-                              🔄 Onboarding Bekliyor
+                            <Badge variant="outline" className={`text-xs ${pipelineStatus.className}`}>
+                              {pipelineStatus.label}
                             </Badge>
                           </div>
                         </div>
-                        <div className="flex items-center space-x-4 text-xs text-gray-500">
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500">
+                          <span>{user.email}</span>
+                          {user.alumni?.member_id && (
+                            <span>Üye No: {user.alumni.member_id}</span>
+                          )}
                           <span className="flex items-center">
                             <Calendar className="h-3 w-3 mr-1" />
                             {formatDate(user.created_at)}
@@ -650,13 +775,55 @@ const SystemUsersManagement: React.FC<SystemUsersManagementProps> = () => {
                       </div>
                     </div>
 
+                    {userRole === 'admin'
+                      && user.role !== 'admin'
+                      && user.id !== currentUser?.id && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => openDeleteModal(user)}
+                        leftIcon={<Trash2 className="h-4 w-4" />}
+                        className="border-red-300 text-red-600 hover:bg-red-50 flex-shrink-0"
+                      >
+                        Sil
+                      </Button>
+                    )}
                   </div>
                 </div>
               );
             })}
           </div>
         )}
+        {totalCount > PAGE_SIZE && (
+          <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100 text-sm text-gray-600">
+            <span>
+              {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, totalCount)} / {totalCount}
+            </span>
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" disabled={page === 0} onClick={() => fetchUsers(page - 1)}>
+                Önceki
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={(page + 1) * PAGE_SIZE >= totalCount}
+                onClick={() => fetchUsers(page + 1)}
+              >
+                Sonraki
+              </Button>
+            </div>
+          </div>
+        )}
       </div>
+
+      {deleteTarget && (
+        <DeleteUserConfirmModal
+          user={deleteTarget}
+          loading={deleteLoading}
+          onClose={() => setDeleteTarget(null)}
+          onConfirm={handleConfirmDelete}
+        />
+      )}
     </div>
   );
 };

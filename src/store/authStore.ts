@@ -133,6 +133,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         .from('alumni')
         .select('*')
         .eq('user_id', supabaseUser.id)
+        .order('created_at', { ascending: false })
+        .limit(1)
         .maybeSingle();
 
       if (error && error.code !== 'PGRST116') {

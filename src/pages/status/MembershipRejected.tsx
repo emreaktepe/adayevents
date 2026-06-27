@@ -74,9 +74,18 @@ const MembershipRejected: React.FC = () => {
     }
   };
 
-  const handleReapply = () => {
-    // Directly navigate - let onboarding process handle the status update
-    window.location.href = '/onboarding';
+  const handleReapply = async () => {
+    if (!user || reapplying) return;
+    setReapplying(true);
+    setError(null);
+    try {
+      navigate('/onboarding');
+    } catch (err) {
+      console.error('Reapply navigation error:', err);
+      setError('Yeniden başvuru sayfasına yönlendirilemedi. Lütfen tekrar deneyin.');
+    } finally {
+      setReapplying(false);
+    }
   };
 
   const handleEditProfile = () => {
@@ -294,9 +303,10 @@ const MembershipRejected: React.FC = () => {
                   onClick={handleReapply}
                   variant="outline"
                   className="flex-1"
+                  disabled={reapplying}
                 >
-                  <RefreshCw className="h-4 w-4 mr-2" />
-                  Yeniden Başvur
+                  <RefreshCw className={`h-4 w-4 mr-2 ${reapplying ? 'animate-spin' : ''}`} />
+                  {reapplying ? 'Yönlendiriliyor...' : 'Yeniden Başvur'}
                 </Button>
               </div>
             </Card>

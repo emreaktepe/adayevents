@@ -7,12 +7,13 @@ import EventDetailModal from '../components/events/EventDetailModal';
 import RegistrationNoticeModal from '../components/events/RegistrationNoticeModal';
 import EventsHeroBanner from '../components/events/EventsHeroBanner';
 import { heroService } from '../services/heroService';
+import { brandService } from '../services/brandService';
 import { format, endOfWeek, endOfMonth, isWithinInterval, startOfDay } from 'date-fns';
 import { tr } from 'date-fns/locale';
 import { Calendar, Search, Star, X, MapPin, Clock, ChevronDown, SlidersHorizontal } from 'lucide-react';
 
+import { getEventLocationText } from '../utils/eventDisplay';
 import {
-  findMissingRequiredCustomField,
   isEventAtCapacity,
   needsRegistrationExtraStep,
 } from '../utils/eventRegistration';
@@ -197,11 +198,33 @@ const Events = () => {
         event_registrations: event.event_registrations || [],
         registered_count: Number(countsByEvent[event.id]?.registered_count ?? 0),
         waitlist_count: Number(countsByEvent[event.id]?.waitlist_count ?? 0),
-        // Handle capacity vs max_attendees
         max_attendees: event.max_attendees || event.capacity,
-        // Ensure we have proper date handling
         primary_date: event.start_date || event.date
       })) || [];
+
+      // Pop-up kampanya etkinliklerini toggle ayarlarına göre filtrele
+      try {
+        const campaignSettings = await brandService.getSettings();
+        processedEvents = processedEvents.filter((event) => {
+          if (event.popup_event_role === 'brand_application') {
+            return (
+              campaignSettings.popup_campaign_active &&
+              campaignSettings.popup_brand_event_active &&
+              event.id === campaignSettings.popup_brand_event_id
+            );
+          }
+          if (event.popup_event_role === 'public_visitor') {
+            return (
+              campaignSettings.popup_campaign_active &&
+              campaignSettings.popup_public_event_active &&
+              event.id === campaignSettings.popup_public_event_id
+            );
+          }
+          return true;
+        });
+      } catch (settingsErr) {
+        console.error('Campaign settings fetch failed:', settingsErr);
+      }
       
       // Special sorting for 'all' filter: upcoming first, then recent past
       if (filters.dateRange === 'all' && processedEvents.length > 0) {
@@ -556,11 +579,7 @@ const Events = () => {
     return timePart?.slice(0, 5) || '--:--';
   };
 
-  const getLocationText = (event) => {
-    if (typeof event.location === 'string') return event.location;
-    if (typeof event.location === 'object' && event.location?.address) return event.location.address;
-    return 'Konum bilgisi yok';
-  };
+  const getLocationText = (event) => getEventLocationText(event);
 
   const displayedEvents = useMemo(() => {
     if (!searchTerm.trim()) return events;

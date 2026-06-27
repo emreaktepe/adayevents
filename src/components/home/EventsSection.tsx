@@ -1,11 +1,12 @@
-import React, { useState, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import EventCard from '../events/EventCard';
 import EventDetailModal from '../events/EventDetailModal';
 import RegistrationNoticeModal from '../events/RegistrationNoticeModal';
 import { Event } from '../../types';
 import { useAuthStore } from '../../store/authStore';
-import Button from '../ui/Button';
+import HomeSectionHeading from './HomeSectionHeading';
+import HomeSectionMoreButton from './HomeSectionMoreButton';
 import { supabase } from '../../lib/supabase';
 import {
   findMissingRequiredCustomField,
@@ -63,11 +64,27 @@ const EventsSection: React.FC<EventsSectionProps> = ({ events }) => {
     setShowEventDetail(true);
   };
 
-  // Kayıt tarihi geçmemiş etkinlikleri filtrele
-  const availableEvents = events.filter(event => {
-    if (!event.registrationDeadline) return true; // Kayıt tarihi yoksa göster
-    return new Date(event.registrationDeadline) > new Date(); // Kayıt tarihi geçmemişse göster
-  });
+  const getEventDate = (event: Event) =>
+    new Date((event as any).start_date || event.startDate);
+
+  // Aktif etkinlik varsa öne çıkan olarak en başa; kalan slotları son geçmiş etkinliklerle doldur
+  const displayEvents = useMemo(() => {
+    const now = new Date();
+    const upcoming = events
+      .filter((event) => getEventDate(event) >= now)
+      .sort((a, b) => getEventDate(a).getTime() - getEventDate(b).getTime());
+    const past = events
+      .filter((event) => getEventDate(event) < now)
+      .sort((a, b) => getEventDate(b).getTime() - getEventDate(a).getTime());
+
+    if (upcoming.length > 0) {
+      const activeEvent = { ...upcoming[0], featured: true };
+      const pastEvents = past.slice(0, 2).map((event) => ({ ...event, featured: false }));
+      return [activeEvent, ...pastEvents];
+    }
+
+    return past.slice(0, 3).map((event) => ({ ...event, featured: false }));
+  }, [events]);
 
   // Kullanıcının kayıtlı olup olmadığını kontrol et
   const isUserRegistered = (event: Event) => {
@@ -284,18 +301,13 @@ const EventsSection: React.FC<EventsSectionProps> = ({ events }) => {
   return (
     <section className="py-16 bg-gray-50">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="text-center mb-12">
-          <h2 className="text-3xl font-bold text-gray-900">Yaklaşan Etkinlikler</h2>
-          <p className="mt-4 text-lg text-gray-600 max-w-3xl mx-auto">
-            Mezunlarımız ve öğrencilerimiz için düzenlenen etkinliklerle ağınızı genişletin, 
-            yeni bilgiler edinin ve Bilgi ailesinin bir parçası olmaya devam edin.
-          </p>
-        </div>
+        <HomeSectionHeading title="Etkinlikler" variant="events" />
         
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {availableEvents.slice(0, 3).map((event) => (
+          {displayEvents.map((event) => (
             <EventCard
               key={event.id}
+              variant="home"
               event={withCounts(event)}
               isRegistered={isUserRegistered(event)}
               onRegister={() => handleRegisterClick(event)}
@@ -306,11 +318,7 @@ const EventsSection: React.FC<EventsSectionProps> = ({ events }) => {
         </div>
         
         <div className="mt-12 text-center">
-          <Link to="/events">
-            <Button variant="outline" size="lg">
-              Tüm Etkinlikleri Gör
-            </Button>
-          </Link>
+          <HomeSectionMoreButton to="/events">Tüm Etkinlikleri Gör</HomeSectionMoreButton>
         </div>
       </div>
 

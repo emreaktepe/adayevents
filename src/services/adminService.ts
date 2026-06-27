@@ -10,6 +10,51 @@ export interface UserFilters {
   memberType?: 'all' | 'legacy' | 'new';
   searchTerm?: string;
   year?: number;
+  faculty?: string;
+  department?: string;
+  graduationYear?: number | 'all';
+  registrationPeriod?: 'all' | 'week' | 'month';
+  /** Sistem Kullanıcıları sekmesi — onboarding pipeline durumu */
+  systemUserStatus?: SystemUserPipelineStatus;
+}
+
+export type SystemUserPipelineStatus =
+  | 'all'
+  | 'email_pending'
+  | 'onboarding_pending'
+  | 'rejected_reapply';
+
+export function getSystemUserPipelineStatus(
+  user: SystemUser
+): Exclude<SystemUserPipelineStatus, 'all'> | null {
+  if (user.alumni?.admin_approval_status === 'rejected') {
+    return 'rejected_reapply';
+  }
+  if (!user.alumni && !user.is_verified) {
+    return 'email_pending';
+  }
+  if (!user.alumni && user.is_verified) {
+    return 'onboarding_pending';
+  }
+  return null;
+}
+
+export function matchesSystemUserPipelineFilter(
+  user: SystemUser,
+  filter?: SystemUserPipelineStatus
+): boolean {
+  const status = getSystemUserPipelineStatus(user);
+  if (status === null) return false;
+  if (!filter || filter === 'all') return true;
+  return status === filter;
+}
+
+export interface PendingAlumniFilters {
+  searchTerm?: string;
+  profileCompletion?: 'all' | 'high' | 'low';
+  applicationPeriod?: 'all' | 'week' | 'month';
+  duesStatus?: 'all' | 'paid' | 'pending' | 'not_paid';
+  hasReceipt?: 'all' | 'yes' | 'no';
 }
 
 export interface SystemUser {
@@ -60,9 +105,432 @@ export interface SystemUser {
   }>;
 }
 
+export interface PendingAlumniAdmin {
+  id: string;
+  member_id: string;
+  first_name: string;
+  last_name: string;
+  email: string;
+  faculty: string;
+  department: string;
+  graduation_year: number;
+  phone_number: string;
+  created_at: string;
+  profile_completion_percentage: number;
+  tc_no?: string;
+  birth_date?: string;
+  current_job?: unknown;
+  bio?: string;
+  user_id: string;
+  reference_member_ids?: string[] | string;
+  nationality?: string;
+  degree?: string;
+  is_legacy_member?: boolean;
+  derbis_registered?: boolean;
+  derbis_registered_at?: string | null;
+  derbis_notes?: string | null;
+  admin_approval_status?: string;
+  admin_approval_date?: string | null;
+  documents?: Array<{
+    id: string;
+    document_type: 'membershipForm' | 'diplomaDocument';
+    document_name: string;
+    file_path?: string;
+    file_size?: number;
+    upload_date: string;
+    verification_status: 'pending' | 'verified' | 'rejected';
+  }>;
+  reference_alumni?: {
+    id: string;
+    member_id: string;
+    first_name: string;
+    last_name: string;
+    department: string;
+    graduation_year: number;
+    current_job?: unknown;
+    profile_photo?: string;
+    membership_status: string;
+  };
+  duesStatus?: {
+    currentYearStatus: 'paid' | 'pending' | 'not_paid' | 'approved' | 'unpaid';
+    totalOwed: number;
+    overdueYears: number[];
+    lastPaymentDate?: string;
+  };
+  receiptInfo?: {
+    paymentId: string;
+    receiptFilePath: string;
+    paymentDate: string;
+    amount: number;
+    status: string;
+  };
+}
+
+const DERBIS_SUMMARY_TTL_MS = 60_000;
+const ONBOARDING_ALUMNI_IDS_TTL_MS = 60_000;
+
+let derbisSummaryCache: {
+  at: number;
+  data: { registered: number; pending: number; urgent: number; overdue: number };
+} | null = null;
+
+let onboardingExcludedUserIdsCache: { at: number; ids: Set<string> } | null = null;
+
+const ALUMNI_ADMIN_COLUMNS =
+  'id, first_name, last_name, member_id, membership_status, admin_approval_status, admin_approval_date, graduation_year, department, faculty, is_legacy_member, derbis_registered, derbis_registered_at, derbis_notes, user_id, created_at';
+
+/** Admin onay kuyruğunda gösterilecek durumlar */
+const PENDING_APPROVAL_STATUSES = ['pending', 'under_review'] as const;
+
+const PENDING_ALUMNI_SELECT = `
+  id,
+  member_id,
+  first_name,
+  last_name,
+  faculty,
+  department,
+  graduation_year,
+  phone_number,
+  created_at,
+  profile_completion_percentage,
+  tc_no,
+  birth_date,
+  updated_at,
+  onboarding_completed_at,
+  current_job,
+  bio,
+  user_id,
+  reference_member_ids,
+  nationality,
+  degree,
+  is_legacy_member,
+  derbis_registered,
+  derbis_registered_at,
+  derbis_notes,
+  admin_approval_status,
+  admin_approval_date
+`;
+
+const DUES_STATUS_COLUMNS =
+  'user_id, dues_year, overall_status, payment_date, dues_amount, reference_number, payment_method, payment_notes';
+
+function parseReferenceMemberIds(raw: unknown): string[] {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw.map(String);
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+      try {
+        return JSON.parse(trimmed);
+      } catch {
+        const matches = trimmed.match(/['"]([^'"]+)['"]/g);
+        if (matches) return matches.map((m) => m.replace(/['"]/g, ''));
+      }
+    }
+    return trimmed.split(',').map((id) => id.trim()).filter(Boolean);
+  }
+  return [];
+}
+
+function chunkIds(ids: string[], size = 100): string[][] {
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += size) {
+    chunks.push(ids.slice(i, i + size));
+  }
+  return chunks;
+}
+
+async function fetchRowsByIn<T extends Record<string, unknown>>(
+  table: string,
+  column: string,
+  ids: string[],
+  select: string
+): Promise<T[]> {
+  if (ids.length === 0) return [];
+  const rows: T[] = [];
+  for (const chunk of chunkIds(ids)) {
+    const { data, error } = await supabase.from(table).select(select).in(column, chunk);
+    if (error) throw error;
+    rows.push(...((data || []) as T[]));
+  }
+  return rows;
+}
+
+type PendingAlumniRow = {
+  id: string;
+  member_id: string;
+  first_name: string;
+  last_name: string;
+  faculty: string;
+  department: string;
+  graduation_year: number;
+  phone_number: string;
+  created_at: string;
+  profile_completion_percentage: number;
+  tc_no?: string;
+  birth_date?: string;
+  current_job?: unknown;
+  bio?: string;
+  user_id: string;
+  reference_member_ids?: string[] | string;
+  nationality?: string;
+  degree?: string;
+};
+
+function periodStartDate(period: 'week' | 'month'): string {
+  const d = new Date();
+  if (period === 'week') d.setDate(d.getDate() - 7);
+  else d.setDate(d.getDate() - 30);
+  return d.toISOString();
+}
+
+async function resolvePendingUserIdRestrictions(
+  filters: PendingAlumniFilters,
+  currentYear: number
+): Promise<string[] | null | 'empty'> {
+  const sets: string[][] = [];
+
+  if (filters.duesStatus && filters.duesStatus !== 'all') {
+    let duesQuery = supabase
+      .from('user_dues_status')
+      .select('user_id')
+      .eq('dues_year', currentYear);
+
+    switch (filters.duesStatus) {
+      case 'paid':
+        duesQuery = duesQuery.eq('overall_status', 'paid');
+        break;
+      case 'pending':
+        duesQuery = duesQuery.eq('overall_status', 'pending');
+        break;
+      case 'not_paid':
+        duesQuery = duesQuery.eq('overall_status', 'not_paid');
+        break;
+    }
+
+    const { data, error } = await duesQuery;
+    if (error) throw error;
+    sets.push((data || []).map((r) => r.user_id as string));
+  }
+
+  if (filters.hasReceipt && filters.hasReceipt !== 'all') {
+    const { data: receiptRows, error: receiptError } = await supabase
+      .from('dues_payments')
+      .select('user_id')
+      .not('receipt_file_path', 'is', null);
+    if (receiptError) throw receiptError;
+
+    const withReceipt = [...new Set((receiptRows || []).map((r) => r.user_id as string))];
+
+    if (filters.hasReceipt === 'yes') {
+      sets.push(withReceipt);
+    } else {
+      const { data: pendingRows, error: pendingError } = await supabase
+        .from('alumni')
+        .select('user_id')
+        .in('admin_approval_status', [...PENDING_APPROVAL_STATUSES]);
+      if (pendingError) throw pendingError;
+      const receiptSet = new Set(withReceipt);
+      sets.push(
+        (pendingRows || [])
+          .map((r) => r.user_id as string)
+          .filter((id) => id && !receiptSet.has(id))
+      );
+    }
+  }
+
+  if (sets.length === 0) return null;
+  if (sets.some((s) => s.length === 0)) return 'empty';
+
+  return sets.reduce((acc, cur) => {
+    const set = new Set(cur);
+    return acc.filter((id) => set.has(id));
+  }, sets[0]);
+}
+
+async function enrichPendingAlumniBatch(
+  alumniRows: PendingAlumniRow[],
+  currentYear: number
+): Promise<PendingAlumniAdmin[]> {
+  if (!alumniRows.length) return [];
+
+  const alumniIds = alumniRows.map((r) => r.id);
+  const userIds = alumniRows.map((r) => r.user_id).filter(Boolean);
+  const firstRefMemberIds = alumniRows
+    .map((r) => parseReferenceMemberIds(r.reference_member_ids)[0])
+    .filter(Boolean) as string[];
+
+  const [documentsRows, duesRows, paymentRows, refAlumniRows, userEmailRows] = await Promise.all([
+    fetchRowsByIn<{
+      id: string;
+      alumni_id: string;
+      document_type: string;
+      document_name: string;
+      file_path?: string;
+      file_size?: number;
+      upload_date: string;
+      verification_status: string;
+    }>('application_documents', 'alumni_id', alumniIds, `
+      id, alumni_id, document_type, document_name, file_path, file_size, upload_date, verification_status
+    `),
+    userIds.length
+      ? supabase
+          .from('user_dues_status')
+          .select('user_id, overall_status, dues_amount, payment_date, dues_year')
+          .in('user_id', userIds)
+          .eq('dues_year', currentYear)
+          .then(({ data, error }) => {
+            if (error) throw error;
+            return data || [];
+          })
+      : Promise.resolve([]),
+    fetchRowsByIn<{
+      id: string;
+      user_id: string;
+      receipt_file_path?: string;
+      payment_date?: string;
+      amount?: number;
+      status?: string;
+      created_at?: string;
+    }>('dues_payments', 'user_id', userIds, 'id, user_id, receipt_file_path, payment_date, amount, status, created_at'),
+    firstRefMemberIds.length
+      ? supabase
+          .from('alumni')
+          .select('id, member_id, first_name, last_name, department, graduation_year, current_job, profile_photo, membership_status')
+          .in('member_id', [...new Set(firstRefMemberIds)])
+          .then(({ data, error }) => {
+            if (error) throw error;
+            return data || [];
+          })
+      : Promise.resolve([]),
+    userIds.length
+      ? fetchRowsByIn<{ id: string; email: string }>('users', 'id', userIds, 'id, email')
+      : Promise.resolve([]),
+  ]);
+
+  const emailByUserId = new Map<string, string>();
+  for (const row of userEmailRows) {
+    if (row.email) emailByUserId.set(row.id, row.email);
+  }
+
+  const documentsByAlumni = new Map<string, PendingAlumniAdmin['documents']>();
+  for (const doc of documentsRows) {
+    const list = documentsByAlumni.get(doc.alumni_id) || [];
+    list.push({
+      id: doc.id,
+      document_type: doc.document_type as 'membershipForm' | 'diplomaDocument',
+      document_name: doc.document_name,
+      file_path: doc.file_path,
+      file_size: doc.file_size,
+      upload_date: doc.upload_date,
+      verification_status: doc.verification_status as 'pending' | 'verified' | 'rejected',
+    });
+    documentsByAlumni.set(doc.alumni_id, list);
+  }
+
+  const duesByUser = new Map<string, (typeof duesRows)[0]>();
+  for (const row of duesRows) {
+    duesByUser.set(row.user_id, row);
+  }
+
+  const latestPaymentByUser = new Map<string, (typeof paymentRows)[0]>();
+  for (const row of paymentRows) {
+    const existing = latestPaymentByUser.get(row.user_id);
+    if (!existing || (row.created_at || '') > (existing.created_at || '')) {
+      latestPaymentByUser.set(row.user_id, row);
+    }
+  }
+
+  const refByMemberId = new Map<string, (typeof refAlumniRows)[0]>();
+  for (const ref of refAlumniRows) {
+    refByMemberId.set(ref.member_id, ref);
+  }
+
+  return alumniRows.map((alumni) => {
+    const userEmail =
+      emailByUserId.get(alumni.user_id) ||
+      `${String(alumni.first_name).toLowerCase()}.${String(alumni.last_name).toLowerCase()}@alumni.edu`;
+
+    const referenceMemberIds = parseReferenceMemberIds(alumni.reference_member_ids);
+    const referenceAlumni = referenceMemberIds[0]
+      ? refByMemberId.get(referenceMemberIds[0])
+      : undefined;
+
+    let documents = documentsByAlumni.get(alumni.id);
+    if (!documents?.length) {
+      documents = [
+        {
+          id: `${alumni.id}_membership`,
+          document_type: 'membershipForm',
+          document_name: 'Bilgi Mezun Üyelik Formu.pdf',
+          file_size: 147000,
+          upload_date: alumni.created_at,
+          verification_status: 'pending',
+        },
+        {
+          id: `${alumni.id}_diploma`,
+          document_type: 'diplomaDocument',
+          document_name: 'Mezuniyet_Belgesi.pdf',
+          file_size: 250000,
+          upload_date: alumni.created_at,
+          verification_status: 'pending',
+        },
+      ];
+    }
+
+    const duesRow = alumni.user_id ? duesByUser.get(alumni.user_id) : undefined;
+    const paymentRow = alumni.user_id ? latestPaymentByUser.get(alumni.user_id) : undefined;
+
+    return {
+      ...alumni,
+      email: userEmail,
+      reference_member_ids: referenceMemberIds,
+      reference_alumni: referenceAlumni,
+      documents,
+        duesStatus: duesRow
+          ? {
+              currentYearStatus: (duesRow.overall_status || 'not_paid') as
+                | 'paid'
+                | 'pending'
+                | 'not_paid',
+              totalOwed: duesRow.dues_amount || 0,
+              overdueYears: [],
+              lastPaymentDate: duesRow.payment_date,
+            }
+          : undefined,
+      receiptInfo:
+        paymentRow?.receipt_file_path
+          ? {
+              paymentId: paymentRow.id,
+              receiptFilePath: paymentRow.receipt_file_path,
+              paymentDate: paymentRow.payment_date || '',
+              amount: paymentRow.amount || 0,
+              status: paymentRow.status || '',
+            }
+          : undefined,
+    } as PendingAlumniAdmin;
+  });
+}
+
+let duesPeriodCache: { year: number; period: Record<string, unknown> | null } | null = null;
+
+async function getActiveDuesPeriod(year: number) {
+  if (duesPeriodCache?.year === year) return duesPeriodCache.period;
+  const { data, error } = await supabase
+    .from('dues_periods')
+    .select('*')
+    .eq('year', year)
+    .eq('is_active', true)
+    .maybeSingle();
+  if (error) console.warn('Error fetching dues period:', error);
+  duesPeriodCache = { year, period: data };
+  return data;
+}
+
 class AdminService {
   /**
    * Fetch all users with optional filtering
+   * @deprecated N+1 sorgu kullanır — fetchAlumniUsers kullanın
    */
   async fetchAllUsers(filters: UserFilters = {}): Promise<SystemUser[]> {
     try {
@@ -430,19 +898,39 @@ class AdminService {
 
   /**
    * Admin panelinin üst metrik kartı için DERBİS özet sayıları.
-   *
-   * - registered : DERBİS kaydı tamamlanmış toplam mezun
-   * - pending    : Onaylı, DERBİS kaydı yapılmamış (süre içinde)
-   * - urgent     : Onaylı, DERBİS kaydı yapılmamış, son 14 gün içinde
-   * - overdue    : Onaylı, DERBİS kaydı yapılmamış, 2 aylık yasal süre aşılmış
+   * 60 saniye session cache kullanır.
    */
-  async getDerbisSummary(): Promise<{
+  async getDerbisSummary(forceRefresh = false): Promise<{
     registered: number;
     pending: number;
     urgent: number;
     overdue: number;
   }> {
+    const now = Date.now();
+    if (!forceRefresh && derbisSummaryCache && now - derbisSummaryCache.at < DERBIS_SUMMARY_TTL_MS) {
+      return derbisSummaryCache.data;
+    }
+
     try {
+      const { data: rpcRows, error: rpcError } = await supabase.rpc('get_derbis_summary');
+
+      if (!rpcError && rpcRows?.length) {
+        const row = rpcRows[0] as {
+          registered?: number | string;
+          pending?: number | string;
+          urgent?: number | string;
+          overdue?: number | string;
+        };
+        const result = {
+          registered: Number(row.registered) || 0,
+          pending: Number(row.pending) || 0,
+          urgent: Number(row.urgent) || 0,
+          overdue: Number(row.overdue) || 0,
+        };
+        derbisSummaryCache = { at: now, data: result };
+        return result;
+      }
+
       const { data, error } = await supabase
         .from('alumni')
         .select('admin_approval_status, admin_approval_date, derbis_registered, is_legacy_member')
@@ -456,7 +944,7 @@ class AdminService {
       let overdue = 0;
 
       for (const row of data ?? []) {
-        const info = getDerbisDeadlineInfo(row as any);
+        const info = getDerbisDeadlineInfo(row as Parameters<typeof getDerbisDeadlineInfo>[0]);
         if (info.registered) {
           registered += 1;
           continue;
@@ -467,34 +955,127 @@ class AdminService {
         else pending += 1;
       }
 
-      return { registered, pending, urgent, overdue };
-    } catch (error: any) {
-      console.error('💥 AdminService: Error in getDerbisSummary:', error);
+      const result = { registered, pending, urgent, overdue };
+      derbisSummaryCache = { at: now, data: result };
+      return result;
+    } catch (error: unknown) {
+      console.error('AdminService: Error in getDerbisSummary:', error);
       return { registered: 0, pending: 0, urgent: 0, overdue: 0 };
     }
   }
 
   /**
-   * Fetch user's dues status and calculate membership impact
+   * Onay bekleyen mezunları batch sorgularla yükler (N+1 yok).
    */
+  async fetchPendingAlumniForAdmin(
+    page = 0,
+    pageSize = 50,
+    filters: PendingAlumniFilters = {}
+  ): Promise<{ items: PendingAlumniAdmin[]; totalCount: number }> {
+    const currentYear = new Date().getFullYear();
+
+    const userIdRestriction = await resolvePendingUserIdRestrictions(filters, currentYear);
+    if (userIdRestriction === 'empty') {
+      return { items: [], totalCount: 0 };
+    }
+
+    let query = supabase
+      .from('alumni')
+      .select(PENDING_ALUMNI_SELECT, { count: 'exact' })
+      .in('admin_approval_status', [...PENDING_APPROVAL_STATUSES])
+      .order('updated_at', { ascending: false });
+
+    if (userIdRestriction?.length) {
+      query = query.in('user_id', userIdRestriction);
+    }
+
+    if (filters.profileCompletion === 'high') {
+      query = query.gte('profile_completion_percentage', 80);
+    } else if (filters.profileCompletion === 'low') {
+      query = query.lt('profile_completion_percentage', 50);
+    }
+
+    if (filters.applicationPeriod === 'week') {
+      query = query.gte('created_at', periodStartDate('week'));
+    } else if (filters.applicationPeriod === 'month') {
+      query = query.gte('created_at', periodStartDate('month'));
+    }
+
+    const term = filters.searchTerm?.trim();
+    if (term) {
+      const safeTerm = term.replace(/[,()]/g, '');
+      if (safeTerm.includes('@')) {
+        const { data: emailUsers, error: emailError } = await supabase
+          .from('users')
+          .select('id')
+          .ilike('email', `%${safeTerm}%`);
+        if (emailError) throw emailError;
+        const userIds = (emailUsers || []).map((u) => u.id);
+        if (!userIds.length) return { items: [], totalCount: 0 };
+        query = query.in('user_id', userIds);
+      } else {
+        query = query.or(
+          `first_name.ilike.%${safeTerm}%,last_name.ilike.%${safeTerm}%,member_id.ilike.%${safeTerm}%,reference_member_ids.ilike.%${safeTerm}%,faculty.ilike.%${safeTerm}%,department.ilike.%${safeTerm}%`
+        );
+      }
+    }
+
+    const from = page * pageSize;
+    const to = from + pageSize - 1;
+    const { data: alumniRows, error: alumniError, count } = await query.range(from, to);
+
+    if (alumniError) throw alumniError;
+    if (!alumniRows?.length) return { items: [], totalCount: count ?? 0 };
+
+    try {
+      const items = await enrichPendingAlumniBatch(alumniRows as PendingAlumniRow[], currentYear);
+      return { items, totalCount: count ?? 0 };
+    } catch (enrichError) {
+      console.error('AdminService: enrichPendingAlumniBatch failed:', enrichError);
+      // Ana kayıtlar geldi — enrichment hatasında yine de listeyi göster
+      return {
+        items: (alumniRows as PendingAlumniRow[]).map((row) => ({
+          ...row,
+          email: `${String(row.first_name).toLowerCase()}.${String(row.last_name).toLowerCase()}@alumni.edu`,
+          reference_member_ids: parseReferenceMemberIds(row.reference_member_ids),
+        })) as PendingAlumniAdmin[],
+        totalCount: count ?? 0,
+      };
+    }
+  }
+
+  /** Tek mezun başvuru detayı (modal yenileme için). */
+  async fetchPendingAlumniDetail(alumniId: string): Promise<PendingAlumniAdmin | null> {
+    const currentYear = new Date().getFullYear();
+    const { data, error } = await supabase
+      .from('alumni')
+      .select(PENDING_ALUMNI_SELECT)
+      .eq('id', alumniId)
+      .maybeSingle();
+
+    if (error) throw error;
+    if (!data) return null;
+
+    try {
+      const items = await enrichPendingAlumniBatch([data as PendingAlumniRow], currentYear);
+      return items[0] ?? null;
+    } catch (enrichError) {
+      console.error('AdminService: fetchPendingAlumniDetail enrich failed:', enrichError);
+      const row = data as PendingAlumniRow;
+      return {
+        ...row,
+        email: `${String(row.first_name).toLowerCase()}.${String(row.last_name).toLowerCase()}@alumni.edu`,
+        reference_member_ids: parseReferenceMemberIds(row.reference_member_ids),
+      } as PendingAlumniAdmin;
+    }
+  }
+
+  /** @deprecated N+1 sorgu kullanır — fetchAlumniUsers kullanın */
   private async fetchUserDuesStatus(userId: string, year?: number): Promise<SystemUser['duesStatus']> {
     try {
-      // Get current year or use provided year
       const currentYear = year || new Date().getFullYear();
+      const currentPeriod = await getActiveDuesPeriod(currentYear);
 
-      // First, get the current active dues period
-      const { data: currentPeriod, error: periodError } = await supabase
-        .from('dues_periods')
-        .select('*')
-        .eq('year', currentYear)
-        .eq('is_active', true)
-        .maybeSingle();
-
-      if (periodError) {
-        console.warn('⚠️ Error fetching current dues period:', periodError);
-      }
-
-      // Fetch user's dues payments from user_dues_status view
       const { data: duesData, error: duesError } = await supabase
         .from('user_dues_status')
         .select('*')
@@ -502,7 +1083,7 @@ class AdminService {
         .order('dues_year', { ascending: false });
 
       if (duesError) {
-        console.warn('⚠️ Error fetching dues data:', duesError);
+        console.warn('Error fetching dues data:', duesError);
         return undefined;
       }
 
@@ -513,22 +1094,19 @@ class AdminService {
           paidYears: [],
           overdueYears: [],
           lastPaymentDate: null,
-          membershipStatusAffected: false
+          membershipStatusAffected: false,
         };
       }
 
-      // Process dues data
       const paidYears: number[] = [];
       const overdueYears: number[] = [];
       let totalOwed = 0;
       let lastPaymentDate: string | null = null;
       let currentYearStatus: 'paid' | 'pending' | 'not_paid' = 'not_paid';
 
-      // Find current year payment specifically
-      const currentYearPayment = duesData.find(dues => dues.dues_year === currentYear);
-      
+      const currentYearPayment = duesData.find((dues) => dues.dues_year === currentYear);
+
       if (currentYearPayment) {
-        // Check current year payment status
         switch (currentYearPayment.overall_status) {
           case 'paid':
             currentYearStatus = 'paid';
@@ -541,62 +1119,46 @@ class AdminService {
             break;
         }
       } else if (currentPeriod) {
-        // If there's an active period but no payment record, it's not paid
         currentYearStatus = 'not_paid';
       }
 
-      // Process all dues data for other calculations
-      duesData.forEach(dues => {
+      duesData.forEach((dues) => {
         if (dues.overall_status === 'paid') {
           paidYears.push(dues.dues_year);
           if (dues.payment_date && (!lastPaymentDate || dues.payment_date > lastPaymentDate)) {
             lastPaymentDate = dues.payment_date;
           }
         } else if (dues.overall_status === 'not_paid') {
-          // Only count as overdue if it's a past year AND not paid
           if (dues.dues_year < currentYear) {
             overdueYears.push(dues.dues_year);
             totalOwed += dues.dues_amount || 0;
           }
-        } else if (dues.overall_status === 'pending') {
-          // Pending payments don't count as overdue, but may contribute to total owed
-          // Don't add to overdueYears for pending status
         }
       });
 
-      // Determine if membership status is affected
-      // Risk criteria: 2+ years overdue OR current year not paid and previous year overdue
       const previousYearOverdue = overdueYears.includes(currentYear - 1);
       const multipleYearsOverdue = overdueYears.length >= 2;
       const currentYearNotPaid = currentYearStatus === 'not_paid';
-      
       const membershipStatusAffected = multipleYearsOverdue || (currentYearNotPaid && previousYearOverdue);
-
-      // Get reference number and payment details from current year payment
-      const referenceNumber = currentYearPayment?.reference_number || null;
-      const paymentMethod = currentYearPayment?.payment_method || null;
-      const paymentNotes = currentYearPayment?.payment_notes || null;
 
       return {
         currentYearStatus,
         totalOwed,
-        paidYears: paidYears.sort((a, b) => b - a), // Most recent first
-        overdueYears: overdueYears.sort((a, b) => a - b), // Oldest first
+        paidYears: paidYears.sort((a, b) => b - a),
+        overdueYears: overdueYears.sort((a, b) => a - b),
         lastPaymentDate,
         membershipStatusAffected,
-        referenceNumber,
-        paymentMethod,
-        paymentNotes
+        referenceNumber: currentYearPayment?.reference_number || null,
+        paymentMethod: currentYearPayment?.payment_method || null,
+        paymentNotes: currentYearPayment?.payment_notes || null,
       };
-    } catch (error: any) {
-      console.error('💥 Error fetching user dues status:', error);
+    } catch (error: unknown) {
+      console.error('Error fetching user dues status:', error);
       return undefined;
     }
   }
 
-  /**
-   * Get users with advanced filtering including dues status
-   */
+  /** @deprecated N+1 sorgu kullanır — fetchAlumniUsers kullanın */
   async fetchUsersWithFilters(filters: {
     role?: string;
     status?: string;
@@ -794,137 +1356,228 @@ class AdminService {
   }
 
   /**
-   * Fetch users who are in onboarding process (both email confirmed and unconfirmed)
-   * This is for the System Users tab - users who haven't completed onboarding yet
+   * Dashboard kuyruğundaki (approved / pending / under_review) kullanıcılar —
+   * Sistem Kullanıcıları listesinde gösterilmez.
    */
-  async fetchOnboardingUsers(filters: UserFilters = {}): Promise<SystemUser[]> {
+  private async getCachedExcludedSystemUserIds(): Promise<Set<string>> {
+    const now = Date.now();
+    if (
+      onboardingExcludedUserIdsCache &&
+      now - onboardingExcludedUserIdsCache.at < ONBOARDING_ALUMNI_IDS_TTL_MS
+    ) {
+      return onboardingExcludedUserIdsCache.ids;
+    }
+
+    const ids: string[] = [];
+    let alumniPage = 0;
+    const pageSize = 1000;
+    while (true) {
+      const { data, error } = await supabase
+        .from('alumni')
+        .select('user_id')
+        .in('admin_approval_status', ['approved', 'pending', 'under_review'])
+        .range(alumniPage * pageSize, (alumniPage + 1) * pageSize - 1);
+      if (error) throw error;
+      if (!data?.length) break;
+      ids.push(...data.map((a) => a.user_id));
+      if (data.length < pageSize) break;
+      alumniPage++;
+    }
+
+    const set = new Set(ids);
+    onboardingExcludedUserIdsCache = { at: now, ids: set };
+    return set;
+  }
+
+  /** Sistem Kullanıcıları: alumni yok veya yalnızca rejected. */
+  private filterSystemUsersPipeline(
+    users: SystemUser[],
+    pipelineFilter?: SystemUserPipelineStatus
+  ): SystemUser[] {
+    return users.filter((user) => matchesSystemUserPipelineFilter(user, pipelineFilter));
+  }
+
+  private async enrichOnboardingUsersBatch(users: SystemUser[]): Promise<SystemUser[]> {
+    if (!users.length) return users;
+
+    const userIds = users.map((u) => u.id);
+    const { data: alumniRows, error } = await supabase
+      .from('alumni')
+      .select(
+        'id, user_id, first_name, last_name, member_id, membership_status, admin_approval_status, admin_approval_date, updated_at'
+      )
+      .in('user_id', userIds)
+      .order('created_at', { ascending: false });
+
+    if (error) throw error;
+
+    const latestByUserId = new Map<string, (typeof alumniRows)[number]>();
+    for (const row of alumniRows || []) {
+      if (!latestByUserId.has(row.user_id)) {
+        latestByUserId.set(row.user_id, row);
+      }
+    }
+
+    return users.map((user) => {
+      const alumni = latestByUserId.get(user.id);
+      if (!alumni) return user;
+
+      return {
+        ...user,
+        is_active: alumni.admin_approval_status === 'approved' ? user.is_active : false,
+        alumni: {
+          id: alumni.id,
+          first_name: alumni.first_name,
+          last_name: alumni.last_name,
+          member_id: alumni.member_id,
+          membership_status: alumni.membership_status,
+          admin_approval_status: alumni.admin_approval_status,
+          admin_approval_date: alumni.admin_approval_date,
+        },
+      };
+    });
+  }
+
+  /**
+   * Onboarding kullanıcıları — RPC varsa tek sorgu, yoksa cache'li alumni filtresi + sayfalama.
+   */
+  async fetchOnboardingUsers(
+    filters: UserFilters = {},
+    page = 0,
+    pageSize = 50
+  ): Promise<{ users: SystemUser[]; totalCount: number; countApproximate?: boolean }> {
     try {
-      console.log('🔍 AdminService: Fetching onboarding users with filters:', filters);
-      
-      // Get all users (both verified and unverified) who haven't completed onboarding
-      // Sayfalı çekme — Supabase varsayılan 1000 satır limiti var
-      const allUsersData: any[] = [];
+      const roleParam = filters.role && filters.role !== 'all' ? filters.role : null;
+      const searchParam = filters.searchTerm?.trim() || null;
+
+      const isActiveParam =
+        filters.status === 'active' ? true : filters.status === 'inactive' ? false : null;
+      const isVerifiedParam =
+        filters.verificationStatus === 'verified'
+          ? true
+          : filters.verificationStatus === 'unverified'
+            ? false
+            : null;
+
+      let createdSince: string | null = null;
+      if (filters.registrationPeriod === 'week') {
+        createdSince = periodStartDate('week');
+      } else if (filters.registrationPeriod === 'month') {
+        createdSince = periodStartDate('month');
+      }
+
+      const pipelineStatusParam =
+        filters.systemUserStatus && filters.systemUserStatus !== 'all'
+          ? filters.systemUserStatus
+          : null;
+
+      const { data: rpcRows, error: rpcError } = await supabase.rpc('get_onboarding_users', {
+        p_search: searchParam,
+        p_role: roleParam,
+        p_is_active: isActiveParam,
+        p_is_verified: isVerifiedParam,
+        p_created_since: createdSince,
+        p_pipeline_status: pipelineStatusParam,
+        p_limit: pageSize,
+        p_offset: page * pageSize,
+      });
+
+      if (!rpcError && Array.isArray(rpcRows)) {
+        const baseUsers: SystemUser[] = rpcRows.map((user: Record<string, unknown>) => ({
+          id: user.id as string,
+          email: user.email as string,
+          role: user.role as SystemUser['role'],
+          is_active: user.is_active as boolean,
+          is_verified: user.is_verified as boolean,
+          last_login: user.last_login as string | null,
+          created_at: user.created_at as string,
+        }));
+
+        const users = this.filterSystemUsersPipeline(
+          await this.enrichOnboardingUsersBatch(baseUsers),
+          filters.systemUserStatus
+        );
+
+        const { data: countVal } = await supabase.rpc('count_onboarding_users', {
+          p_search: searchParam,
+          p_role: roleParam,
+          p_is_active: isActiveParam,
+          p_is_verified: isVerifiedParam,
+          p_created_since: createdSince,
+          p_pipeline_status: pipelineStatusParam,
+        });
+
+        return { users, totalCount: Number(countVal) || users.length };
+      }
+
+      const excludedSystemUserIds = await this.getCachedExcludedSystemUserIds();
+      const collected: SystemUser[] = [];
       let usersPage = 0;
-      const pageSize = 1000;
-      while (true) {
+      const scanPageSize = 200;
+      const targetStart = page * pageSize;
+      let matchedCount = 0;
+
+      while (collected.length < pageSize) {
         let query = supabase
           .from('users')
-          .select(`
-            id,
-            email,
-            role,
-            is_active,
-            is_verified,
-            last_login,
-            created_at
-          `)
-          .range(usersPage * pageSize, (usersPage + 1) * pageSize - 1)
-          .order('created_at', { ascending: false });
+          .select('id, email, role, is_active, is_verified, last_login, created_at')
+          .order('created_at', { ascending: false })
+          .range(usersPage * scanPageSize, (usersPage + 1) * scanPageSize - 1);
 
-        if (filters.role && filters.role !== 'all') {
-          query = query.eq('role', filters.role);
-        }
-        if (filters.searchTerm) {
-          query = query.ilike('email', `%${filters.searchTerm}%`);
+        if (roleParam) query = query.eq('role', roleParam);
+        if (searchParam) query = query.ilike('email', `%${searchParam}%`);
+
+        const { data, error } = await query;
+        if (error) throw error;
+        if (!data?.length) break;
+
+        const candidates: SystemUser[] = [];
+        for (const user of data) {
+          if (excludedSystemUserIds.has(user.id)) continue;
+          if (filters.status === 'active' && !user.is_active) continue;
+          if (filters.status === 'inactive' && user.is_active) continue;
+          if (filters.verificationStatus === 'verified' && !user.is_verified) continue;
+          if (filters.verificationStatus === 'unverified' && user.is_verified) continue;
+          if (createdSince && user.created_at < createdSince) continue;
+
+          candidates.push({
+            id: user.id,
+            email: user.email,
+            role: user.role,
+            is_active: user.is_active,
+            is_verified: user.is_verified,
+            last_login: user.last_login,
+            created_at: user.created_at,
+          });
         }
 
-        const { data, error: usersError } = await query;
+        const enrichedCandidates = this.filterSystemUsersPipeline(
+          await this.enrichOnboardingUsersBatch(candidates),
+          filters.systemUserStatus
+        );
 
-        if (usersError) {
-          console.error('❌ Error fetching users from users table:', usersError);
-          throw usersError;
+        for (const user of enrichedCandidates) {
+          if (matchedCount >= targetStart && collected.length < pageSize) {
+            collected.push(user);
+          }
+          matchedCount++;
         }
-        if (!data || data.length === 0) break;
-        allUsersData.push(...data);
-        if (data.length < pageSize) break;
+
+        if (data.length < scanPageSize) break;
         usersPage++;
       }
 
-      const usersData = allUsersData;
-
-      if (usersData.length === 0) {
-        console.log('⚠️ No users found in users table');
-        return [];
-      }
-
-      console.log(`📊 Found ${usersData.length} users from users table`);
-
-      // Get all alumni user_ids to filter out users who already have alumni profiles
-      // Sayfalı çekme — 1000+ alumni kaydı olabilir
-      const allAlumniUserIds: string[] = [];
-      let alumniPage = 0;
-      while (true) {
-        const { data: alumniData, error: alumniError } = await supabase
-          .from('alumni')
-          .select('user_id')
-          .range(alumniPage * pageSize, (alumniPage + 1) * pageSize - 1);
-
-        if (alumniError) {
-          console.error('❌ Error fetching alumni user_ids:', alumniError);
-          throw alumniError;
-        }
-        if (!alumniData || alumniData.length === 0) break;
-        allAlumniUserIds.push(...alumniData.map(a => a.user_id));
-        if (alumniData.length < pageSize) break;
-        alumniPage++;
-      }
-
-      const alumniUserIds = new Set(allAlumniUserIds);
-
-      // Filter out users who already have alumni profiles (completed onboarding)
-      const onboardingUsers = usersData.filter(user => !alumniUserIds.has(user.id));
-
-      console.log(`📊 Found ${onboardingUsers.length} users in onboarding process`);
-
-      // Convert to SystemUser format
-      const systemUsers: SystemUser[] = onboardingUsers.map(user => ({
-        id: user.id,
-        email: user.email,
-        role: user.role,
-        is_active: user.is_active,
-        is_verified: user.is_verified,
-        last_login: user.last_login,
-        created_at: user.created_at,
-        // No alumni data since they're in onboarding
-        alumni: undefined,
-        duesStatus: undefined
-      }));
-
-      // Apply filters
-      let filteredUsers = systemUsers;
-
-      // Apply status filter if specified
-      if (filters.status && filters.status !== 'all') {
-        filteredUsers = filteredUsers.filter(user => {
-          if (filters.status === 'active') {
-            return user.is_active;
-          } else if (filters.status === 'inactive') {
-            return !user.is_active;
-          }
-          return true;
-        });
-        console.log(`📊 After status filter: ${filteredUsers.length} users`);
-      }
-
-      // Apply verification status filter if specified
-      if (filters.verificationStatus && filters.verificationStatus !== 'all') {
-        filteredUsers = filteredUsers.filter(user => {
-          if (filters.verificationStatus === 'verified') {
-            return user.is_verified;
-          } else if (filters.verificationStatus === 'unverified') {
-            return !user.is_verified;
-          }
-          return true;
-        });
-        console.log(`📊 After verification filter: ${filteredUsers.length} users`);
-      }
-
-      console.log(`✅ AdminService: Successfully fetched ${filteredUsers.length} onboarding users`);
-      return filteredUsers;
-    } catch (error: any) {
-      console.error('💥 AdminService: Error in fetchOnboardingUsers:', error);
-      throw new Error(`Onboarding kullanıcıları yüklenirken hata oluştu: ${error?.message || 'Bilinmeyen hata'}`);
+      return { users: collected, totalCount: matchedCount, countApproximate: true };
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : 'Bilinmeyen hata';
+      throw new Error(`Onboarding kullanıcıları yüklenirken hata oluştu: ${message}`);
     }
+  }
+
+  /** @deprecated fetchOnboardingUsers(filters, page, pageSize) kullanın */
+  async fetchOnboardingUsersLegacy(filters: UserFilters = {}): Promise<SystemUser[]> {
+    const { users } = await this.fetchOnboardingUsers(filters, 0, 10000);
+    return users;
   }
 
   /**
@@ -942,95 +1595,55 @@ class AdminService {
   ): Promise<{ users: SystemUser[]; totalCount: number }> {
     try {
       const currentYear = filters.year || new Date().getFullYear();
+      const from = page * pageSize;
+      const to = from + pageSize - 1;
 
-      // ----------------------------------------------------------------------
-      // 1) Yardımcı sorgulardan elde edilen user_id kısıtlamalarını topla.
-      //    Birden fazla varsa hepsinin kesişimi alınır (AND mantığı).
-      // ----------------------------------------------------------------------
-      const idRestrictions: string[][] = [];
+      // Aidat filtresi aktifse önce view üzerinde sayfala (1000+ user_id .in() URL limitini aşmamak için)
+      let duesPageUserIds: string[] | null = null;
+      let totalCount = 0;
 
-      // 1a) Email araması → users tablosundan ID seti
-      if (filters.searchTerm && filters.searchTerm.includes('@')) {
-        const { data: emailMatches, error: emailError } = await supabase
-          .from('users')
-          .select('id')
-          .ilike('email', `%${filters.searchTerm}%`);
-
-        if (emailError) throw emailError;
-        idRestrictions.push((emailMatches || []).map(u => u.id));
-      }
-
-      // 1b) Rol filtresi (server-side; tek seferde users tablosundan ID al)
-      if (filters.role && filters.role !== 'all') {
-        const { data: roleUsers, error: roleError } = await supabase
-          .from('users')
-          .select('id')
-          .eq('role', filters.role);
-        if (roleError) throw roleError;
-        idRestrictions.push((roleUsers || []).map(u => u.id));
-      }
-
-      // 1c) Active/Inactive filtresi
-      if (filters.status && filters.status !== 'all') {
-        const { data: statusUsers, error: statusError } = await supabase
-          .from('users')
-          .select('id')
-          .eq('is_active', filters.status === 'active');
-        if (statusError) throw statusError;
-        idRestrictions.push((statusUsers || []).map(u => u.id));
-      }
-
-      // 1d) Aidat (dues) filtresi → user_dues_status view'ından ID seti
       if (filters.duesStatus && filters.duesStatus !== 'all') {
         let duesQuery = supabase
           .from('user_dues_status')
-          .select('user_id, overall_status, dues_year')
-          .eq('dues_year', currentYear);
+          .select('user_id', { count: 'exact' });
 
-        switch (filters.duesStatus) {
-          case 'paid':
-            duesQuery = duesQuery.eq('overall_status', 'paid');
-            break;
-          case 'pending':
-            duesQuery = duesQuery.eq('overall_status', 'pending');
-            break;
-          case 'not_paid':
-          case 'overdue':
-            duesQuery = duesQuery.eq('overall_status', 'not_paid');
-            break;
+        if (filters.duesStatus === 'overdue') {
+          duesQuery = duesQuery
+            .eq('overall_status', 'not_paid')
+            .lt('dues_year', currentYear);
+        } else {
+          duesQuery = duesQuery.eq('dues_year', currentYear);
+          switch (filters.duesStatus) {
+            case 'paid':
+              duesQuery = duesQuery.eq('overall_status', 'paid');
+              break;
+            case 'pending':
+              duesQuery = duesQuery.eq('overall_status', 'pending');
+              break;
+            case 'not_paid':
+              duesQuery = duesQuery.eq('overall_status', 'not_paid');
+              break;
+          }
         }
 
-        const { data: duesMatches, error: duesError } = await duesQuery;
+        const { data: duesPage, error: duesError, count } = await duesQuery
+          .order('user_id')
+          .range(from, to);
+
         if (duesError) throw duesError;
-        idRestrictions.push((duesMatches || []).map(d => d.user_id));
-      }
+        totalCount = count ?? 0;
+        duesPageUserIds = [...new Set((duesPage || []).map((d) => d.user_id))];
 
-      // Hiçbir kullanıcı kalmadıysa erken çık
-      if (idRestrictions.some(arr => arr.length === 0)) {
-        return { users: [], totalCount: 0 };
-      }
-
-      // İdeal kesişim setini hesapla
-      let restrictedUserIds: string[] | null = null;
-      if (idRestrictions.length > 0) {
-        restrictedUserIds = idRestrictions.reduce((acc, cur) => {
-          if (acc === null) return cur;
-          const set = new Set(cur);
-          return acc.filter(id => set.has(id));
-        }, null as string[] | null);
-
-        if (!restrictedUserIds || restrictedUserIds.length === 0) {
-          return { users: [], totalCount: 0 };
+        if (!duesPageUserIds.length) {
+          return { users: [], totalCount };
         }
       }
 
-      // ----------------------------------------------------------------------
-      // 2) Ana sorguyu kur. `users!inner` join sadece veriyi getirmek için.
-      // ----------------------------------------------------------------------
       let query = supabase
         .from('alumni')
-        .select(`
-          *,
+        .select(
+          `
+          ${ALUMNI_ADMIN_COLUMNS},
           users!inner(
             id,
             email,
@@ -1040,38 +1653,62 @@ class AdminService {
             last_login,
             created_at
           )
-        `, { count: 'exact' })
+        `,
+          { count: duesPageUserIds ? undefined : 'exact' }
+        )
         .eq('admin_approval_status', 'approved');
 
-      if (restrictedUserIds) {
-        query = query.in('user_id', restrictedUserIds);
+      if (duesPageUserIds) {
+        query = query.in('user_id', duesPageUserIds);
       }
 
-      // Ad/soyad/üye id araması (email değilse)
+      // Kullanıcı alanları — join üzerinden filtrele (binlerce ID .in() kullanma)
+      if (filters.role && filters.role !== 'all') {
+        query = query.eq('users.role', filters.role);
+      }
+      if (filters.status && filters.status !== 'all') {
+        query = query.eq('users.is_active', filters.status === 'active');
+      }
+      if (filters.verificationStatus && filters.verificationStatus !== 'all') {
+        query = query.eq('users.is_verified', filters.verificationStatus === 'verified');
+      }
+      if (filters.searchTerm?.includes('@')) {
+        const emailTerm = filters.searchTerm.replace(/[,()]/g, '');
+        query = query.ilike('users.email', `%${emailTerm}%`);
+      }
+
       if (filters.searchTerm && !filters.searchTerm.includes('@')) {
-        const term = filters.searchTerm.replace(/[,()]/g, ''); // Supabase .or() ayraçları
+        const term = filters.searchTerm.replace(/[,()]/g, '');
         query = query.or(
-          `first_name.ilike.%${term}%,last_name.ilike.%${term}%,member_id.ilike.%${term}%`
+          `first_name.ilike.%${term}%,last_name.ilike.%${term}%,member_id.ilike.%${term}%,faculty.ilike.%${term}%,department.ilike.%${term}%`
         );
       }
 
-      // Üye tipi (eski/yeni)
+      if (filters.faculty?.trim()) {
+        query = query.ilike('faculty', `%${filters.faculty.trim()}%`);
+      }
+
+      if (filters.department?.trim()) {
+        query = query.ilike('department', `%${filters.department.trim()}%`);
+      }
+
+      if (filters.graduationYear && filters.graduationYear !== 'all') {
+        query = query.eq('graduation_year', Number(filters.graduationYear));
+      }
+
       if (filters.memberType && filters.memberType !== 'all') {
         query = query.eq('is_legacy_member', filters.memberType === 'legacy');
       }
 
-      // DERBİS filtresi — alumni tablosundan doğrudan
       if (filters.derbisStatus && filters.derbisStatus !== 'all') {
         if (filters.derbisStatus === 'registered') {
           query = query.eq('derbis_registered', true);
         } else {
-          // pending / urgent / overdue: kayıt yapılmamış + onaylı + eski üye değil
           query = query
             .eq('derbis_registered', false)
             .eq('is_legacy_member', false)
             .not('admin_approval_date', 'is', null);
 
-          // 2 aylık yasal süre (yaklaşık 60 gün) eşikleri
           const now = new Date();
           const sixtyDaysAgo = new Date(now);
           sixtyDaysAgo.setDate(sixtyDaysAgo.getDate() - 60);
@@ -1094,23 +1731,23 @@ class AdminService {
         }
       }
 
-      // ----------------------------------------------------------------------
-      // 3) Sayfalama + sorgu
-      // ----------------------------------------------------------------------
-      const from = page * pageSize;
-      const to = from + pageSize - 1;
+      query = query.order('created_at', { ascending: false });
 
-      const { data: alumniData, error: alumniError, count } = await query
-        .order('created_at', { ascending: false })
-        .range(from, to);
+      const { data: alumniData, error: alumniError, count } = duesPageUserIds
+        ? await query
+        : await query.range(from, to);
 
       if (alumniError) {
         console.error('Error fetching alumni:', alumniError);
         throw alumniError;
       }
 
+      if (!duesPageUserIds) {
+        totalCount = count ?? 0;
+      }
+
       if (!alumniData || alumniData.length === 0) {
-        return { users: [], totalCount: count || 0 };
+        return { users: [], totalCount };
       }
 
       // ----------------------------------------------------------------------
@@ -1154,7 +1791,7 @@ class AdminService {
       const [duesResult, docsResult] = await Promise.all([
         supabase
           .from('user_dues_status')
-          .select('*')
+          .select(DUES_STATUS_COLUMNS)
           .in('user_id', userIds)
           .order('dues_year', { ascending: false }),
         supabase
@@ -1199,7 +1836,7 @@ class AdminService {
         }
       }
 
-      return { users: systemUsers, totalCount: count || 0 };
+      return { users: systemUsers, totalCount };
     } catch (error: any) {
       console.error('AdminService: Error in fetchAlumniUsers:', error);
       throw new Error(`Alumni kullanıcıları yüklenirken hata oluştu: ${error?.message || 'Bilinmeyen hata'}`);

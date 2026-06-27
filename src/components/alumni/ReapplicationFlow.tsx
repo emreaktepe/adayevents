@@ -38,7 +38,7 @@ const ReapplicationFlow: React.FC<ReapplicationFlowProps> = ({
   };
 
   const goToProfileEdit = () => {
-    navigate('/profile');
+    navigate('/onboarding');
   };
 
   if (showConfirm) {

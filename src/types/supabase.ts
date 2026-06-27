@@ -292,6 +292,7 @@ export interface Database {
       user_dues_status: {
         Row: {
           user_id: string
+          alumni_id: string
           email: string
           role: 'admin' | 'moderator' | 'alumni' | 'student'
           is_active: boolean
@@ -299,6 +300,7 @@ export interface Database {
           last_name: string | null
           student_number: string | null
           graduation_year: number | null
+          is_legacy_member: boolean
           dues_period_id: string
           dues_year: number
           dues_amount: number
@@ -311,6 +313,7 @@ export interface Database {
           reference_number: string | null
           payment_status: string
           payment_notes: string | null
+          receipt_file_path: string | null
           approved_by_email: string | null
           approved_at: string | null
           rejection_reason: string | null
@@ -333,9 +336,69 @@ export interface Database {
           payment_percentage: number
         }
       }
+      site_navigation_pages: {
+        Row: {
+          key: string
+          label: string
+          path: string
+          sort_order: number
+          match_prefix: boolean
+          created_at: string
+        }
+        Insert: {
+          key: string
+          label: string
+          path: string
+          sort_order?: number
+          match_prefix?: boolean
+          created_at?: string
+        }
+        Update: {
+          key?: string
+          label?: string
+          path?: string
+          sort_order?: number
+          match_prefix?: boolean
+          created_at?: string
+        }
+      }
+      site_navigation_visibility: {
+        Row: {
+          page_key: string
+          audience: 'guest' | 'admin' | 'moderator' | 'alumni' | 'student'
+          is_visible: boolean
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          page_key: string
+          audience: 'guest' | 'admin' | 'moderator' | 'alumni' | 'student'
+          is_visible?: boolean
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          page_key?: string
+          audience?: 'guest' | 'admin' | 'moderator' | 'alumni' | 'student'
+          is_visible?: boolean
+          updated_at?: string
+          updated_by?: string | null
+        }
+      }
     }
     Functions: {
-      [_ in never]: never
+      upsert_navigation_visibility: {
+        Args: {
+          p_page_key: string
+          p_audience: string
+          p_is_visible: boolean
+        }
+        Returns: undefined
+      }
+      reset_navigation_visibility_defaults: {
+        Args: Record<string, never>
+        Returns: undefined
+      }
     }
     Enums: {
       [_ in never]: never

@@ -1,8 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { adminService, SystemUser, UserFilters } from '../../services/adminService';
+import { userDeletionService } from '../../services/userDeletionService';
+import { useAuthStore } from '../../store/authStore';
+import AdminFilterBar, { AdminFilterField } from './AdminFilterBar';
 import Badge from '../ui/Badge';
 import Button from '../ui/Button';
-import Loading from '../ui/Loading';
+import UserDetailModal from './UserDetailModal';
+import DeleteUserConfirmModal, { DeleteUserTarget } from './DeleteUserConfirmModal';
 import { ExcelExportService } from '../../utils/excelExport';
 import {
   getDerbisDeadlineInfo,
@@ -39,6 +43,104 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 
+const buildYearOptions = (start: number, count: number) => [
+  { value: 'all', label: 'Tüm yıllar' },
+  ...Array.from({ length: count }, (_, i) => {
+    const y = start - i;
+    return { value: String(y), label: String(y) };
+  }),
+];
+
+const ALUMNI_USER_FILTER_FIELDS: AdminFilterField[] = [
+  {
+    key: 'role',
+    label: 'Rol',
+    primary: true,
+    options: [
+      { value: 'all', label: 'Tüm roller' },
+      { value: 'admin', label: 'Admin' },
+      { value: 'moderator', label: 'Moderatör' },
+      { value: 'alumni', label: 'Mezun' },
+      { value: 'student', label: 'Öğrenci' },
+    ],
+  },
+  {
+    key: 'duesStatus',
+    label: 'Aidat',
+    primary: true,
+    options: [
+      { value: 'all', label: 'Tüm aidat' },
+      { value: 'paid', label: 'Ödendi' },
+      { value: 'pending', label: 'Beklemede' },
+      { value: 'not_paid', label: 'Ödenmedi' },
+      { value: 'overdue', label: 'Gecikmiş yıllar' },
+    ],
+  },
+  {
+    key: 'derbisStatus',
+    label: 'DERBİS',
+    primary: true,
+    options: [
+      { value: 'all', label: 'Tüm DERBİS' },
+      { value: 'registered', label: 'Kayıtlı' },
+      { value: 'pending', label: 'Bekleyen' },
+      { value: 'urgent', label: 'Kritik (≤14 gün)' },
+      { value: 'overdue', label: 'Süresi aşılmış' },
+    ],
+  },
+  {
+    key: 'status',
+    label: 'Hesap durumu',
+    options: [
+      { value: 'all', label: 'Tüm durumlar' },
+      { value: 'active', label: 'Aktif' },
+      { value: 'inactive', label: 'Pasif' },
+    ],
+  },
+  {
+    key: 'memberType',
+    label: 'Üye tipi',
+    options: [
+      { value: 'all', label: 'Tüm üyeler' },
+      { value: 'legacy', label: 'Eski üye' },
+      { value: 'new', label: 'Yeni üye' },
+    ],
+  },
+  {
+    key: 'year',
+    label: 'Aidat yılı',
+    options: buildYearOptions(new Date().getFullYear(), 8),
+  },
+  {
+    key: 'verificationStatus',
+    label: 'E-posta doğrulama',
+    options: [
+      { value: 'all', label: 'Tümü' },
+      { value: 'verified', label: 'Doğrulanmış' },
+      { value: 'unverified', label: 'Doğrulanmamış' },
+    ],
+  },
+  {
+    key: 'graduationYear',
+    label: 'Mezuniyet yılı',
+    options: buildYearOptions(new Date().getFullYear(), 40),
+  },
+  {
+    key: 'faculty',
+    label: 'Fakülte',
+    type: 'text',
+    placeholder: 'Fakülte ara...',
+    defaultValue: '',
+  },
+  {
+    key: 'department',
+    label: 'Bölüm',
+    type: 'text',
+    placeholder: 'Bölüm ara...',
+    defaultValue: '',
+  },
+];
+
 interface EnhancedUserManagementProps {
   onUserUpdate?: () => void;
 }
@@ -46,10 +148,15 @@ interface EnhancedUserManagementProps {
 const PAGE_SIZE = 25;
 
 const EnhancedUserManagement: React.FC<EnhancedUserManagementProps> = ({ onUserUpdate }) => {
+  const { user: currentUser, userRole } = useAuthStore();
   const [users, setUsers] = useState<SystemUser[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [page, setPage] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [listLoading, setListLoading] = useState(false);
+  const [selectedUser, setSelectedUser] = useState<SystemUser | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<DeleteUserTarget | null>(null);
+  const [deleteLoading, setDeleteLoading] = useState(false);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -67,9 +174,15 @@ const EnhancedUserManagement: React.FC<EnhancedUserManagementProps> = ({ onUserU
     duesStatus: 'all',
     derbisStatus: 'all',
     memberType: 'all',
+    verificationStatus: 'all',
     searchTerm: '',
-    year: new Date().getFullYear()
+    year: new Date().getFullYear(),
+    faculty: '',
+    department: '',
+    graduationYear: 'all',
   });
+
+  const skipInitialFilterFetch = useRef(true);
 
   useEffect(() => {
     fetchUsers(0);
@@ -86,6 +199,10 @@ const EnhancedUserManagement: React.FC<EnhancedUserManagementProps> = ({ onUserU
   };
 
   useEffect(() => {
+    if (skipInitialFilterFetch.current) {
+      skipInitialFilterFetch.current = false;
+      return;
+    }
     const delayedFetch = setTimeout(() => {
       setPage(0);
       fetchUsers(0);
@@ -96,16 +213,21 @@ const EnhancedUserManagement: React.FC<EnhancedUserManagementProps> = ({ onUserU
 
   const fetchUsers = async (p: number) => {
     try {
-      setLoading(true);
+      setListLoading(true);
       setError(null);
       const result = await adminService.fetchAlumniUsers(filters, p, PAGE_SIZE);
       setUsers(result.users);
       setTotalCount(result.totalCount);
+      setSelectedUser((prev) => {
+        if (!prev) return null;
+        return result.users.find((u) => u.id === prev.id) ?? prev;
+      });
     } catch (error: any) {
       console.error('Error fetching alumni users:', error);
       setError('Mezun kullanıcıları yüklenirken hata oluştu: ' + (error?.message || 'Bilinmeyen hata'));
     } finally {
       setLoading(false);
+      setListLoading(false);
     }
   };
 
@@ -178,12 +300,86 @@ const EnhancedUserManagement: React.FC<EnhancedUserManagementProps> = ({ onUserU
     }
   };
 
-  const handleFilterChange = (key: keyof UserFilters, value: any) => {
-    console.log(`🔧 Filter change: ${key} = ${value}`);
-    setFilters(prev => ({
+  const openDeleteModal = (user: SystemUser) => {
+    setDeleteTarget({
+      id: user.id,
+      email: user.email,
+      role: user.role,
+      displayName: user.alumni
+        ? `${user.alumni.first_name} ${user.alumni.last_name}`
+        : user.email,
+    });
+    setSelectedUser(null);
+  };
+
+  const handleConfirmDelete = async (adminConfirmedName: string) => {
+    if (!deleteTarget) return;
+    setDeleteLoading(true);
+    setError(null);
+    try {
+      await userDeletionService.deleteUserManually(deleteTarget.id, adminConfirmedName);
+      setSuccess('Kullanıcı kalıcı olarak silindi.');
+      setDeleteTarget(null);
+      await fetchUsers(page);
+      onUserUpdate?.();
+    } catch (err) {
+      throw err;
+    } finally {
+      setDeleteLoading(false);
+    }
+  };
+
+  const handleFilterChange = (key: keyof UserFilters, value: string | number) => {
+    setFilters((prev) => ({
       ...prev,
-      [key]: value
+      [key]:
+        key === 'year'
+          ? value === 'all'
+            ? new Date().getFullYear()
+            : Number.isFinite(Number(value))
+              ? Number(value)
+              : new Date().getFullYear()
+          : key === 'graduationYear'
+            ? value === 'all'
+              ? 'all'
+              : Number(value)
+            : value,
     }));
+  };
+
+  const alumniFilterValues = useMemo(
+    () => ({
+      role: filters.role ?? 'all',
+      duesStatus: filters.duesStatus ?? 'all',
+      derbisStatus: filters.derbisStatus ?? 'all',
+      status: filters.status ?? 'all',
+      memberType: filters.memberType ?? 'all',
+      year: String(filters.year ?? new Date().getFullYear()),
+      verificationStatus: filters.verificationStatus ?? 'all',
+      graduationYear:
+        filters.graduationYear === undefined || filters.graduationYear === 'all'
+          ? 'all'
+          : String(filters.graduationYear),
+      faculty: filters.faculty ?? '',
+      department: filters.department ?? '',
+    }),
+    [filters]
+  );
+
+  const clearAlumniFilters = () => {
+    setFilters({
+      role: 'all',
+      status: 'all',
+      duesStatus: 'all',
+      derbisStatus: 'all',
+      memberType: 'all',
+      verificationStatus: 'all',
+      searchTerm: '',
+      year: new Date().getFullYear(),
+      faculty: '',
+      department: '',
+      graduationYear: 'all',
+    });
   };
 
   const exportUsers = () => {
@@ -194,7 +390,6 @@ const EnhancedUserManagement: React.FC<EnhancedUserManagementProps> = ({ onUserU
 
     try {
       ExcelExportService.exportSystemUsers(users, filters.year);
-      console.log('✅ Excel export başarılı');
     } catch (error) {
       console.error('❌ Excel export hatası:', error);
       alert('Excel dosyası oluşturulurken bir hata oluştu.');
@@ -313,8 +508,12 @@ const EnhancedUserManagement: React.FC<EnhancedUserManagementProps> = ({ onUserU
     }
   }, [error]);
 
-  if (loading) {
-    return <Loading />;
+  if (loading && users.length === 0) {
+    return (
+      <div className="flex items-center justify-center py-24">
+        <RefreshCw className="h-8 w-8 animate-spin text-blue-500" />
+      </div>
+    );
   }
 
   // İstatistikleri hesapla
@@ -463,104 +662,42 @@ const EnhancedUserManagement: React.FC<EnhancedUserManagementProps> = ({ onUserU
         </div>
       )}
 
-      {/* Filters */}
-      <div className="bg-white rounded-lg shadow-sm border p-4 sm:p-6">
-        <div className="flex flex-col gap-4">
-          {/* Search and Filter Row */}
-          <div className="flex flex-col sm:flex-row gap-3 sm:gap-4">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4 sm:h-5 sm:w-5" />
-              <input
-                type="text"
-                placeholder="Kullanıcı ara (email, ad, üye ID)..."
-                value={filters.searchTerm || ''}
-                onChange={(e) => handleFilterChange('searchTerm', e.target.value)}
-                className="pl-8 sm:pl-10 pr-4 py-2 sm:py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 w-full text-sm sm:text-base"
-              />
-            </div>
+      <AdminFilterBar
+        searchPlaceholder="Kullanıcı ara (email, ad, üye ID, fakülte, bölüm)..."
+        searchValue={filters.searchTerm || ''}
+        onSearchChange={(v) => handleFilterChange('searchTerm', v)}
+        fields={ALUMNI_USER_FILTER_FIELDS}
+        values={alumniFilterValues}
+        onFieldChange={(key, value) => {
+          if (key === 'year') {
+            handleFilterChange('year', value === 'all' ? new Date().getFullYear() : Number(value));
+          } else if (key === 'graduationYear') {
+            handleFilterChange('graduationYear', value === 'all' ? 'all' : Number(value));
+          } else {
+            handleFilterChange(key as keyof UserFilters, value);
+          }
+        }}
+        onClearAll={clearAlumniFilters}
+      />
 
-            <div className="flex flex-col sm:flex-row gap-2 sm:gap-3">
-              <select
-                value={filters.role || 'all'}
-                onChange={(e) => handleFilterChange('role', e.target.value)}
-                className="px-3 py-2 sm:py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-xs sm:text-sm w-full sm:w-auto"
-              >
-                <option value="all">Tüm Roller</option>
-                <option value="admin">Admin</option>
-                <option value="moderator">Moderatör</option>
-                <option value="alumni">Mezun</option>
-                <option value="student">Öğrenci</option>
-              </select>
+      <div className="flex flex-col sm:flex-row gap-2 sm:gap-3 mt-3">
+        <Button
+          variant="outline"
+          onClick={() => fetchUsers(page)}
+          leftIcon={<RefreshCw className="h-3 w-3 sm:h-4 sm:w-4" />}
+          className="text-xs sm:text-sm py-2 sm:py-3 w-full sm:w-auto"
+        >
+          Yenile
+        </Button>
 
-              <select
-                value={filters.status || 'all'}
-                onChange={(e) => handleFilterChange('status', e.target.value)}
-                className="px-3 py-2 sm:py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-xs sm:text-sm w-full sm:w-auto"
-              >
-                <option value="all">Tüm Durumlar</option>
-                <option value="active">Aktif</option>
-                <option value="passive">Pasif</option>
-              </select>
-
-              <select
-                value={filters.duesStatus || 'all'}
-                onChange={(e) => handleFilterChange('duesStatus', e.target.value)}
-                className="px-3 py-2 sm:py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-xs sm:text-sm w-full sm:w-auto"
-              >
-                <option value="all">Tüm Aidat</option>
-                <option value="paid">Ödendi</option>
-                <option value="pending">Beklemede</option>
-                <option value="not_paid">Ödenmedi</option>
-                <option value="overdue">Gecikme</option>
-              </select>
-
-              <select
-                value={filters.derbisStatus || 'all'}
-                onChange={(e) => handleFilterChange('derbisStatus', e.target.value)}
-                className="px-3 py-2 sm:py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-xs sm:text-sm w-full sm:w-auto"
-                title="DERBİS kayıt durumuna göre filtrele"
-              >
-                <option value="all">Tüm DERBİS</option>
-                <option value="registered">Kayıtlı</option>
-                <option value="pending">Bekleyen</option>
-                <option value="urgent">Kritik (≤14 gün)</option>
-                <option value="overdue">Süresi Aşılmış</option>
-              </select>
-
-              <select
-                value={filters.memberType || 'all'}
-                onChange={(e) => handleFilterChange('memberType', e.target.value)}
-                className="px-3 py-2 sm:py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-xs sm:text-sm w-full sm:w-auto"
-                title="Üye tipine göre filtrele (Eski/Yeni)"
-              >
-                <option value="all">Tüm Üyeler</option>
-                <option value="legacy">Eski Üye</option>
-                <option value="new">Yeni Üye</option>
-              </select>
-            </div>
-          </div>
-
-          {/* Action Buttons Row */}
-          <div className="flex flex-col sm:flex-row gap-2 sm:gap-3">
-            <Button
-              variant="outline"
-              onClick={() => fetchUsers(page)}
-              leftIcon={<RefreshCw className="h-3 w-3 sm:h-4 sm:w-4" />}
-              className="text-xs sm:text-sm py-2 sm:py-3 w-full sm:w-auto"
-            >
-              Yenile
-            </Button>
-
-            <Button
-              variant="outline"
-              onClick={exportUsers}
-              leftIcon={<Download className="h-3 w-3 sm:h-4 sm:w-4" />}
-              className="text-xs sm:text-sm py-2 sm:py-3 w-full sm:w-auto"
-            >
-              Excel İndir
-            </Button>
-          </div>
-        </div>
+        <Button
+          variant="outline"
+          onClick={exportUsers}
+          leftIcon={<Download className="h-3 w-3 sm:h-4 sm:w-4" />}
+          className="text-xs sm:text-sm py-2 sm:py-3 w-full sm:w-auto"
+        >
+          Excel İndir
+        </Button>
       </div>
 
       {/* Users List */}
@@ -575,6 +712,13 @@ const EnhancedUserManagement: React.FC<EnhancedUserManagementProps> = ({ onUserU
           </p>
         </div>
 
+        {listLoading && (
+          <div className="px-6 py-2 bg-blue-50 border-b border-blue-100 flex items-center gap-2 text-sm text-blue-700">
+            <RefreshCw className="h-4 w-4 animate-spin" />
+            Liste güncelleniyor...
+          </div>
+        )}
+
         {users.length === 0 ? (
           <div className="p-8 sm:p-12 text-center text-gray-500">
             <Users className="h-8 w-8 sm:h-12 sm:w-12 mx-auto mb-4 text-gray-300" />
@@ -582,486 +726,87 @@ const EnhancedUserManagement: React.FC<EnhancedUserManagementProps> = ({ onUserU
             <p className="text-xs sm:text-sm">Filtreleme kriterlerinizi değiştirmeyi deneyin.</p>
           </div>
         ) : (
-          <div className="divide-y divide-gray-200">
-            {users.map((user) => (
-              <div key={user.id} className="p-4 sm:p-6 hover:bg-gray-50 transition-colors">
-                <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-                  <div className="flex items-start sm:items-center space-x-3 sm:space-x-4">
-                    {/* Avatar */}
-                    <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center text-white font-bold text-sm sm:text-base flex-shrink-0">
-                      {user.alumni 
-                        ? user.alumni.first_name[0] + user.alumni.last_name[0]
-                        : user.email[0].toUpperCase()}
-                    </div>
+          <div className="divide-y divide-gray-100">
+            {users.map((user) => {
+              const fullName = user.alumni
+                ? `${user.alumni.first_name} ${user.alumni.last_name}`
+                : user.email;
 
-                    {/* User Info */}
-                    <div className="flex-1 min-w-0">
-                      <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 mb-2">
-                        <h4 className="font-medium text-gray-900 text-sm sm:text-base truncate">
-                          {user.alumni 
-                            ? user.alumni.first_name + ' ' + user.alumni.last_name
-                            : user.email}
-                        </h4>
-                        
-                        <div className="flex flex-wrap gap-2">
-                          {/* Role Badge */}
-                          <span className={`inline-flex items-center px-2 py-1 rounded-full text-xs font-medium ${getRoleColor(user.role)}`}>
-                            {getRoleIcon(user.role)}
-                            <span className="ml-1">{user.role.toUpperCase()}</span>
-                          </span>
-
-                          {/* Status Badge */}
-                          <Badge
-                            variant={user.is_active ? 'success' : 'secondary'}
-                            className="text-xs"
-                          >
-                            {user.is_active ? 'Aktif' : 'Pasif'}
-                          </Badge>
-
-                          {/* Aidat kısıtlaması rozeti (is_active'i ezmeden) */}
-                          {user.isDuesRestricted && user.is_active && (
-                            <Badge
-                              variant="warning"
-                              className="text-xs bg-amber-100 text-amber-800 border-amber-200"
-                              title="Kullanıcı aktif fakat aidat ödemesi tamamlanmamış"
-                            >
-                              Aidat Kısıtlı
-                            </Badge>
-                          )}
-
-                          {/* Verification Badge */}
-                          {user.is_verified && (
-                            <Badge variant="outline" className="text-xs">
-                              Doğrulanmış
-                            </Badge>
-                          )}
-
-                          {user.role === 'alumni' && user.alumni?.admin_approval_status && (
-                            <>
-                              {user.alumni.admin_approval_status === 'pending' && (
-                                <Badge variant="warning" className="text-xs">
-                                  Onay Bekliyor
-                                </Badge>
-                              )}
-                              {user.alumni.admin_approval_status === 'approved' && (
-                                <Badge variant="success" className="text-xs">
-                                  Onaylandı
-                                </Badge>
-                              )}
-                              {user.alumni.admin_approval_status === 'rejected' && (
-                                <Badge variant="error" className="text-xs">
-                                  Reddedildi
-                                </Badge>
-                              )}
-                              {user.alumni.admin_approval_status === 'under_review' && (
-                                <Badge variant="secondary" className="text-xs">
-                                  İnceleniyor
-                                </Badge>
-                              )}
-                            </>
-                          )}
-
-                          {/* Dues Status Badge - Tüm kullanıcılar için göster */}
-                          {getDuesStatusBadge(user.duesStatus)}
-
-                          {/* Üye tipi rozeti */}
-                          {user.alumni?.is_legacy_member && (
-                            <Badge
-                              variant="outline"
-                              className="text-xs bg-indigo-50 text-indigo-700 border-indigo-200"
-                            >
-                              Eski Üye
-                            </Badge>
-                          )}
-
-                          {/* DERBİS Status Badge */}
-                          {user.role === 'alumni' && renderDerbisBadge(user.alumni)}
-
-                          {/* Document Status Badges */}
-                          {user.documents && user.documents.length > 0 && (
-                            <>
-                              {(() => {
-                                const verified = user.documents.filter(d => d.verification_status === 'verified').length;
-                                const pending = user.documents.filter(d => d.verification_status === 'pending').length;
-                                const rejected = user.documents.filter(d => d.verification_status === 'rejected').length;
-                                
-                                return (
-                                  <>
-                                    {verified > 0 && (
-                                      <Badge variant="success" className="text-xs">
-                                        📄 {verified} Belge Onaylandı
-                                      </Badge>
-                                    )}
-                                    {pending > 0 && (
-                                      <Badge variant="warning" className="text-xs">
-                                        📋 {pending} Belge Bekliyor
-                                      </Badge>
-                                    )}
-                                    {rejected > 0 && (
-                                      <Badge variant="error" className="text-xs">
-                                        📑 {rejected} Belge Reddedildi
-                                      </Badge>
-                                    )}
-                                  </>
-                                );
-                              })()}
-                            </>
-                          )}
-                        </div>
+              return (
+                <div
+                  key={user.id}
+                  className="p-4 sm:p-5 hover:bg-gray-50/80 transition-colors"
+                >
+                  <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                    <div className="flex items-start gap-3 sm:gap-4 min-w-0 flex-1">
+                      <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center text-white font-bold text-sm flex-shrink-0">
+                        {user.alumni
+                          ? user.alumni.first_name[0] + user.alumni.last_name[0]
+                          : user.email[0].toUpperCase()}
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4 text-xs sm:text-sm text-gray-600">
-                        <div className="flex items-center min-w-0">
-                          <Mail className="h-3 w-3 sm:h-4 sm:w-4 mr-2 flex-shrink-0" />
-                          <span className="truncate">{user.email}</span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-2 mb-2">
+                          <h4 className="font-semibold text-gray-900 truncate">{fullName}</h4>
+                          <div className="flex flex-wrap gap-1.5">
+                            <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] sm:text-xs font-medium ${getRoleColor(user.role)}`}>
+                              {getRoleIcon(user.role)}
+                              <span className="ml-1">{user.role.toUpperCase()}</span>
+                            </span>
+                            <Badge variant={user.is_active ? 'success' : 'secondary'} className="text-[10px] sm:text-xs">
+                              {user.is_active ? 'Aktif' : 'Pasif'}
+                            </Badge>
+                            {getDuesStatusBadge(user.duesStatus)}
+                            {user.role === 'alumni' && renderDerbisBadge(user.alumni)}
+                          </div>
                         </div>
 
-                        {user.alumni && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-1.5 text-xs sm:text-sm text-gray-600">
                           <div className="flex items-center min-w-0">
-                            <GraduationCap className="h-3 w-3 sm:h-4 sm:w-4 mr-2 flex-shrink-0" />
-                            <a 
-                              href={`/alumni/view/${user.alumni.member_id}`} 
-                              target="_blank" 
-                              className="text-blue-600 hover:underline truncate"
-                            >
-                              {user.alumni.member_id}
-                            </a>
+                            <Mail className="h-3.5 w-3.5 mr-1.5 flex-shrink-0 text-gray-400" />
+                            <span className="truncate">{user.email}</span>
                           </div>
-                        )}
-
-                        {user.alumni && user.alumni.department && (
-                          <div className="flex items-center min-w-0">
-                            <Building className="h-3 w-3 sm:h-4 sm:w-4 mr-2 flex-shrink-0" />
-                            <span className="truncate">{user.alumni.department}</span>
-                          </div>
-                        )}
-
-                        {user.alumni && user.alumni.graduation_year && (
-                          <div className="flex items-center min-w-0">
-                            <Calendar className="h-3 w-3 sm:h-4 sm:w-4 mr-2 flex-shrink-0" />
-                            <span className="truncate">{user.alumni.graduation_year}</span>
-                          </div>
-                        )}
-
-                        <div className="flex items-center min-w-0">
-                          <Calendar className="h-3 w-3 sm:h-4 sm:w-4 mr-2 flex-shrink-0" />
-                          <span className="truncate">Kayıt: {new Date(user.created_at).toLocaleDateString('tr-TR')}</span>
-                        </div>
-
-                        {/* Referanslar */}
-                        {user.alumni && (
-                          <div className="flex items-center min-w-0 sm:col-span-2 lg:col-span-3">
-                            <Users className="h-3 w-3 sm:h-4 sm:w-4 mr-2 flex-shrink-0" />
-                            <div className="flex flex-wrap gap-1">
-                              <span className="text-xs text-gray-600 mr-2">Referanslar:</span>
-                              {(() => {
-                                try {
-                                  const raw: any = (user.alumni as any)?.reference_member_ids;
-                                  if (!raw || raw === null || raw === undefined) {
-                                    return (
-                                      <span className="text-xs text-gray-500">
-                                        Referans yok
-                                      </span>
-                                    );
-                                  }
-                                  
-                                  let refs: string[] = [];
-                                  if (Array.isArray(raw)) {
-                                    refs = raw as string[];
-                                  } else if (typeof raw === 'string') {
-                                    try {
-                                      refs = JSON.parse(raw);
-                                    } catch (parseError) {
-                                      return (
-                                        <span className="text-xs text-gray-500">
-                                          Referans verisi bozuk
-                                        </span>
-                                      );
-                                    }
-                                  } else {
-                                    return (
-                                      <span className="text-xs text-gray-500">
-                                        Referans verisi beklenmeyen format
-                                      </span>
-                                    );
-                                  }
-                                  
-                                  if (!Array.isArray(refs) || refs.length === 0) {
-                                    return (
-                                      <span className="text-xs text-gray-500">
-                                        Referans yok
-                                      </span>
-                                    );
-                                  }
-                                  
-                                  return refs.slice(0, 3).map((r: string) => (
-                                    <a
-                                      key={r}
-                                      href={`/alumni/view/${r}`}
-                                      target="_blank"
-                                      className="px-1 py-0.5 rounded text-xs bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 transition-colors"
-                                    >
-                                      #{r}
-                                    </a>
-                                  ));
-                                } catch (e) {
-                                  console.error('Referans verisi işlenirken hata:', e);
-                                  return (
-                                    <span className="text-xs text-gray-500">
-                                      Referans bilgisi okunamadı
-                                    </span>
-                                  );
-                                }
-                              })()}
+                          {user.alumni?.member_id && (
+                            <div className="flex items-center min-w-0">
+                              <GraduationCap className="h-3.5 w-3.5 mr-1.5 flex-shrink-0 text-gray-400" />
+                              <span className="font-mono text-blue-600 truncate">{user.alumni.member_id}</span>
                             </div>
+                          )}
+                          {user.alumni?.department && (
+                            <div className="flex items-center min-w-0">
+                              <Building className="h-3.5 w-3.5 mr-1.5 flex-shrink-0 text-gray-400" />
+                              <span className="truncate">{user.alumni.department}</span>
+                            </div>
+                          )}
+                          {user.alumni?.graduation_year && (
+                            <div className="flex items-center">
+                              <Calendar className="h-3.5 w-3.5 mr-1.5 flex-shrink-0 text-gray-400" />
+                              {user.alumni.graduation_year}
+                            </div>
+                          )}
+                          <div className="flex items-center">
+                            <Calendar className="h-3.5 w-3.5 mr-1.5 flex-shrink-0 text-gray-400" />
+                            Kayıt: {new Date(user.created_at).toLocaleDateString('tr-TR')}
                           </div>
-                        )}
+                        </div>
                       </div>
-
-                      {/* Aidat Durumu */}
-                      {user.role === 'alumni' && (
-                        <div className="mt-2 p-3 bg-gray-50 rounded-md">
-                          <div className="flex items-center justify-between mb-2">
-                            <div className="text-xs font-medium text-gray-700">Aidat Durumu</div>
-                            <div className="flex gap-2">
-                              {/* Aidat Status Badge */}
-                              {user.duesStatus && user.duesStatus.currentYearStatus === 'paid' && (
-                                <Badge variant="success" className="text-xs">
-                                  <CheckCircle className="h-3 w-3 mr-1" />
-                                  Ödendi
-                                </Badge>
-                              )}
-                              {user.duesStatus && user.duesStatus.currentYearStatus === 'pending' && (
-                                <Badge variant="warning" className="text-xs">
-                                  <Clock className="h-3 w-3 mr-1" />
-                                  Beklemede
-                                </Badge>
-                              )}
-                              {user.duesStatus && user.duesStatus.currentYearStatus === 'not_paid' && (
-                                <Badge 
-                                  variant={(user.duesStatus.overdueYears?.length || 0) > 0 ? 'error' : 'secondary'} 
-                                  className="text-xs"
-                                >
-                                  <XCircle className="h-3 w-3 mr-1" />
-                                  {(user.duesStatus.overdueYears?.length || 0) > 0 ? 'Gecikme' : 'Ödenmedi'}
-                                </Badge>
-                              )}
-                              {(!user.duesStatus || !user.duesStatus.currentYearStatus) && (
-                                <Badge variant="secondary" className="text-xs">
-                                  <Clock className="h-3 w-3 mr-1" />
-                                  Bilinmiyor
-                                </Badge>
-                              )}
-                            </div>
-                          </div>
-                          
-                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs sm:text-sm">
-                            {user.duesStatus ? (
-                              <>
-                                <div className="flex items-center">
-                                  <DollarSign className="h-3 w-3 sm:h-4 sm:w-4 mr-2 text-gray-500" />
-                                  <span className="font-medium">
-                                    Borç: ₺{user.duesStatus.totalOwed || '0'}
-                                  </span>
-                                </div>
-                                
-                                {user.duesStatus.overdueYears && user.duesStatus.overdueYears.length > 0 && (
-                                  <div className="flex items-center text-red-600">
-                                    <XCircle className="h-3 w-3 sm:h-4 sm:w-4 mr-2" />
-                                    <span>Gecikme: {user.duesStatus.overdueYears.length} yıl</span>
-                                  </div>
-                                )}
-                                
-                                {user.duesStatus.lastPaymentDate && (
-                                  <div className="flex items-center text-green-600">
-                                    <Clock className="h-3 w-3 sm:h-4 sm:w-4 mr-2" />
-                                    <span>Son ödeme: {new Date(user.duesStatus.lastPaymentDate).toLocaleDateString('tr-TR')}</span>
-                                  </div>
-                                )}
-
-                                {user.duesStatus.overdueYears && user.duesStatus.overdueYears.length > 0 && (
-                                  <div className="flex items-center text-red-500 col-span-full">
-                                    <AlertTriangle className="h-3 w-3 sm:h-4 sm:w-4 mr-2" />
-                                    <span className="text-xs">
-                                      Gecikmiş yıllar: {user.duesStatus.overdueYears.join(', ')}
-                                    </span>
-                                  </div>
-                                )}
-
-                                {/* Referans Bilgileri */}
-                                {user.duesStatus.referenceNumber && (
-                                  <div className="flex items-center text-blue-600 col-span-full">
-                                    <FileText className="h-3 w-3 sm:h-4 sm:w-4 mr-2" />
-                                    <span className="text-xs">
-                                      Referans: {user.duesStatus.referenceNumber}
-                                    </span>
-                                  </div>
-                                )}
-
-                                {user.duesStatus.paymentMethod && (
-                                  <div className="flex items-center text-gray-600 col-span-full">
-                                    <CreditCard className="h-3 w-3 sm:h-4 sm:w-4 mr-2" />
-                                    <span className="text-xs">
-                                      Ödeme Yöntemi: {user.duesStatus.paymentMethod}
-                                    </span>
-                                  </div>
-                                )}
-
-                                {user.duesStatus.paymentNotes && (
-                                  <div className="flex items-start text-gray-600 col-span-full">
-                                    <MessageSquare className="h-3 w-3 sm:h-4 sm:w-4 mr-2 mt-0.5 flex-shrink-0" />
-                                    <span className="text-xs">
-                                      Not: {user.duesStatus.paymentNotes}
-                                    </span>
-                                  </div>
-                                )}
-                              </>
-                            ) : (
-                              <div className="flex items-center text-gray-500 col-span-full">
-                                <AlertTriangle className="h-3 w-3 sm:h-4 sm:w-4 mr-2" />
-                                <span className="text-xs">
-                                  Aidat bilgisi mevcut değil
-                                </span>
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* DERBİS Durumu */}
-                      {user.role === 'alumni' && user.alumni && (() => {
-                        const info = getDerbisDeadlineInfo(user.alumni);
-                        const tone = getDerbisStatusTone(info);
-                        const containerTone =
-                          tone === 'danger'
-                            ? 'bg-red-50 border border-red-200'
-                            : tone === 'critical'
-                              ? 'bg-orange-50 border border-orange-200'
-                              : tone === 'warning'
-                                ? 'bg-yellow-50 border border-yellow-200'
-                                : tone === 'success'
-                                  ? 'bg-green-50 border border-green-200'
-                                  : 'bg-gray-50 border border-gray-200';
-
-                        return (
-                          <div className={`mt-2 p-3 rounded-md ${containerTone}`}>
-                            <div className="flex items-center justify-between mb-2">
-                              <div className="text-xs font-medium text-gray-700">DERBİS Durumu</div>
-                              {renderDerbisBadge(user.alumni)}
-                            </div>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                              {user.alumni.is_legacy_member && (
-                                <div className="flex items-center text-indigo-700 col-span-full">
-                                  <ClipboardCheck className="h-3 w-3 mr-2" />
-                                  <span>Eski üye — DERBİS kaydı zaten mevcut.</span>
-                                </div>
-                              )}
-
-                              {user.alumni.derbis_registered_at && (
-                                <div className="flex items-center text-green-700">
-                                  <CheckCircle className="h-3 w-3 mr-2" />
-                                  <span>
-                                    Kayıt Tarihi:{' '}
-                                    {new Date(user.alumni.derbis_registered_at).toLocaleDateString('tr-TR')}
-                                  </span>
-                                </div>
-                              )}
-
-                              {info.applicable && info.deadline && (
-                                <div className="flex items-center text-gray-700">
-                                  <Clock className="h-3 w-3 mr-2" />
-                                  <span>
-                                    Yasal Son Tarih: {info.deadline.toLocaleDateString('tr-TR')}
-                                  </span>
-                                </div>
-                              )}
-
-                              {user.alumni.admin_approval_date && (
-                                <div className="flex items-center text-gray-600">
-                                  <Calendar className="h-3 w-3 mr-2" />
-                                  <span>
-                                    Onay Tarihi:{' '}
-                                    {new Date(user.alumni.admin_approval_date).toLocaleDateString('tr-TR')}
-                                  </span>
-                                </div>
-                              )}
-
-                              {user.alumni.derbis_notes && (
-                                <div className="flex items-start text-gray-600 col-span-full">
-                                  <MessageSquare className="h-3 w-3 mr-2 mt-0.5" />
-                                  <span>Not: {user.alumni.derbis_notes}</span>
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })()}
                     </div>
-                  </div>
 
-                  {/* Actions */}
-                  <div className="flex flex-col sm:flex-row gap-2 sm:gap-3 mt-4 lg:mt-0">
-                    {user.alumni && (
+                    <div className="flex items-center gap-2 flex-shrink-0">
                       <Button
                         variant="outline"
                         size="sm"
-                        onClick={() => window.open(`/alumni/view/${user.alumni?.member_id}`, '_blank')}
-                        leftIcon={<Eye className="h-3 w-3 sm:h-4 sm:w-4" />}
-                        className="text-blue-600 border-blue-200 hover:bg-blue-50 text-xs sm:text-sm py-2 sm:py-3 w-full sm:w-auto"
+                        onClick={() => setSelectedUser(user)}
+                        leftIcon={<Eye className="h-4 w-4" />}
+                        className="text-blue-600 border-blue-200 hover:bg-blue-50"
                       >
-                        Profil
+                        Detay
                       </Button>
-                    )}
-
-                    <select
-                      value={user.role}
-                      onChange={(e) => updateUserRole(user.id, e.target.value)}
-                      disabled={actionLoading === user.id}
-                      className="px-3 py-2 sm:py-3 border border-gray-300 rounded-md text-xs sm:text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 w-full sm:w-auto"
-                    >
-                      <option value="admin">Admin</option>
-                      <option value="moderator">Moderatör</option>
-                      <option value="alumni">Mezun</option>
-                      <option value="student">Öğrenci</option>
-                    </select>
-
-                    {user.role === 'alumni' && user.alumni && (
-                      <select
-                        value={user.alumni.derbis_registered ? 'registered' : 'pending'}
-                        onChange={(e) =>
-                          updateDerbisStatus(user.id, user.alumni?.id, e.target.value === 'registered')
-                        }
-                        disabled={actionLoading === user.id}
-                        className="px-3 py-2 sm:py-3 border border-gray-300 rounded-md text-xs sm:text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 w-full sm:w-auto"
-                        title="DERBİS kayıt durumu"
-                      >
-                        <option value="registered">DERBİS: Yapıldı</option>
-                        <option value="pending">DERBİS: Yapılmadı</option>
-                      </select>
-                    )}
-
-                    <Button
-                      variant={user.is_active ? 'outline' : 'primary'}
-                      size="sm"
-                      onClick={() => toggleUserStatus(user.id, user.is_active)}
-                      disabled={actionLoading === user.id}
-                      leftIcon={actionLoading === user.id 
-                        ? <RefreshCw className="h-3 w-3 sm:h-4 sm:w-4 animate-spin" />
-                        : user.is_active 
-                          ? <UserX className="h-3 w-3 sm:h-4 sm:w-4" />
-                          : <UserCheck className="h-3 w-3 sm:h-4 sm:w-4" />
-                      }
-                      className={`${user.is_active 
-                        ? 'border-red-300 text-red-600 hover:bg-red-50' 
-                        : 'bg-green-600 hover:bg-green-700'} text-xs sm:text-sm py-2 sm:py-3 w-full sm:w-auto`}
-                    >
-                      {user.is_active ? 'Pasif Yap' : 'Aktif Yap'}
-                    </Button>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
 
@@ -1076,7 +821,7 @@ const EnhancedUserManagement: React.FC<EnhancedUserManagementProps> = ({ onUserU
                 variant="outline"
                 size="sm"
                 onClick={() => handlePageChange(page - 1)}
-                disabled={page === 0 || loading}
+                disabled={page === 0 || listLoading}
                 leftIcon={<ChevronLeft className="h-4 w-4" />}
               >
                 Önceki
@@ -1088,7 +833,7 @@ const EnhancedUserManagement: React.FC<EnhancedUserManagementProps> = ({ onUserU
                 variant="outline"
                 size="sm"
                 onClick={() => handlePageChange(page + 1)}
-                disabled={(page + 1) * PAGE_SIZE >= totalCount || loading}
+                disabled={(page + 1) * PAGE_SIZE >= totalCount || listLoading}
                 leftIcon={<ChevronRight className="h-4 w-4" />}
               >
                 Sonraki
@@ -1097,6 +842,29 @@ const EnhancedUserManagement: React.FC<EnhancedUserManagementProps> = ({ onUserU
           </div>
         )}
       </div>
+
+      {selectedUser && (
+        <UserDetailModal
+          user={selectedUser}
+          actionLoading={actionLoading}
+          onClose={() => setSelectedUser(null)}
+          onUpdateRole={updateUserRole}
+          onToggleStatus={toggleUserStatus}
+          onUpdateDerbis={updateDerbisStatus}
+          onDeleteUser={openDeleteModal}
+          canDeleteUser={userRole === 'admin'}
+          currentUserId={currentUser?.id ?? null}
+        />
+      )}
+
+      {deleteTarget && (
+        <DeleteUserConfirmModal
+          user={deleteTarget}
+          loading={deleteLoading}
+          onClose={() => setDeleteTarget(null)}
+          onConfirm={handleConfirmDelete}
+        />
+      )}
     </div>
   );
 };

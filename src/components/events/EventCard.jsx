@@ -1,7 +1,8 @@
 import React from 'react';
 import { format } from 'date-fns';
 import { tr } from 'date-fns/locale';
-import { Calendar, Clock, MapPin, Users, CheckCircle, XCircle, Star, Building, Tag } from 'lucide-react';
+import { Calendar, Clock, MapPin, Users, CheckCircle, XCircle, Star, Building, Tag, Store } from 'lucide-react';
+import { getEventLocationText } from '../../utils/eventDisplay';
 
 const CATEGORY_GRADIENTS = {
   networking: 'from-[#E30613] to-orange-500',
@@ -13,7 +14,7 @@ const CATEGORY_GRADIENTS = {
   business: 'from-amber-600 to-yellow-500',
 };
 
-const EventCard = ({ event, isRegistered, onRegister, onViewDetails, onUnregister, compact = false }) => {
+const EventCard = ({ event, isRegistered, onRegister, onViewDetails, onUnregister, compact = false, variant = 'default' }) => {
   const getRegStatus = (reg) => reg?.attendance_status || reg?.status || 'registered';
   const capacity = event.max_attendees || event.capacity;
   const registeredCount =
@@ -148,6 +149,86 @@ const EventCard = ({ event, isRegistered, onRegister, onViewDetails, onUnregiste
   const metaIconClass = 'w-4 h-4 mr-2.5 flex-shrink-0 text-gray-400';
   const badgeClass = 'inline-block px-2 sm:px-2.5 py-0.5 text-xs font-medium rounded-md';
   const gradientClass = CATEGORY_GRADIENTS[event.category] || 'from-[#E30613] to-red-400';
+  const isHomeVariant = variant === 'home';
+  const showAttendeeCount = !isHomeVariant && event.show_attendee_count === true;
+  const locationText = getEventLocationText(event);
+
+  if (isHomeVariant) {
+    return (
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={handleCardClick}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleCardClick(); } }}
+        className={`group bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden hover:shadow-xl transition-all duration-300 cursor-pointer ${
+          isPastEvent ? 'opacity-90' : ''
+        }`}
+      >
+        <div className="relative aspect-[4/3] w-full overflow-hidden bg-gray-100">
+          {event.image_url ? (
+            <img
+              src={event.image_url}
+              alt={event.title}
+              className={`w-full h-full object-cover transition-transform duration-500 group-hover:scale-105 ${
+                isPastEvent ? 'grayscale-[30%]' : ''
+              }`}
+              loading="lazy"
+            />
+          ) : (
+            <div className={`w-full h-full flex items-center justify-center bg-gradient-to-br ${gradientClass}`}>
+              <Calendar className="w-16 h-16 text-white/40" />
+            </div>
+          )}
+
+          <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent pointer-events-none" />
+
+          <div className="absolute top-3 left-3 z-10 flex flex-col gap-1.5 items-start">
+            {event.featured && (
+              <span className="inline-flex items-center rounded-full bg-white/95 px-2.5 py-1 text-xs font-semibold text-[#E30613] backdrop-blur-sm shadow-sm">
+                <Star className="w-3 h-3 mr-1 fill-[#E30613]" />
+                Öne Çıkan
+              </span>
+            )}
+            <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${getStatusColor()}`}>
+              {getStatusText()}
+            </span>
+          </div>
+        </div>
+
+        <div className="p-4">
+          <div className="flex items-center gap-2 mb-3 flex-wrap">
+            <span className={`${badgeClass} border border-red-100 bg-red-50/50 text-[#E30613]`}>
+              {getCategoryLabel(event.category)}
+            </span>
+            <span className={`${badgeClass} bg-gray-100 text-gray-600`}>
+              {getTypeLabel(event.type)}
+            </span>
+          </div>
+
+          <h3 className="text-lg font-bold text-gray-900 mb-2 line-clamp-2 group-hover:text-[#E30613] transition-colors">
+            {event.title}
+          </h3>
+
+          <p className="text-gray-600 mb-4 line-clamp-2 text-sm">
+            {event.description}
+          </p>
+
+          <div className="space-y-2">
+            <div className="flex items-center text-sm text-gray-600">
+              <Calendar className={metaIconClass} />
+              {formatEventDate(primaryDate)}
+            </div>
+            {locationText !== 'Konum bilgisi yok' && (
+              <div className="flex items-center text-sm text-gray-600">
+                <MapPin className={metaIconClass} />
+                <span className="truncate">{locationText}</span>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -195,6 +276,17 @@ const EventCard = ({ event, isRegistered, onRegister, onViewDetails, onUnregiste
             <span className="inline-flex items-center rounded-full bg-white/95 px-2.5 py-1 text-xs font-semibold text-[#E30613] backdrop-blur-sm shadow-sm">
               <Star className="w-3 h-3 mr-1 fill-[#E30613]" />
               Öne Çıkan
+            </span>
+          )}
+          {event.popup_event_role === 'brand_application' && (
+            <span className="inline-flex items-center rounded-full bg-white/95 px-2.5 py-1 text-xs font-semibold text-amber-700 backdrop-blur-sm shadow-sm">
+              Marka Başvurusu
+            </span>
+          )}
+          {event.popup_event_role === 'public_visitor' && (
+            <span className="inline-flex items-center rounded-full bg-white/95 px-2.5 py-1 text-xs font-semibold text-[#E30613] backdrop-blur-sm shadow-sm">
+              <Store className="w-3 h-3 mr-1" />
+              Pop-up Market
             </span>
           )}
           <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${getStatusColor()}`}>
@@ -259,15 +351,10 @@ const EventCard = ({ event, isRegistered, onRegister, onViewDetails, onUnregiste
 
           <div className="flex items-center text-sm text-gray-600">
             <MapPin className={metaIconClass} />
-            <span className="truncate">
-              {typeof event.location === 'string' ? event.location :
-               typeof event.location === 'object' && event.location?.address ? event.location.address :
-               'Konum bilgisi yok'}
-              {event.venue && `, ${event.venue}`}
-            </span>
+            <span className="truncate">{locationText}</span>
           </div>
 
-          {event.registration_required && capacity > 0 && (
+          {showAttendeeCount && event.registration_required && capacity > 0 && (
             <div>
               <div className="flex items-center justify-between text-sm text-gray-600 mb-1">
                 <div className="flex items-center">
@@ -295,7 +382,7 @@ const EventCard = ({ event, isRegistered, onRegister, onViewDetails, onUnregiste
             </div>
           )}
 
-          {event.registration_required && !capacity && (
+          {showAttendeeCount && event.registration_required && !capacity && (
             <div className="flex items-center text-sm text-gray-600">
               <Users className={metaIconClass} />
               <span>{registeredCount} katılımcı</span>

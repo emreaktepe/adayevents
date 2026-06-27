@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Users, Briefcase, Calendar, Award } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
+import HomeSectionHeading from './HomeSectionHeading';
 
 const StatsSection: React.FC = () => {
   const [stats, setStats] = useState([
@@ -105,12 +106,7 @@ const StatsSection: React.FC = () => {
   return (
     <section className="py-16 bg-white">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="text-center mb-12">
-          <h2 className="text-3xl font-bold text-gray-900">Rakamlarla Bilgi Mezunları</h2>
-          <p className="mt-4 text-lg text-gray-600 max-w-3xl mx-auto">
-            Güçlü mezun ağımız ve etkinliklerimizle her geçen gün büyüyoruz.
-          </p>
-        </div>
+        <HomeSectionHeading title="Rakamlarla Bilgi Mezunları" variant="stats" />
         
         <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
           {stats.map((stat) => (

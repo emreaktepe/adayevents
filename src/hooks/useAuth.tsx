@@ -95,7 +95,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         if (!isFirstLogin && (currentPath === '/login' || currentPath.startsWith('/auth'))) {
           console.log('First login detected for admin/moderator. Navigating to dashboard.');
           localStorage.setItem(`first_login_${sUser.id}`, 'true');
-          navigate('/dashboard');
+          navigate(role === 'admin' ? '/admin' : '/moderation');
         }
         return;
       }
@@ -184,9 +184,16 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     const { data, error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) throw error;
     await initialize();
-    // Successful login: always land on dashboard if coming from auth pages
+    // Successful login: role-based dashboard landing
     if (location.pathname === '/login' || location.pathname.startsWith('/auth')) {
-      navigate('/dashboard');
+      const role = useAuthStore.getState().userRole;
+      if (role === 'admin') {
+        navigate('/admin');
+      } else if (role === 'moderator') {
+        navigate('/moderation');
+      } else {
+        navigate('/dashboard');
+      }
     }
     return data; // return supabase auth data directly (shape: { user, session })
   };
@@ -216,13 +223,17 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   // Logout function
   const logout = async () => {
     setIsLoggingOut(true);
-    const { error } = await supabase.auth.signOut();
-    if (error) {
-      console.error('Error logging out:', error);
+    try {
+      const { error } = await supabase.auth.signOut();
+      if (error) {
+        console.error('Error logging out:', error);
+      }
+      clearAuthStore();
+      window.location.replace('/login');
+    } catch (err) {
+      console.error('Logout error:', err);
+      setIsLoggingOut(false);
     }
-    clearAuthStore();
-    navigate('/login');
-    setIsLoggingOut(false);
   };
   
   // Expose state and functions through context

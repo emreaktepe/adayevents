@@ -81,9 +81,10 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
       }
     }
 
-    // Application rejected
+    // Application rejected — allow re-application via onboarding form
     if (profile.admin_approval_status === 'rejected') {
-      if (location.pathname !== '/membership-rejected') {
+      const rejectedAllowedPaths = ['/membership-rejected', '/onboarding'];
+      if (!rejectedAllowedPaths.includes(location.pathname)) {
         return <Navigate to="/membership-rejected" replace />;
       }
     }

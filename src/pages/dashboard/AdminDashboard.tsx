@@ -8,10 +8,22 @@ import JobManagement from '../../components/admin/JobManagement';
 import DuesManagement from '../../components/admin/DuesManagement';
 import DuesPeriodsManagement from '../../components/admin/DuesPeriodsManagement';
 import Loading from '../../components/ui/Loading';
+import BrandManagement from '../../components/admin/BrandManagement';
 import EnhancedUserManagement from '../../components/admin/EnhancedUserManagement';
 import SystemUsersManagement from '../../components/admin/SystemUsersManagement';
+import UserDeletionManagement from '../../components/admin/UserDeletionManagement';
+import NavigationVisibilityManagement from '../../components/admin/NavigationVisibilityManagement';
 import { emailService } from '../../services/emailService';
-import { adminService } from '../../services/adminService';
+import { DuesService } from '../../services/duesService';
+import { adminService, PendingAlumniFilters } from '../../services/adminService';
+import {
+  getDerbisDeadlineInfo,
+  getDerbisStatusLabel,
+  getDerbisStatusTone,
+} from '../../utils/derbis';
+import AdminFilterBar, { AdminFilterField } from '../../components/admin/AdminFilterBar';
+import { brandService } from '../../services/brandService';
+import { userDeletionService } from '../../services/userDeletionService';
 import { 
   Users, 
   Clock, 
@@ -38,7 +50,12 @@ import {
   CreditCard,
   Calendar as CalendarIcon,
   Receipt,
-  ExternalLink
+  ExternalLink,
+  Store,
+  Shield,
+  ClipboardCheck,
+  MessageSquare,
+  XCircle
 } from 'lucide-react';
 
 interface PendingAlumni {
@@ -61,7 +78,12 @@ interface PendingAlumni {
   reference_member_ids?: string[] | string;
   nationality?: string;
   degree?: string;
-  faculty?: string;
+  is_legacy_member?: boolean;
+  derbis_registered?: boolean;
+  derbis_registered_at?: string | null;
+  derbis_notes?: string | null;
+  admin_approval_status?: string;
+  admin_approval_date?: string | null;
   documents?: ApplicationDocument[];
   reference_alumni?: ReferenceAlumni;
   duesStatus?: {
@@ -117,9 +139,62 @@ interface ApprovalModalData {
   type: 'approve' | 'reject' | 'view' | null;
 }
 
+const PENDING_PAGE_SIZE = 50;
+
+const DEFAULT_PENDING_FILTERS: PendingAlumniFilters = {
+  searchTerm: '',
+  profileCompletion: 'all',
+  applicationPeriod: 'all',
+  duesStatus: 'all',
+  hasReceipt: 'all',
+};
+
+const PENDING_FILTER_FIELDS: AdminFilterField[] = [
+  {
+    key: 'profileCompletion',
+    label: 'Profil',
+    primary: true,
+    options: [
+      { value: 'all', label: 'Tüm profiller' },
+      { value: 'high', label: '%80+ tamamlanmış' },
+      { value: 'low', label: '%50 altı' },
+    ],
+  },
+  {
+    key: 'applicationPeriod',
+    label: 'Başvuru tarihi',
+    primary: true,
+    options: [
+      { value: 'all', label: 'Tüm tarihler' },
+      { value: 'week', label: 'Son 7 gün' },
+      { value: 'month', label: 'Son 30 gün' },
+    ],
+  },
+  {
+    key: 'duesStatus',
+    label: 'Aidat',
+    primary: true,
+    options: [
+      { value: 'all', label: 'Tüm aidat' },
+      { value: 'paid', label: 'Ödendi' },
+      { value: 'pending', label: 'Onay bekliyor' },
+      { value: 'not_paid', label: 'Ödenmedi' },
+    ],
+  },
+  {
+    key: 'hasReceipt',
+    label: 'Dekont',
+    options: [
+      { value: 'all', label: 'Tümü' },
+      { value: 'yes', label: 'Dekont yüklü' },
+      { value: 'no', label: 'Dekont yok' },
+    ],
+  },
+];
+
 
 const AdminDashboard: React.FC = () => {
-  const { user, isLoading: isAuthLoading } = useAuthStore();
+  const { supabaseUser, isLoading: isAuthLoading } = useAuthStore();
   const [activeTab, setActiveTab] = useState('dashboard');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [pendingAlumni, setPendingAlumni] = useState<PendingAlumni[]>([]);
@@ -140,8 +215,10 @@ const AdminDashboard: React.FC = () => {
   const [referenceListModalData, setReferenceListModalData] = useState<ReferenceAlumni[] | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [adminNotes, setAdminNotes] = useState('');
+  const [adminNotesRefreshKey, setAdminNotesRefreshKey] = useState(0);
   /** Detay modal'ında "Referans Bilgileri" bölümünün açık/kapalı durumu (varsayılan kapalı). */
   const [showReferencesPanel, setShowReferencesPanel] = useState(false);
+  const [derbisNotesDraft, setDerbisNotesDraft] = useState('');
 
   // Modal kapanırken veya başka bir başvuru açılırken referans panelini sıfırla
   useEffect(() => {
@@ -149,11 +226,16 @@ const AdminDashboard: React.FC = () => {
       setShowReferencesPanel(false);
     }
   }, [modalData.alumni, modalData.type]);
-  const [filter, setFilter] = useState('all');
-  const [searchTerm, setSearchTerm] = useState('');
+  const [pendingFilters, setPendingFilters] = useState<PendingAlumniFilters>(DEFAULT_PENDING_FILTERS);
+  const [debouncedPendingFilters, setDebouncedPendingFilters] = useState<PendingAlumniFilters>(DEFAULT_PENDING_FILTERS);
+  const [pendingPage, setPendingPage] = useState(0);
+  const [pendingTotalCount, setPendingTotalCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [isBatchRejectModalOpen, setIsBatchRejectModalOpen] = useState(false);
+  const [pendingPopupCount, setPendingPopupCount] = useState(0);
+  const [pendingDeletionCount, setPendingDeletionCount] = useState(0);
+  const [brandQueueFilter, setBrandQueueFilter] = useState<string | undefined>(undefined);
   
   // Dekont görüntüleme state'leri
   const [showReceiptModal, setShowReceiptModal] = useState(false);
@@ -164,15 +246,59 @@ const AdminDashboard: React.FC = () => {
   // Combined loading state
   const [isDataLoading, setIsDataLoading] = useState(true);
 
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('tab') === 'brands') {
+      setActiveTab('brands');
+      const queue = params.get('queue');
+      if (queue) setBrandQueueFilter(queue);
+    }
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedPendingFilters(pendingFilters), 350);
+    return () => clearTimeout(timer);
+  }, [pendingFilters]);
+
+  useEffect(() => {
+    setPendingPage(0);
+  }, [debouncedPendingFilters]);
+
+  useEffect(() => {
+    if (!isAuthLoading && supabaseUser && activeTab === 'dashboard') {
+      fetchPendingAlumni(pendingPage);
+    }
+  }, [debouncedPendingFilters, pendingPage, activeTab, isAuthLoading, supabaseUser]);
+
+  const fetchPendingPopupCount = async () => {
+    try {
+      const count = await brandService.getPendingPopupCount();
+      setPendingPopupCount(count);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const fetchPendingDeletionCount = async () => {
+    try {
+      const count = await userDeletionService.countPendingDeletionRequests();
+      setPendingDeletionCount(count);
+    } catch {
+      /* tablo henüz migrate edilmemiş olabilir */
+    }
+  };
+
   // Initial data fetch effect
   useEffect(() => {
-    if (!isAuthLoading && user) {
+    if (!isAuthLoading && supabaseUser) {
       const loadAllData = async () => {
         setIsDataLoading(true);
         try {
           await Promise.all([
-            fetchPendingAlumni(),
-            fetchStats()
+            fetchStats(),
+            activeTab === 'dashboard' ? fetchPendingAlumni(pendingPage) : Promise.resolve(),
+            fetchPendingPopupCount(),
+            fetchPendingDeletionCount(),
           ]);
         } catch (e) {
           setError('Failed to load initial admin data.');
@@ -183,256 +309,41 @@ const AdminDashboard: React.FC = () => {
       };
       loadAllData();
     }
-  }, [user, isAuthLoading]);
+  }, [supabaseUser, isAuthLoading]);
 
-  const fetchPendingAlumni = async () => {
+  const fetchPendingAlumni = async (page = pendingPage) => {
     try {
       setError(null);
-      console.log('🔍 Fetching pending alumni (completed onboarding, waiting for admin approval)...');
-      
-      // Fetch alumni who have completed onboarding but are waiting for admin approval
-      const { data: alumniData, error: alumniError } = await supabase
-        .from('alumni')
-        .select(`
-          id,
-          member_id,
-          first_name,
-          last_name,
-          faculty,
-          department,
-          graduation_year,
-          phone_number,
-          created_at,
-          profile_completion_percentage,
-          tc_no,
-          birth_date,
-          current_job,
-          bio,
-          user_id,
-          admin_approval_status,
-          reference_member_ids,
-          nationality,
-          degree,
-          faculty
-        `)
-        .eq('admin_approval_status', 'pending') // Only pending approval alumni (onboarding completed)
-        .order('created_at', { ascending: false });
-
-      if (alumniError) {
-        console.error('❌ Supabase error fetching alumni:', {
-          message: alumniError.message,
-          details: alumniError.details,
-          hint: alumniError.hint,
-          code: alumniError.code
-        });
-        throw alumniError;
-      }
-      
-      const transformedData: PendingAlumni[] = [];
-      
-      for (const alumni of alumniData || []) {
-        // Get email from users table separately
-        let userEmail = `${alumni.first_name.toLowerCase()}.${alumni.last_name.toLowerCase()}@alumni.edu`;
-        
-        if (alumni.user_id) {
-          const { data: userData } = await supabase
-            .from('users')
-            .select('email')
-            .eq('id', alumni.user_id)
-            .maybeSingle();
-          
-          if (userData?.email) {
-            userEmail = userData.email;
-          }
-        }
-        
-        // Fetch reference alumni data if reference_member_ids exists
-        let referenceAlumni: ReferenceAlumni | undefined;
-        
-        // Parse reference_member_ids first
-        let referenceMemberIds: string[] = [];
-        if (alumni.reference_member_ids) {
-          if (Array.isArray(alumni.reference_member_ids)) {
-            referenceMemberIds = alumni.reference_member_ids;
-          } else if (typeof alumni.reference_member_ids === 'string') {
-            const trimmed = alumni.reference_member_ids.trim();
-            if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
-              try {
-                referenceMemberIds = JSON.parse(trimmed);
-              } catch (e) {
-                const matches = trimmed.match(/['"]([^'"]+)['"]/g);
-                if (matches) {
-                  referenceMemberIds = matches.map(m => m.replace(/['"]/g, ''));
-                }
-              }
-            } else {
-              referenceMemberIds = trimmed.split(',').map(id => id.trim()).filter(id => id.length > 0);
-            }
-          }
-        }
-        
-        // Get first reference alumni if exists
-        if (referenceMemberIds.length > 0) {
-          const { data: refData } = await supabase
-            .from('alumni')
-            .select(`
-              id,
-              member_id,
-              first_name,
-              last_name,
-              department,
-              graduation_year,
-              current_job,
-              profile_photo,
-              membership_status
-            `)
-            .eq('member_id', referenceMemberIds[0])
-            .maybeSingle();
-          
-          if (refData) {
-            referenceAlumni = refData;
-          }
-        }
-
-        // Fetch real application documents from database
-        const { data: documentsData } = await supabase
-          .from('application_documents')
-          .select(`
-            id,
-            document_type,
-            document_name,
-            file_path,
-            file_size,
-            upload_date,
-            verification_status
-          `)
-          .eq('alumni_id', alumni.id)
-          .order('upload_date', { ascending: false });
-
-        let documents: ApplicationDocument[] = [];
-        
-        if (documentsData && documentsData.length > 0) {
-          // Map database documents to our interface
-          documents = documentsData.map(doc => ({
-            id: doc.id,
-            document_type: doc.document_type as 'membershipForm' | 'diplomaDocument',
-            document_name: doc.document_name,
-            file_path: doc.file_path,
-            file_size: doc.file_size,
-            upload_date: doc.upload_date,
-            verification_status: doc.verification_status as 'pending' | 'verified' | 'rejected'
-          }));
-        } else {
-          // Fallback to simulated documents if no real documents found
-          console.log(`No documents found for alumni ${alumni.id}, using simulation`);
-          documents = [
-            {
-              id: `${alumni.id}_membership`,
-              document_type: 'membershipForm',
-              document_name: 'Bilgi Mezun Üyelik Formu.pdf',
-              file_size: 147000,
-              upload_date: alumni.created_at,
-              verification_status: 'pending'
-            },
-            {
-              id: `${alumni.id}_diploma`,
-              document_type: 'diplomaDocument',
-              document_name: 'Mezuniyet_Belgesi.pdf',
-              file_size: 250000,
-              upload_date: alumni.created_at,
-              verification_status: 'pending'
-            }
-          ];
-        }
-        
-        // Fetch dues status for this user
-        let duesStatus = undefined;
-        let receiptInfo = undefined;
-        if (alumni.user_id) {
-          try {
-            const { data: duesData } = await supabase
-              .from('user_dues_status')
-              .select('*')
-              .eq('user_id', alumni.user_id)
-              .eq('dues_year', new Date().getFullYear());
-            
-            if (duesData && duesData.length > 0) {
-              const latestDues = duesData[0];
-              duesStatus = {
-                currentYearStatus: latestDues.payment_status as 'paid' | 'pending' | 'not_paid',
-                totalOwed: latestDues.amount_due || 0,
-                overdueYears: [],
-                lastPaymentDate: latestDues.payment_date
-              };
-            }
-
-            // Dekont bilgisini çek
-            const { data: paymentData } = await supabase
-              .from('dues_payments')
-              .select('id, receipt_file_path, payment_date, amount, status')
-              .eq('user_id', alumni.user_id)
-              .order('created_at', { ascending: false })
-              .limit(1)
-              .maybeSingle();
-
-            if (paymentData?.receipt_file_path) {
-              receiptInfo = {
-                paymentId: paymentData.id,
-                receiptFilePath: paymentData.receipt_file_path,
-                paymentDate: paymentData.payment_date,
-                amount: paymentData.amount,
-                status: paymentData.status
-              };
-            }
-          } catch (duesError) {
-            console.error(`Error fetching dues for alumni ${alumni.id}:`, duesError);
-          }
-        }
-
-        const transformedAlumni = {
-          ...alumni,
-          email: userEmail,
-          reference_alumni: referenceAlumni,
-          reference_member_ids: referenceMemberIds, // This is the parsed array
-          documents: documents,
-          duesStatus: duesStatus,
-          receiptInfo: receiptInfo
-        };
-        
-        transformedData.push(transformedAlumni);
-      }
-      
-      setPendingAlumni(transformedData);
+      const { items, totalCount } = await adminService.fetchPendingAlumniForAdmin(
+        page,
+        PENDING_PAGE_SIZE,
+        debouncedPendingFilters
+      );
+      setPendingAlumni(items as PendingAlumni[]);
+      setPendingTotalCount(totalCount);
     } catch (error: any) {
-      console.error('💥 Error fetching pending alumni:', {
-        message: error?.message,
-        details: error?.details,
-        hint: error?.hint,
-        code: error?.code,
-        stack: error?.stack
-      });
+      console.error('Error fetching pending alumni:', error);
       setError(`Onay bekleyen mezunlar yüklenirken hata oluştu: ${error?.message || 'Bilinmeyen hata'}`);
     }
   };
 
   const fetchStats = async () => {
     try {
-      console.log('📈 Fetching admin stats...');
       const today = new Date().toISOString().split('T')[0];
       
       const [totalResult, pendingResult, approvedResult, rejectedResult, derbisSummary] = await Promise.all([
-        supabase.from('alumni').select('id', { count: 'exact' }),
-        supabase.from('alumni').select('id', { count: 'exact' }).eq('admin_approval_status', 'pending'),
-        supabase.from('alumni').select('id', { count: 'exact' })
+        supabase.from('alumni').select('id', { count: 'exact', head: true }),
+        supabase.from('alumni').select('id', { count: 'exact', head: true }).in('admin_approval_status', ['pending', 'under_review']),
+        supabase.from('alumni').select('id', { count: 'exact', head: true })
           .eq('admin_approval_status', 'approved')
           .gte('admin_approval_date', today),
-        supabase.from('alumni').select('id', { count: 'exact' })
+        supabase.from('alumni').select('id', { count: 'exact', head: true })
           .eq('admin_approval_status', 'rejected')
           .gte('admin_approval_date', today),
         adminService.getDerbisSummary(),
       ]);
 
-      const statsData = {
+      setStats({
         total_alumni: totalResult.count || 0,
         pending_approval: pendingResult.count || 0,
         approved_today: approvedResult.count || 0,
@@ -441,21 +352,36 @@ const AdminDashboard: React.FC = () => {
         derbis_pending: derbisSummary.pending,
         derbis_urgent: derbisSummary.urgent,
         derbis_overdue: derbisSummary.overdue,
-      };
-      
-      console.log('📊 Stats:', statsData);
-      setStats(statsData);
-    } catch (error: any) {
-      console.error('💥 Error fetching stats:', {
-        message: error?.message,
-        details: error?.details,
-        hint: error?.hint,
-        code: error?.code,
-        stack: error?.stack
       });
+    } catch (error: any) {
+      console.error('Error fetching stats:', error);
       setError(`İstatistikler yüklenirken hata oluştu: ${error?.message || 'Bilinmeyen hata'}`);
     }
   };
+
+  const refreshModalAlumni = async (alumniId: string) => {
+    try {
+      const detail = await adminService.fetchPendingAlumniDetail(alumniId);
+      if (detail) {
+        setModalData((prev) =>
+          prev.alumni?.id === alumniId ? { ...prev, alumni: detail as PendingAlumni } : prev
+        );
+        setPendingAlumni((prev) =>
+          prev.map((a) => (a.id === alumniId ? (detail as PendingAlumni) : a))
+        );
+        setDerbisNotesDraft(detail.derbis_notes || '');
+      }
+    } catch (refreshError) {
+      console.error('Modal alumni refresh failed:', refreshError);
+    }
+    await Promise.all([fetchPendingAlumni(pendingPage), fetchStats()]);
+  };
+
+  useEffect(() => {
+    if (modalData.alumni?.id) {
+      setDerbisNotesDraft(modalData.alumni.derbis_notes || '');
+    }
+  }, [modalData.alumni?.id, modalData.alumni?.derbis_notes]);
 
   // Dekont görüntüleme fonksiyonu
   const handleViewReceipt = async (receiptFilePath: string) => {
@@ -623,7 +549,12 @@ const AdminDashboard: React.FC = () => {
     }
   };
 
-  const approveAlumni = async (alumniId: string, membershipType: string = 'regular', adminNotes?: string) => {
+  const approveAlumni = async (
+    alumniId: string,
+    membershipType: string = 'regular',
+    adminNotes?: string,
+    options?: { skipRefetch?: boolean; silent?: boolean; keepModalOpen?: boolean }
+  ) => {
     try {
       setActionLoading(alumniId);
 
@@ -635,7 +566,7 @@ const AdminDashboard: React.FC = () => {
           membership_status: 'active',
           membership_type: membershipType,
           admin_approval_date: new Date().toISOString(),
-          approved_by: user?.id,
+          approved_by: supabaseUser?.id,
         })
         .eq('id', alumniId)
         .select();
@@ -656,17 +587,23 @@ const AdminDashboard: React.FC = () => {
       const alumni = updatedAlumni[0];
 
       // Then add admin notes if provided
-      if (adminNotes) {
-        await supabase
+      if (adminNotes?.trim()) {
+        const { error: noteError } = await supabase
           .from('admin_notes')
           .insert({
+            user_id: alumni.user_id,
             alumni_id: alumniId,
-            admin_id: user?.id,
+            admin_id: supabaseUser?.id,
             note_type: 'approval',
-            note: adminNotes,
+            note: adminNotes.trim(),
             is_internal: false,
-            created_at: new Date().toISOString()
           });
+
+        if (noteError) {
+          console.error('Admin note insert failed:', noteError);
+        } else {
+          setAdminNotesRefreshKey((k) => k + 1);
+        }
       }
 
       // Finally create the notification
@@ -692,10 +629,22 @@ const AdminDashboard: React.FC = () => {
 
       await sendAlumniOnboardingEmail(alumni, 'application_approved');
 
-      setSuccess(`${alumni.first_name} ${alumni.last_name} başarıyla onaylandı!`);
-      await fetchPendingAlumni();
-      await fetchStats();
-      setModalData({ alumni: null, type: null });
+      if (!options?.silent) {
+        setSuccess(`${alumni.first_name} ${alumni.last_name} başarıyla onaylandı!`);
+      }
+      if (options?.keepModalOpen) {
+        await refreshModalAlumni(alumniId);
+        setModalData((prev) =>
+          prev.alumni?.id === alumniId ? { ...prev, type: 'view' } : prev
+        );
+      } else {
+        if (!options?.skipRefetch) {
+          await Promise.all([fetchPendingAlumni(), fetchStats()]);
+        }
+        if (!options?.silent) {
+          setModalData({ alumni: null, type: null });
+        }
+      }
     } catch (error: any) {
       console.error('❌ Error approving alumni:', error);
       setError(`Onaylama sırasında hata oluştu: ${error?.message || 'Bilinmeyen hata'}`);
@@ -715,15 +664,14 @@ const AdminDashboard: React.FC = () => {
       setActionLoading('batch');
       
       for (const alumniId of selectedAlumni) {
-        await approveAlumni(alumniId, 'regular', 'Toplu onaylama');
+        await approveAlumni(alumniId, 'regular', 'Toplu onaylama', { skipRefetch: true, silent: true });
       }
       
       const count = selectedAlumni.length;
       setSelectedAlumni([]);
       setSuccess(`${count} mezun toplu olarak onaylandı!`);
       
-      await fetchPendingAlumni();
-      await fetchStats();
+      await Promise.all([fetchPendingAlumni(), fetchStats()]);
     } catch (error: any) {
       console.error('❌ Error in batch approval:', error);
       setError(`Toplu onaylama sırasında hata oluştu: ${error?.message || 'Bilinmeyen hata'}`);
@@ -747,7 +695,10 @@ const AdminDashboard: React.FC = () => {
       setActionLoading('batch-reject');
       
       for (const alumniId of selectedAlumni) {
-        await rejectAlumni(alumniId, rejectReason, adminNotes || 'Toplu reddetme');
+        await rejectAlumni(alumniId, rejectReason, adminNotes || 'Toplu reddetme', {
+          skipRefetch: true,
+          silent: true,
+        });
       }
       
       const count = selectedAlumni.length;
@@ -757,8 +708,7 @@ const AdminDashboard: React.FC = () => {
       setRejectReason('');
       setAdminNotes('');
       
-      await fetchPendingAlumni();
-      await fetchStats();
+      await Promise.all([fetchPendingAlumni(), fetchStats()]);
     } catch (error: any) {
       console.error('❌ Error in batch rejection:', error);
       setError(`Toplu reddetme sırasında hata oluştu: ${error?.message || 'Bilinmeyen hata'}`);
@@ -767,7 +717,12 @@ const AdminDashboard: React.FC = () => {
     }
   };
 
-  const rejectAlumni = async (alumniId: string, reason: string, adminNotes?: string) => {
+  const rejectAlumni = async (
+    alumniId: string,
+    reason: string,
+    adminNotes?: string,
+    options?: { skipRefetch?: boolean; silent?: boolean }
+  ) => {
     try {
       setActionLoading(alumniId);
       console.log('❌ Rejecting alumni:', alumniId, 'Reason:', reason);
@@ -778,7 +733,7 @@ const AdminDashboard: React.FC = () => {
           admin_approval_status: 'rejected',
           rejection_reason: reason,
           admin_approval_date: new Date().toISOString(),
-          approved_by: user?.id
+          approved_by: supabaseUser?.id
         })
         .eq('id', alumniId)
         .select();
@@ -793,16 +748,23 @@ const AdminDashboard: React.FC = () => {
       }
       const alumni = updatedAlumni[0];
 
-      const noteText = adminNotes || `Başvuru reddedildi. Sebep: ${reason}`;
-      await supabase
+      const noteText = adminNotes?.trim() || `Başvuru reddedildi. Sebep: ${reason}`;
+      const { error: noteError } = await supabase
         .from('admin_notes')
         .insert({
+          user_id: alumni.user_id,
           alumni_id: alumniId,
-          admin_id: user?.id,
+          admin_id: supabaseUser?.id,
           note_type: 'rejection',
           note: noteText,
-          is_internal: false
+          is_internal: false,
         });
+
+      if (noteError) {
+        console.error('Admin note insert failed:', noteError);
+      } else {
+        setAdminNotesRefreshKey((k) => k + 1);
+      }
 
       await createNotification(
         alumniId,
@@ -813,11 +775,16 @@ const AdminDashboard: React.FC = () => {
 
       await sendAlumniOnboardingEmail(alumni, 'application_rejected', reason);
 
-      setSuccess(`${alumni.first_name} ${alumni.last_name} reddedildi.`);
-      await fetchPendingAlumni();
-      await fetchStats();
-      setModalData({ alumni: null, type: null });
-      setRejectReason('');
+      if (!options?.silent) {
+        setSuccess(`${alumni.first_name} ${alumni.last_name} reddedildi.`);
+      }
+      if (!options?.skipRefetch) {
+        await Promise.all([fetchPendingAlumni(), fetchStats()]);
+      }
+      if (!options?.silent) {
+        setModalData({ alumni: null, type: null });
+        setRejectReason('');
+      }
     } catch (error: any) {
       console.error('❌ Error rejecting alumni:', error);
       setError(`Reddetme sırasında hata oluştu: ${error?.message || 'Bilinmeyen hata'}`);
@@ -834,22 +801,20 @@ const AdminDashboard: React.FC = () => {
     }
   };
 
-  const filteredAlumni = pendingAlumni.filter(alumni => {
-    const search = searchTerm.toLowerCase();
-            const referenceIdMatch = Array.isArray(alumni.reference_member_ids) 
-          ? alumni.reference_member_ids.some((refId: string) => refId.toLowerCase().includes(search))
-          : typeof alumni.reference_member_ids === 'string' 
-            ? alumni.reference_member_ids.toLowerCase().includes(search)
-            : false;
-    
-    return (
-      alumni.first_name.toLowerCase().includes(search) ||
-      alumni.last_name.toLowerCase().includes(search) ||
-      alumni.email.toLowerCase().includes(search) ||
-      alumni.member_id?.toLowerCase().includes(search) ||
-      (referenceIdMatch)
-    );
-  });
+  const handlePendingFilterFieldChange = (key: string, value: string) => {
+    setPendingFilters((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const clearPendingFilters = () => {
+    setPendingFilters(DEFAULT_PENDING_FILTERS);
+  };
+
+  const pendingFilterValues: Record<string, string> = {
+    profileCompletion: pendingFilters.profileCompletion ?? 'all',
+    applicationPeriod: pendingFilters.applicationPeriod ?? 'all',
+    duesStatus: pendingFilters.duesStatus ?? 'all',
+    hasReceipt: pendingFilters.hasReceipt ?? 'all',
+  };
 
 
 
@@ -1019,11 +984,12 @@ const AdminDashboard: React.FC = () => {
   };
 
   const handleDocumentApprove = async (doc: ApplicationDocument) => {
-    console.log('🟢 Belge onaylama başladı:', doc);
+    if (!modalData.alumni) return;
+    const alumniId = modalData.alumni.id;
     try {
+      setActionLoading(doc.id);
       const { data: { user } } = await supabase.auth.getUser();
-      console.log('👤 Mevcut kullanıcı:', user?.id);
-      
+
       const { error } = await supabase
         .from('application_documents')
         .update({
@@ -1033,38 +999,29 @@ const AdminDashboard: React.FC = () => {
         })
         .eq('id', doc.id);
 
-      if (error) {
-        console.error('❌ Belge onaylama hatası:', error);
-        throw error;
-      }
+      if (error) throw error;
 
-      console.log('✅ Belge başarıyla onaylandı!');
       await sendDocumentStatusEmail(doc, 'document_approved');
       setSuccess('Belge başarıyla onaylandı!');
-      
-      // Modal'ı kapat
-      setModalData({ alumni: null, type: null });
-      
-      // Data'yı refresh et
-      await fetchPendingAlumni();
+      await refreshModalAlumni(alumniId);
     } catch (error: any) {
-      console.error('💥 Error approving document:', error);
+      console.error('Error approving document:', error);
       setError(`Belge onaylanırken hata oluştu: ${error?.message || 'Bilinmeyen hata'}`);
+    } finally {
+      setActionLoading(null);
     }
   };
 
   const handleDocumentReject = async (doc: ApplicationDocument) => {
-    console.log('🔴 Belge reddetme başladı:', doc);
+    if (!modalData.alumni) return;
+    const alumniId = modalData.alumni.id;
     const reason = prompt('Belgeyi reddetme sebebini girin:');
-    if (!reason) {
-      console.log('⚠️ Reddetme iptal edildi (sebep girilmedi)');
-      return;
-    }
+    if (!reason) return;
 
     try {
+      setActionLoading(doc.id);
       const { data: { user } } = await supabase.auth.getUser();
-      console.log('👤 Mevcut kullanıcı:', user?.id);
-      
+
       const { error } = await supabase
         .from('application_documents')
         .update({
@@ -1075,28 +1032,123 @@ const AdminDashboard: React.FC = () => {
         })
         .eq('id', doc.id);
 
-      if (error) {
-        console.error('❌ Belge reddetme hatası:', error);
-        throw error;
-      }
+      if (error) throw error;
 
-      console.log('✅ Belge başarıyla reddedildi!');
       await sendDocumentStatusEmail(doc, 'document_rejected', reason);
       setSuccess('Belge reddedildi.');
-      
-      // Modal'ı kapat
-      setModalData({ alumni: null, type: null });
-      
-      // Data'yı refresh et
-      await fetchPendingAlumni();
+      await refreshModalAlumni(alumniId);
     } catch (error: any) {
-      console.error('💥 Error rejecting document:', error);
+      console.error('Error rejecting document:', error);
       setError(`Belge reddedilirken hata oluştu: ${error?.message || 'Bilinmeyen hata'}`);
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const handleReceiptApprove = async (paymentId: string) => {
+    if (!modalData.alumni) return;
+    const alumni = modalData.alumni;
+    const loadingKey = `receipt-${paymentId}`;
+    try {
+      setActionLoading(loadingKey);
+      await DuesService.updatePaymentStatus({ payment_id: paymentId, status: 'approved' });
+
+      const emailResult = await emailService.sendOnboardingEmail({
+        type: 'dues_approved',
+        email: alumni.email,
+        name: `${alumni.first_name} ${alumni.last_name}`.trim(),
+      });
+      if (!emailResult.success) {
+        console.error('Dues approved email failed:', emailResult.error);
+      }
+
+      setSuccess('Ödeme dekontu onaylandı.');
+      await refreshModalAlumni(alumni.id);
+    } catch (error: any) {
+      console.error('Error approving receipt:', error);
+      setError('Dekont onaylanırken hata oluştu.');
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const handleReceiptReject = async (paymentId: string) => {
+    if (!modalData.alumni) return;
+    const alumni = modalData.alumni;
+    const reason = prompt('Dekont reddetme sebebini girin:');
+    if (!reason?.trim()) return;
+
+    const loadingKey = `receipt-${paymentId}`;
+    try {
+      setActionLoading(loadingKey);
+      await DuesService.updatePaymentStatus({
+        payment_id: paymentId,
+        status: 'rejected',
+        rejection_reason: reason.trim(),
+      });
+
+      const emailResult = await emailService.sendOnboardingEmail({
+        type: 'dues_rejected',
+        email: alumni.email,
+        name: `${alumni.first_name} ${alumni.last_name}`.trim(),
+        reason: reason.trim(),
+      });
+      if (!emailResult.success) {
+        console.error('Dues rejected email failed:', emailResult.error);
+      }
+
+      setSuccess('Ödeme dekontu reddedildi.');
+      await refreshModalAlumni(alumni.id);
+    } catch (error: any) {
+      console.error('Error rejecting receipt:', error);
+      setError('Dekont reddedilirken hata oluştu.');
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const handleDerbisStatusChange = async (registered: boolean) => {
+    if (!modalData.alumni) return;
+    const alumniId = modalData.alumni.id;
+    const loadingKey = `derbis-${alumniId}`;
+    try {
+      setActionLoading(loadingKey);
+      await adminService.updateDerbisStatus(alumniId, registered, derbisNotesDraft || undefined);
+      setSuccess(
+        registered ? 'DERBİS kaydı yapıldı olarak işaretlendi.' : 'DERBİS kaydı bekliyor olarak güncellendi.'
+      );
+      await refreshModalAlumni(alumniId);
+    } catch (error: any) {
+      console.error('Error updating DERBİS status:', error);
+      setError(`DERBİS durumu güncellenirken hata oluştu: ${error?.message || 'Bilinmeyen hata'}`);
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const handleSaveDerbisNotes = async () => {
+    if (!modalData.alumni) return;
+    const alumniId = modalData.alumni.id;
+    const loadingKey = `derbis-notes-${alumniId}`;
+    try {
+      setActionLoading(loadingKey);
+      await adminService.updateDerbisStatus(
+        alumniId,
+        modalData.alumni.derbis_registered ?? false,
+        derbisNotesDraft
+      );
+      setSuccess('DERBİS notu kaydedildi.');
+      await refreshModalAlumni(alumniId);
+    } catch (error: any) {
+      console.error('Error saving DERBİS notes:', error);
+      setError('DERBİS notu kaydedilirken hata oluştu.');
+    } finally {
+      setActionLoading(null);
     }
   };
 
   const exportToCSV = () => {
-    const csvData = filteredAlumni.map(alumni => ({
+    const csvData = pendingAlumni.map(alumni => ({
       'Ad': alumni.first_name,
       'Soyad': alumni.last_name,
       'Email': alumni.email,
@@ -1141,10 +1193,6 @@ const AdminDashboard: React.FC = () => {
     };
 
   useEffect(() => {
-    loadData();
-  }, []);
-
-  useEffect(() => {
     if (success) {
       const timer = setTimeout(() => setSuccess(null), 5000);
       return () => clearTimeout(timer);
@@ -1159,7 +1207,7 @@ const AdminDashboard: React.FC = () => {
   }, [error]);
 
   const renderContent = () => {
-    if (isDataLoading) {
+    if (isDataLoading && activeTab === 'dashboard') {
       return <Loading />;
   }
 
@@ -1233,6 +1281,22 @@ const AdminDashboard: React.FC = () => {
               </div>
             </div>
 
+            {pendingPopupCount > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setBrandQueueFilter('popup_pending');
+                  setActiveTab('brands');
+                }}
+                className="mb-6 sm:mb-8 w-full text-left rounded-xl border border-purple-200 bg-purple-50 px-4 py-3 hover:bg-purple-100 transition-colors"
+              >
+                <p className="text-sm font-semibold text-purple-900">
+                  {pendingPopupCount} pop-up marka başvurusu inceleme bekliyor
+                </p>
+                <p className="text-xs text-purple-700 mt-0.5">Bilgili Markalar kuyruğunu aç →</p>
+              </button>
+            )}
+
             {/* DERBİS Özet Bandı */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6 sm:mb-8">
               <div className="bg-gradient-to-br from-emerald-500 to-emerald-600 rounded-xl p-4 text-white shadow-lg">
@@ -1285,35 +1349,18 @@ const AdminDashboard: React.FC = () => {
               </div>
             </div>
 
-            <div className="bg-white/60 backdrop-blur-sm p-4 sm:p-6 rounded-xl border border-white/50 shadow-lg mb-4 sm:mb-6">
-              <div className="flex flex-col gap-4">
-                {/* Search and Filter Row */}
-                <div className="flex flex-col sm:flex-row gap-3 sm:gap-4">
-                  <div className="relative flex-1">
-                    <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4 sm:h-5 sm:w-5" />
-                    <input
-                      type="text"
-                      placeholder="Mezun ara (ad, soyad, email, bölüm)..."
-                      value={searchTerm}
-                      onChange={(e) => setSearchTerm(e.target.value)}
-                      className="pl-8 sm:pl-10 pr-4 py-2 sm:py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 w-full bg-white/80 backdrop-blur-sm text-sm sm:text-base"
-                    />
-                  </div>
-                  
-                  <div className="relative">
-                    <Filter className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4 sm:h-5 sm:w-5" />
-                    <select
-                      value={filter}
-                      onChange={() => {}}
-                      className="pl-8 sm:pl-10 pr-6 sm:pr-8 py-2 sm:py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white/80 backdrop-blur-sm text-sm sm:text-base"
-                    >
-                      <option value="all">Tüm başvurular</option>
-                      <option value="high-completion">Yüksek tamamlanma (%80+)</option>
-                      <option value="recent">Son hafta</option>
-                    </select>
-                  </div>
-                </div>
+            <AdminFilterBar
+              searchPlaceholder="Mezun ara (ad, soyad, email, fakülte, bölüm, üye no)..."
+              searchValue={pendingFilters.searchTerm ?? ''}
+              onSearchChange={(v) => setPendingFilters((prev) => ({ ...prev, searchTerm: v }))}
+              fields={PENDING_FILTER_FIELDS}
+              values={pendingFilterValues}
+              onFieldChange={handlePendingFilterFieldChange}
+              onClearAll={clearPendingFilters}
+            />
 
+            <div className="mb-4 mt-4 rounded-xl border border-gray-200 bg-white p-4 sm:mb-6 sm:p-6">
+              <div className="flex flex-col gap-4">
                 {/* Action Buttons Row */}
                 <div className="flex flex-col sm:flex-row gap-2 sm:gap-3">
                   {selectedAlumni.length > 0 && (
@@ -1365,14 +1412,14 @@ const AdminDashboard: React.FC = () => {
               </div>
             </div>
 
-            <div className="bg-white/60 backdrop-blur-sm rounded-xl border border-white/50 shadow-lg overflow-hidden">
+            <div className="overflow-hidden rounded-xl border border-gray-200 bg-white">
               <div className="p-4 sm:p-6 border-b">
                 <h2 className="text-base sm:text-lg font-semibold text-gray-900">
-                  Onay Bekleyen Mezunlar ({filteredAlumni.length})
+                  Onay Bekleyen Mezunlar ({pendingTotalCount})
                 </h2>
               </div>
 
-              {filteredAlumni.length === 0 ? (
+              {pendingAlumni.length === 0 ? (
                 <div className="p-8 sm:p-12 text-center text-gray-500">
                   <Users className="h-8 w-8 sm:h-12 sm:w-12 mx-auto mb-4 text-gray-300" />
                   <p className="text-base sm:text-lg">Onay bekleyen mezun bulunmuyor</p>
@@ -1380,7 +1427,7 @@ const AdminDashboard: React.FC = () => {
                 </div>
               ) : (
                 <div className="divide-y divide-gray-200">
-                  {filteredAlumni.map((alumni) => (
+                  {pendingAlumni.map((alumni) => (
                     <div key={alumni.id} className="p-4 sm:p-6">
                       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
                         <div className="flex items-start space-x-3 sm:space-x-4">
@@ -1551,6 +1598,32 @@ const AdminDashboard: React.FC = () => {
               ))}
             </div>
           )}
+
+              {pendingTotalCount > PENDING_PAGE_SIZE && (
+                <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-t border-gray-200 bg-gray-50/50">
+                  <span className="text-sm text-gray-600">
+                    {pendingPage * PENDING_PAGE_SIZE + 1}–{Math.min((pendingPage + 1) * PENDING_PAGE_SIZE, pendingTotalCount)} / {pendingTotalCount}
+                  </span>
+                  <div className="flex gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={pendingPage === 0}
+                      onClick={() => setPendingPage((p) => Math.max(0, p - 1))}
+                    >
+                      Önceki
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={(pendingPage + 1) * PENDING_PAGE_SIZE >= pendingTotalCount}
+                      onClick={() => setPendingPage((p) => p + 1)}
+                    >
+                      Sonraki
+                    </Button>
+                  </div>
+                </div>
+              )}
             </div>
 
             {modalData.alumni && modalData.type === 'view' && (
@@ -1565,6 +1638,20 @@ const AdminDashboard: React.FC = () => {
                       <X className="h-5 w-5" />
                     </Button>
                   </div>
+
+                  {modalData.alumni.admin_approval_status === 'approved' && (
+                    <div className="mb-4 bg-green-50 border border-green-200 rounded-lg p-4 flex items-start gap-3">
+                      <CheckCircle className="h-5 w-5 text-green-600 flex-shrink-0 mt-0.5" />
+                      <div>
+                        <p className="text-sm font-semibold text-green-800">Başvuru onaylandı</p>
+                        <p className="text-xs text-green-700 mt-1">
+                          {modalData.alumni.admin_approval_date
+                            ? `${new Date(modalData.alumni.admin_approval_date).toLocaleDateString('tr-TR')} tarihinde onaylandı. Dekont ve DERBİS işlemlerine devam edebilirsiniz.`
+                            : 'Dekont ve DERBİS işlemlerine devam edebilirsiniz.'}
+                        </p>
+                      </div>
+                    </div>
+                  )}
                   
                   <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
                     <div className="lg:col-span-2 space-y-6">
@@ -1747,6 +1834,117 @@ const AdminDashboard: React.FC = () => {
                     </div>
 
                     <div className="space-y-4">
+                      {/* DERBİS Takibi */}
+                      {(() => {
+                        const derbisInfo = getDerbisDeadlineInfo(modalData.alumni);
+                        const tone = getDerbisStatusTone(derbisInfo);
+                        const toneClasses = {
+                          success: 'bg-emerald-50 border-emerald-200 text-emerald-900',
+                          warning: 'bg-amber-50 border-amber-200 text-amber-900',
+                          danger: 'bg-red-50 border-red-200 text-red-900',
+                          critical: 'bg-orange-50 border-orange-200 text-orange-900',
+                          neutral: 'bg-slate-50 border-slate-200 text-slate-800',
+                        }[tone];
+                        const isApproved = modalData.alumni.admin_approval_status === 'approved';
+                        const derbisLoading = actionLoading === `derbis-${modalData.alumni.id}`;
+                        const notesLoading = actionLoading === `derbis-notes-${modalData.alumni.id}`;
+
+                        return (
+                          <div className={`rounded-xl p-5 border ${toneClasses}`}>
+                            <h4 className="text-lg font-semibold mb-3 flex items-center gap-2">
+                              <Shield className="h-5 w-5" />
+                              DERBİS Kayıt Takibi
+                            </h4>
+
+                            {modalData.alumni.is_legacy_member && (
+                              <p className="text-xs mb-3 opacity-90">
+                                Eski üye — DERBİS kaydı mevcut kabul edilir, yasal süre sayacı uygulanmaz.
+                              </p>
+                            )}
+
+                            {!isApproved && !modalData.alumni.is_legacy_member && (
+                              <p className="text-xs mb-3 opacity-90">
+                                Başvuru onaylandıktan sonra 2 aylık DERBİS kayıt süresi başlar. Durumu şimdiden işaretleyebilirsiniz.
+                              </p>
+                            )}
+
+                            <div className="flex flex-wrap items-center gap-2 mb-3">
+                              <Badge
+                                variant={
+                                  tone === 'success' ? 'success' :
+                                  tone === 'danger' ? 'error' :
+                                  tone === 'critical' || tone === 'warning' ? 'warning' : 'default'
+                                }
+                                className="text-xs"
+                              >
+                                {getDerbisStatusLabel(derbisInfo)}
+                              </Badge>
+                              {modalData.alumni.derbis_registered_at && (
+                                <span className="text-xs flex items-center gap-1">
+                                  <ClipboardCheck className="h-3 w-3" />
+                                  {new Date(modalData.alumni.derbis_registered_at).toLocaleDateString('tr-TR')}
+                                </span>
+                              )}
+                            </div>
+
+                            {derbisInfo.applicable && derbisInfo.deadline && (
+                              <p className="text-xs mb-3 flex items-center gap-1">
+                                <Clock className="h-3 w-3" />
+                                Yasal son tarih: {derbisInfo.deadline.toLocaleDateString('tr-TR')}
+                                {derbisInfo.daysRemaining !== null && (
+                                  <span className="ml-1">
+                                    ({derbisInfo.daysRemaining >= 0
+                                      ? `${derbisInfo.daysRemaining} gün kaldı`
+                                      : `${Math.abs(derbisInfo.daysRemaining)} gün gecikme`})
+                                  </span>
+                                )}
+                              </p>
+                            )}
+
+                            {!modalData.alumni.is_legacy_member && (
+                              <div className="space-y-3">
+                                <div>
+                                  <label className="block text-xs font-medium mb-1">Kayıt durumu</label>
+                                  <select
+                                    value={modalData.alumni.derbis_registered ? 'registered' : 'pending'}
+                                    onChange={(e) => handleDerbisStatusChange(e.target.value === 'registered')}
+                                    disabled={derbisLoading}
+                                    className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white"
+                                  >
+                                    <option value="registered">DERBİS: Yapıldı</option>
+                                    <option value="pending">DERBİS: Yapılmadı / Bekliyor</option>
+                                  </select>
+                                </div>
+                                <div>
+                                  <label className="block text-xs font-medium mb-1 flex items-center gap-1">
+                                    <MessageSquare className="h-3 w-3" />
+                                    Admin notu
+                                  </label>
+                                  <textarea
+                                    value={derbisNotesDraft}
+                                    onChange={(e) => setDerbisNotesDraft(e.target.value.slice(0, 500))}
+                                    placeholder="DERBİS işlemi ile ilgili not..."
+                                    className="w-full p-2 border border-gray-300 rounded-md text-sm min-h-[72px] resize-y bg-white"
+                                    maxLength={500}
+                                  />
+                                  <div className="flex justify-end mt-2">
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={handleSaveDerbisNotes}
+                                      disabled={notesLoading || derbisNotesDraft === (modalData.alumni.derbis_notes || '')}
+                                      className="text-xs"
+                                    >
+                                      {notesLoading ? 'Kaydediliyor...' : 'Notu Kaydet'}
+                                    </Button>
+                                  </div>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
+
                       <div className="bg-gradient-to-br from-indigo-50 to-purple-50 rounded-xl p-5 border border-indigo-100">
                         <h4 className="text-lg font-semibold text-indigo-900 mb-3 flex items-center">
                           📄 Yüklenen Belgeler
@@ -1833,17 +2031,23 @@ const AdminDashboard: React.FC = () => {
                                       variant="primary"
                                       size="sm"
                                       onClick={() => handleDocumentApprove(doc)}
+                                      disabled={actionLoading === doc.id}
                                       className="text-xs bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white flex items-center justify-center w-full"
                                     >
-                                      <svg className="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                                      </svg>
+                                      {actionLoading === doc.id ? (
+                                        <RefreshCw className="w-4 h-4 mr-1 animate-spin" />
+                                      ) : (
+                                        <svg className="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                                        </svg>
+                                      )}
                                       Onayla
                                     </Button>
                                     <Button
                                       variant="outline"
                                       size="sm"
                                       onClick={() => handleDocumentReject(doc)}
+                                      disabled={actionLoading === doc.id}
                                       className="text-xs border-red-300 text-red-600 hover:bg-red-50 flex items-center justify-center w-full"
                                     >
                                       <svg className="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1936,6 +2140,35 @@ const AdminDashboard: React.FC = () => {
                                   İndir
                                 </Button>
                               </div>
+
+                              {modalData.alumni.receiptInfo.status === 'pending' && (
+                                <div className="grid grid-cols-2 gap-2 mt-2">
+                                  <Button
+                                    variant="primary"
+                                    size="sm"
+                                    onClick={() => handleReceiptApprove(modalData.alumni!.receiptInfo!.paymentId)}
+                                    disabled={actionLoading === `receipt-${modalData.alumni!.receiptInfo!.paymentId}`}
+                                    className="text-xs bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white flex items-center justify-center w-full"
+                                  >
+                                    {actionLoading === `receipt-${modalData.alumni!.receiptInfo!.paymentId}` ? (
+                                      <RefreshCw className="w-4 h-4 mr-1 animate-spin" />
+                                    ) : (
+                                      <CheckCircle className="w-4 h-4 mr-1" />
+                                    )}
+                                    Onayla
+                                  </Button>
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => handleReceiptReject(modalData.alumni!.receiptInfo!.paymentId)}
+                                    disabled={actionLoading === `receipt-${modalData.alumni!.receiptInfo!.paymentId}`}
+                                    className="text-xs border-red-300 text-red-600 hover:bg-red-50 flex items-center justify-center w-full"
+                                  >
+                                    <XCircle className="w-4 h-4 mr-1" />
+                                    Reddet
+                                  </Button>
+                                </div>
+                              )}
                             </div>
                           )}
 
@@ -1965,7 +2198,9 @@ const AdminDashboard: React.FC = () => {
                   <div className="mt-6">
                     <AdminNotesHistory 
                       userId={modalData.alumni.user_id} 
+                      alumniId={modalData.alumni.id}
                       alumniName={`${modalData.alumni.first_name} ${modalData.alumni.last_name}`}
+                      refreshKey={adminNotesRefreshKey}
                     />
                   </div>
 
@@ -1977,29 +2212,31 @@ const AdminDashboard: React.FC = () => {
                     >
                       Kapat
                     </Button>
-                    <div className="flex items-center gap-2 w-full sm:w-auto">
-                      <Button
-                        variant="outline"
-                        onClick={() => {
-                          setRejectReason('');
-                          setAdminNotes('');
-                          setModalData({ alumni: modalData.alumni, type: 'reject' });
-                        }}
-                        className="border-red-300 text-red-600 hover:bg-red-50 flex-1 sm:flex-none"
-                      >
-                        ✗ Reddet
-                      </Button>
-                      <Button
-                        variant="primary"
-                        onClick={() => {
-                          setAdminNotes('');
-                          setModalData({ alumni: modalData.alumni, type: 'approve' });
-                        }}
-                        className="bg-green-600 hover:bg-green-700 text-white flex-1 sm:flex-none"
-                      >
-                        ✓ Onayla
-                      </Button>
-                    </div>
+                    {modalData.alumni.admin_approval_status !== 'approved' && (
+                      <div className="flex items-center gap-2 w-full sm:w-auto">
+                        <Button
+                          variant="outline"
+                          onClick={() => {
+                            setRejectReason('');
+                            setAdminNotes('');
+                            setModalData({ alumni: modalData.alumni, type: 'reject' });
+                          }}
+                          className="border-red-300 text-red-600 hover:bg-red-50 flex-1 sm:flex-none"
+                        >
+                          ✗ Reddet
+                        </Button>
+                        <Button
+                          variant="primary"
+                          onClick={() => {
+                            setAdminNotes('');
+                            setModalData({ alumni: modalData.alumni, type: 'approve' });
+                          }}
+                          className="bg-green-600 hover:bg-green-700 text-white flex-1 sm:flex-none"
+                        >
+                          ✓ Onayla
+                        </Button>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -2013,7 +2250,7 @@ const AdminDashboard: React.FC = () => {
                     <Button
                       variant="ghost"
                       onClick={() => {
-                        setModalData({ alumni: null, type: null });
+                        setModalData({ alumni: modalData.alumni, type: 'view' });
                         setAdminNotes('');
                       }}
                     >
@@ -2078,7 +2315,7 @@ const AdminDashboard: React.FC = () => {
                     <Button
                       variant="outline"
                       onClick={() => {
-                        setModalData({ alumni: null, type: null });
+                        setModalData({ alumni: modalData.alumni, type: 'view' });
                         setAdminNotes('');
                       }}
                     >
@@ -2087,7 +2324,9 @@ const AdminDashboard: React.FC = () => {
                     <Button
                       variant="primary"
                       onClick={() => {
-                        approveAlumni(modalData.alumni!.id, 'regular', adminNotes || undefined);
+                        approveAlumni(modalData.alumni!.id, 'regular', adminNotes || undefined, {
+                          keepModalOpen: true,
+                        });
                         setAdminNotes('');
                       }}
                       disabled={actionLoading === modalData.alumni.id}
@@ -2108,7 +2347,7 @@ const AdminDashboard: React.FC = () => {
                     <Button
                       variant="ghost"
                       onClick={() => {
-                        setModalData({ alumni: null, type: null });
+                        setModalData({ alumni: modalData.alumni, type: 'view' });
                         setRejectReason('');
                         setAdminNotes('');
                       }}
@@ -2421,9 +2660,21 @@ const AdminDashboard: React.FC = () => {
           </>
         );
       case 'users':
-        return <EnhancedUserManagement />;
+        return (
+          <>
+            <UserDeletionManagement onPendingCountChange={setPendingDeletionCount} />
+            <EnhancedUserManagement onUserUpdate={fetchPendingDeletionCount} />
+          </>
+        );
       case 'jobs':
         return <JobManagement />;
+      case 'brands':
+        return (
+          <BrandManagement
+            initialStatusFilter={brandQueueFilter}
+            onPendingPopupChange={setPendingPopupCount}
+          />
+        );
       case 'dues':
         return <DuesManagement />;
       case 'dues-periods':
@@ -2431,7 +2682,7 @@ const AdminDashboard: React.FC = () => {
       case 'system-users':
         return renderSystemUsersTab();
       case 'settings':
-        return <div>Settings content</div>;
+        return <NavigationVisibilityManagement />;
       default:
         return <div>Lütfen bir sekme seçin.</div>;
     }
@@ -2442,7 +2693,7 @@ const AdminDashboard: React.FC = () => {
   }
 
   return (
-    <div className="flex min-h-screen bg-gray-100 font-sans">
+    <div className="flex min-h-[calc(100vh-4rem)] w-full bg-gray-50 font-sans">
       {/* Mobile Overlay */}
       {sidebarOpen && (
         <div 
@@ -2508,7 +2759,12 @@ const AdminDashboard: React.FC = () => {
             }`}
           >
             <Users className="h-4 w-4 sm:h-5 sm:w-5 mr-3 flex-shrink-0" />
-            <span className="font-medium">Kullanıcı Yönetimi</span>
+            <span className="font-medium flex-1 text-left">Kullanıcı Yönetimi</span>
+            {pendingDeletionCount > 0 && (
+              <span className="inline-flex items-center justify-center min-w-[1.25rem] h-5 px-1.5 rounded-full bg-red-600 text-white text-xs font-bold">
+                {pendingDeletionCount}
+              </span>
+            )}
           </button>
 
           <button 
@@ -2525,6 +2781,46 @@ const AdminDashboard: React.FC = () => {
             <Briefcase className="h-4 w-4 sm:h-5 sm:w-5 mr-3 flex-shrink-0" />
             <span className="font-medium">İş İlanları</span>
           </button>
+
+          <button 
+            onClick={() => {
+              setBrandQueueFilter(undefined);
+              setActiveTab('brands');
+              setSidebarOpen(false);
+            }} 
+            className={`w-full flex items-center px-4 py-3 text-sm sm:text-base rounded-xl transition-all duration-200 ${
+              activeTab === 'brands' 
+                ? 'bg-blue-100 text-blue-700 border border-blue-200' 
+                : 'text-gray-700 hover:bg-gray-100 hover:text-gray-900'
+            }`}
+          >
+            <Store className="h-4 w-4 sm:h-5 sm:w-5 mr-3 flex-shrink-0" />
+            <span className="font-medium flex-1 text-left">Bilgili Markalar</span>
+            {pendingPopupCount > 0 && (
+              <span className="inline-flex items-center justify-center min-w-[1.25rem] h-5 px-1.5 rounded-full bg-[#E30613] text-white text-xs font-bold">
+                {pendingPopupCount}
+              </span>
+            )}
+          </button>
+
+          {pendingPopupCount > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setBrandQueueFilter('popup_pending');
+                setActiveTab('brands');
+                setSidebarOpen(false);
+              }}
+              className={`w-full flex items-center px-4 py-2.5 ml-4 text-xs sm:text-sm rounded-lg transition-all duration-200 ${
+                activeTab === 'brands' && brandQueueFilter === 'popup_pending'
+                  ? 'bg-purple-100 text-purple-800 border border-purple-200'
+                  : 'text-purple-700 hover:bg-purple-50'
+              }`}
+            >
+              <Clock className="h-3.5 w-3.5 mr-2 flex-shrink-0" />
+              Pop-up Bekleyen ({pendingPopupCount})
+            </button>
+          )}
 
           <button 
             onClick={() => {
@@ -2589,8 +2885,8 @@ const AdminDashboard: React.FC = () => {
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-auto">
-        <div className="container-responsive py-4 sm:py-6">
+      <main className="min-w-0 flex-1 overflow-auto p-4 sm:p-5 lg:p-6">
+        <div className="w-full max-w-none">
           {renderContent()}
         </div>
       </main>

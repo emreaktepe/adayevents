@@ -10,17 +10,18 @@ import ModerationDashboard from './ModerationDashboard';
 import StudentDashboard from './StudentDashboard';
 import ProfileEdit from '../../components/alumni/ProfileEdit';
 import JobPostingsManagement from '../../components/jobs/JobPostingsManagement';
+import MyBrandsManagement from '../../components/alumni/MyBrandsManagement';
+import DashboardTabNav from '../../components/dashboard/DashboardTabNav';
 import CVManagement from '../../components/alumni/CVManagement';
 import DuesStatus from '../../components/alumni/DuesStatus';
 import PaymentWarning from '../../components/dues/PaymentWarning';
 import DuesTariffInfo from '../../components/dues/DuesTariffInfo';
 import { useDuesStatus } from '../../hooks/useDuesStatus.tsx';
-import { Alumni, OnboardingStep, ApplicationDocument, Achievement, ProfileFormData } from '../../types/alumni';
+import { loadEducationHistory, formatEducationSummary } from '../../services/educationService';
+import { Alumni, OnboardingStep, ApplicationDocument, Achievement } from '../../types/alumni';
 
 import { 
   User, 
-  Mail, 
-  Phone, 
   Calendar, 
   Building, 
   GraduationCap, 
@@ -33,16 +34,14 @@ import {
   Users,
   Star,
   Eye,
-  Edit3,
-  Save,
-  X,
   Shield,
   Settings,
   BarChart3,
   MessageSquare,
   Briefcase,
   CreditCard,
-  Download
+  Download,
+  Store
 } from 'lucide-react';
 
 interface DashboardData {
@@ -65,6 +64,7 @@ const UniversalDashboard = () => {
   const { user } = useAuth();
   const { userRole, profile } = useAuthStore();
   const [activeTab, setActiveTab] = useState('alumni');
+  const [roleTabInitialized, setRoleTabInitialized] = useState(false);
   const [dashboardData, setDashboardData] = useState<DashboardData>({
     alumni: null,
     onboardingSteps: [],
@@ -76,6 +76,22 @@ const UniversalDashboard = () => {
   useEffect(() => {
     fetchAlumniDashboardData();
   }, [user, userRole]);
+
+  useEffect(() => {
+    if (roleTabInitialized || !userRole) return;
+
+    const params = new URLSearchParams(window.location.search);
+    const tabParam = params.get('tab');
+    if (tabParam === 'admin' || tabParam === 'moderation' || tabParam === 'alumni') {
+      setActiveTab(tabParam);
+    } else if (userRole === 'admin') {
+      setActiveTab('admin');
+    } else if (userRole === 'moderator') {
+      setActiveTab('moderation');
+    }
+
+    setRoleTabInitialized(true);
+  }, [userRole, roleTabInitialized]);
 
   const fetchAlumniDashboardData = async () => {
     if (!user) return;
@@ -192,45 +208,53 @@ const UniversalDashboard = () => {
 
   if (loading && activeTab === 'alumni') {
     return (
-      <div className="flex justify-center items-center h-64">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+      <div className="flex min-h-[50vh] items-center justify-center">
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-200 border-t-primary-600" />
       </div>
     );
   }
 
-  return (
-    <div className="space-y-6">
-      {/* Header removed for cleaner UI; navigation tabs provide context */}
+  const roleTabItems = availableTabs.map((tab) => ({
+    id: tab.id,
+    label: tab.label,
+    icon: tab.icon,
+  }));
 
-      {/* Role-based Tab Navigation */}
+  const isWideLayout = activeTab === 'admin' || activeTab === 'moderation';
+
+  return (
+    <div
+      className={`min-h-screen bg-gray-50 ${
+        isWideLayout ? '-mx-4 -my-4 sm:-mx-6 sm:-my-6 lg:-mx-8 lg:-my-8' : ''
+      }`}
+    >
       {availableTabs.length > 1 && (
-        <div className="bg-white border-b border-gray-200">
-          <div className="px-6">
-            <nav className="flex flex-wrap gap-2 py-3">
-              {availableTabs.map((tab) => {
-                const Icon = tab.icon;
-                return (
-                  <button
-                    key={tab.id}
-                    onClick={() => setActiveTab(tab.id)}
-                    className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-                      activeTab === tab.id
-                        ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                        : 'text-gray-600 hover:bg-gray-50 border border-transparent'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4" />
-                    {tab.label}
-                  </button>
-                );
-              })}
-            </nav>
+        <div className="sticky top-16 z-20 border-b border-gray-200 bg-white shadow-sm">
+          <div
+            className={
+              isWideLayout
+                ? 'px-4 sm:px-6 lg:px-8'
+                : 'mx-auto max-w-7xl px-4 sm:px-6 lg:px-8'
+            }
+          >
+            <DashboardTabNav
+              tabs={roleTabItems}
+              activeId={activeTab}
+              onChange={(id) => setActiveTab(String(id))}
+              variant="role"
+              showIcons
+            />
           </div>
         </div>
       )}
 
-      {/* Tab Content */}
-      <div className="px-6">
+      <div
+        className={
+          isWideLayout
+            ? 'w-full'
+            : 'mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8'
+        }
+      >
         {currentTabConfig ? currentTabConfig.component : <AlumniDashboardContent data={dashboardData} />}
       </div>
     </div>
@@ -244,12 +268,22 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
   const { profile, userRole } = useAuthStore();
   const { duesInfo, loading: duesLoading, refreshDuesStatus } = useDuesStatus();
   const [searchParams] = useSearchParams();
+  const profileInitialSection = (() => {
+    const section = searchParams.get('section');
+    if (section === 'education' || section === 'career' || section === 'social' || section === 'preferences' || section === 'archive') {
+      return section;
+    }
+    return 'personal' as const;
+  })();
   const [activeTab, setActiveTab] = useState(() => {
     const tabParam = searchParams.get('tab');
-    if (tabParam === 'profile') return 1; // Profil (Genel Bakış'tan sonra)
-    return 0; // Genel Bakış
+    if (tabParam === 'brands') return 4;
+    if (tabParam === 'documents') return 1;
+    if (tabParam === 'jobs') return 2;
+    if (tabParam === 'dues') return 3;
+    return 0;
   });
-  const [isEditing, setIsEditing] = useState(false);
+  const [educationSummary, setEducationSummary] = useState('');
   // "Ödeme Yap" / "Aidat Bilgilerine Git" butonlarından PaymentWarning popup'ını
   // dashboard'un herhangi bir yerinden tetiklemek için kullanılan sayaç (nonce).
   // Boolean yerine sayaç kullanıyoruz ki aynı butona tekrar tekrar basılırsa
@@ -257,26 +291,10 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
   const [paymentPopupNonce, setPaymentPopupNonce] = useState(0);
   const triggerPaymentPopup = () => setPaymentPopupNonce((n) => n + 1);
   const [dashboardData, setDashboardData] = useState<DashboardData>(data);
-  const [formData, setFormData] = useState<ProfileFormData>({
-    first_name: '',
-    last_name: '',
-    phone_number: '',
-    email: ''
-  });
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     setDashboardData(data);
-    if (data.alumni) {
-      setFormData({
-        first_name: data.alumni.first_name,
-        last_name: data.alumni.last_name,
-        phone_number: data.alumni.phone_number || '',
-        email: user?.email || '',
-        onboarding_status: data.alumni.onboarding_status,
-        admin_approval_status: data.alumni.admin_approval_status
-      });
-    }
     
     // Listen for profile completion updates
     const handleProfileCompletionUpdate = (event: any) => {
@@ -298,37 +316,43 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
     };
   }, [data, user]);
 
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-    const { name, value } = e.target;
-    setFormData(prev => ({
-      ...prev,
-      [name]: value
-    }));
-  };
+  useEffect(() => {
+    if (searchParams.get('tab') !== 'profile') return;
+    setActiveTab(0);
+    const timer = window.setTimeout(() => {
+      document.getElementById('profile-edit-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchParams]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!user || !dashboardData.alumni) return;
-
-    try {
-      const { error } = await supabase
-        .from('alumni')
-        .update({
-          first_name: formData.first_name,
-          last_name: formData.last_name,
-          phone_number: formData.phone_number
-        })
-        .eq('user_id', user.id);
-
-      if (!error) {
-        setIsEditing(false);
-        // Refresh data
-        window.location.reload();
+  useEffect(() => {
+    const loadEducationSummary = async () => {
+      if (!dashboardData.alumni?.id) return;
+      try {
+        const items = await loadEducationHistory(dashboardData.alumni.id);
+        setEducationSummary(
+          formatEducationSummary(items, {
+            id: dashboardData.alumni.id,
+            department: dashboardData.alumni.department,
+            graduation_year: dashboardData.alumni.graduation_year,
+            degree: dashboardData.alumni.degree,
+            faculty: dashboardData.alumni.faculty,
+          })
+        );
+      } catch (error) {
+        console.error('Error loading education summary:', error);
+        setEducationSummary(
+          formatEducationSummary([], {
+            department: dashboardData.alumni.department,
+            graduation_year: dashboardData.alumni.graduation_year,
+            degree: dashboardData.alumni.degree,
+          })
+        );
       }
-    } catch (error) {
-      console.error('Error updating profile:', error);
-    }
-  };
+    };
+
+    loadEducationSummary();
+  }, [dashboardData.alumni?.id, dashboardData.alumni?.department, dashboardData.alumni?.graduation_year, dashboardData.alumni?.degree]);
 
   const getStatusIcon = (status: string) => {
     switch (status) {
@@ -453,10 +477,10 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+      <div className="flex min-h-[40vh] items-center justify-center">
         <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto mb-4"></div>
-          <p className="text-gray-600">Yükleniyor...</p>
+          <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-2 border-primary-200 border-t-primary-600" />
+          <p className="text-sm text-gray-500">Yükleniyor...</p>
         </div>
       </div>
     );
@@ -464,254 +488,129 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
 
   const renderOverviewTab = () => (
     <div className="space-y-6">
-      
-      {/* Status Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-        <div className="bg-gradient-to-r from-blue-500 to-blue-600 rounded-xl p-6 text-white">
-          <div className="flex items-center justify-between">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+          <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="text-blue-100 text-sm font-medium">Üyelik Durumu</p>
-              <p className="text-2xl font-bold">{getStatusText(dashboardData.alumni?.admin_approval_status || '')}</p>
+              <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Üyelik Durumu</p>
+              <p className="mt-1 text-xl font-bold text-secondary-500">
+                {getStatusText(dashboardData.alumni?.admin_approval_status || '')}
+              </p>
             </div>
-            <div className="bg-blue-400 bg-opacity-30 rounded-lg p-3">
+            <div className="rounded-lg bg-primary-50 p-2.5">
               {getStatusIcon(dashboardData.alumni?.admin_approval_status || '')}
             </div>
           </div>
         </div>
 
-        <div className="bg-gradient-to-r from-green-500 to-green-600 rounded-xl p-6 text-white">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-green-100 text-sm font-medium">Profil Tamamlama</p>
-              <p className="text-2xl font-bold">{dashboardData.alumni?.profile_completion_percentage || 0}%</p>
+        <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Profil Tamamlama</p>
+              <p className="mt-1 text-xl font-bold text-secondary-500">
+                {dashboardData.alumni?.profile_completion_percentage || 0}%
+              </p>
+              <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-gray-100">
+                <div
+                  className="h-full rounded-full bg-primary-600 transition-all duration-300"
+                  style={{ width: `${dashboardData.alumni?.profile_completion_percentage || 0}%` }}
+                />
+              </div>
             </div>
-            <div className="bg-green-400 bg-opacity-30 rounded-lg p-3">
-              <TrendingUp className="w-6 h-6" />
-            </div>
-          </div>
-          <div className="mt-4">
-            <div className="bg-green-400 bg-opacity-30 rounded-full h-2">
-              <div
-                className="bg-white rounded-full h-2 transition-all duration-300"
-                style={{ width: `${dashboardData.alumni?.profile_completion_percentage || 0}%` }}
-              ></div>
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-gradient-to-r from-purple-500 to-purple-600 rounded-xl p-6 text-white">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-purple-100 text-sm font-medium">Üye ID</p>
-              <p className="text-2xl font-bold">{dashboardData.alumni?.member_id || 'N/A'}</p>
-            </div>
-            <div className="bg-purple-400 bg-opacity-30 rounded-lg p-3">
-              <Users className="w-6 h-6" />
+            <div className="rounded-lg bg-secondary-50 p-2.5">
+              <TrendingUp className="h-5 w-5 text-secondary-500" />
             </div>
           </div>
         </div>
 
-        <div className={`bg-gradient-to-r ${
-          duesInfo?.hasAccessRestriction ? 'from-red-500 to-red-600' :
-          'from-green-500 to-green-600'
-        } rounded-xl p-6 text-white`}>
-          <div className="flex items-center justify-between">
+        <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+          <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="text-white text-opacity-90 text-sm font-medium">Aidat Durumu</p>
-              <p className="text-xl font-bold">
+              <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Üye ID</p>
+              <p className="mt-1 text-xl font-bold text-secondary-500">
+                {dashboardData.alumni?.member_id || 'N/A'}
+              </p>
+            </div>
+            <div className="rounded-lg bg-accent-50 p-2.5">
+              <Users className="h-5 w-5 text-accent-600" />
+            </div>
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Aidat Durumu</p>
+              <p className="mt-1 text-lg font-bold text-secondary-500">
                 {duesInfo?.hasAccessRestriction ? 'Ödeme Gerekli' : 'Güncel'}
               </p>
               {duesInfo?.overdueYears && duesInfo.overdueYears.length > 0 && (
-                <p className="text-sm text-white text-opacity-90 mt-1">
+                <p className="mt-1 text-xs text-gray-500">
                   {duesInfo.overdueYears.length} yıl gecikme: {duesInfo.overdueYears.join(', ')}
                 </p>
               )}
               {duesInfo?.currentYearStatus === 'pending' && (
-                <p className="text-sm text-white text-opacity-90 mt-1">
-                  Ödemeniz onay bekliyor
-                </p>
+                <p className="mt-1 text-xs text-gray-500">Ödemeniz onay bekliyor</p>
               )}
             </div>
-            <div className={`${
-              duesInfo?.hasAccessRestriction ? 'bg-red-400' : 'bg-green-400'
-            } bg-opacity-30 rounded-lg p-3`}>
-              <CreditCard className="w-6 h-6" />
+            <div className={`rounded-lg p-2.5 ${duesInfo?.hasAccessRestriction ? 'bg-red-50' : 'bg-green-50'}`}>
+              <CreditCard className={`h-5 w-5 ${duesInfo?.hasAccessRestriction ? 'text-red-600' : 'text-green-600'}`} />
             </div>
           </div>
           <button
+            type="button"
             onClick={() => {
               if (duesInfo?.hasAccessRestriction) {
                 triggerPaymentPopup();
               } else {
-                setActiveTab(4);
+                setActiveTab(3);
               }
             }}
-            className="mt-3 w-full bg-white bg-opacity-20 hover:bg-opacity-30 rounded-lg py-2 px-4 text-sm font-medium transition-colors"
+            className="mt-4 w-full rounded-full border border-primary-600 px-4 py-2 text-sm font-semibold text-primary-600 transition-colors hover:bg-primary-600 hover:text-white"
           >
             {duesInfo?.hasAccessRestriction ? 'Ödeme Yap' : 'Aidat Bilgilerine Git'}
           </button>
         </div>
       </div>
 
-      {/* Profile Information Card */}
-      <div className="bg-white rounded-xl shadow-sm border border-gray-200">
-        <div className="p-6 border-b border-gray-200">
-          <div className="flex items-center justify-between">
-            <h3 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
-              <User className="w-5 h-5 text-blue-600" />
-              Profil Bilgileri
-            </h3>
-            <button
-              onClick={() => setIsEditing(!isEditing)}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg font-medium transition-colors ${
-                isEditing
-                  ? 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                  : 'bg-blue-600 text-white hover:bg-blue-700'
-              }`}
-            >
-              {isEditing ? (
-                <>
-                  <X className="w-4 h-4" />
-                  İptal
-                </>
-              ) : (
-                <>
-                  <Edit3 className="w-4 h-4" />
-                  Düzenle
-                </>
-              )}
-            </button>
+      <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+        <div className="border-b border-gray-100 px-6 py-4">
+          <h3 className="text-base font-semibold text-secondary-500">Eğitim Özeti</h3>
+        </div>
+        <div className="flex items-start gap-3 p-6">
+          <div className="rounded-lg bg-primary-50 p-2.5">
+            <GraduationCap className="h-5 w-5 text-primary-600" />
+          </div>
+          <div>
+            <p className="font-medium text-gray-900">{educationSummary}</p>
+            <p className="mt-1 text-sm text-gray-500">
+              Detaylı düzenleme için aşağıdaki profil bölümünü kullanın.
+            </p>
           </div>
         </div>
+      </div>
 
-        <div className="p-6">
-          {isEditing ? (
-            <form onSubmit={handleSubmit} className="space-y-6">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Ad</label>
-                  <input
-                    type="text"
-                    name="first_name"
-                    value={formData.first_name}
-                    onChange={handleInputChange}
-                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-colors"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Soyad</label>
-                  <input
-                    type="text"
-                    name="last_name"
-                    value={formData.last_name}
-                    onChange={handleInputChange}
-                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-colors"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Email</label>
-                  <input
-                    type="email"
-                    name="email"
-                    value={formData.email}
-                    onChange={handleInputChange}
-                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-colors"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Telefon</label>
-                  <input
-                    type="tel"
-                    name="phone_number"
-                    value={formData.phone_number}
-                    onChange={handleInputChange}
-                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-colors"
-                  />
-                </div>
+      {dashboardData.alumni?.admin_approval_status === 'approved' ? (
+        <ProfileEdit embedded initialSection={profileInitialSection} />
+      ) : (
+        <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+          <div className="p-6">
+            <div className="py-8 text-center">
+              <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-yellow-100 text-yellow-600">
+                <Clock className="h-8 w-8" />
               </div>
-              <div className="flex justify-end">
-                <button
-                  type="submit"
-                  className="flex items-center gap-2 bg-green-600 text-white px-6 py-3 rounded-lg hover:bg-green-700 transition-colors font-medium"
-                >
-                  <Save className="w-4 h-4" />
-                  Kaydet
-                </button>
-              </div>
-            </form>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="space-y-4">
-                <div className="flex items-center gap-3">
-                  <User className="w-5 h-5 text-gray-400" />
-                  <div>
-                    <p className="text-sm text-gray-500">Ad Soyad</p>
-                    <p className="font-medium text-gray-900">{dashboardData.alumni?.first_name} {dashboardData.alumni?.last_name}</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3">
-                  <Mail className="w-5 h-5 text-gray-400" />
-                  <div>
-                    <p className="text-sm text-gray-500">Email</p>
-                    <p className="font-medium text-gray-900">{formData.email || 'Belirtilmemiş'}</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3">
-                  <Phone className="w-5 h-5 text-gray-400" />
-                  <div>
-                    <p className="text-sm text-gray-500">Telefon</p>
-                    <p className="font-medium text-gray-900">{dashboardData.alumni?.phone_number || 'Belirtilmemiş'}</p>
-                  </div>
-                </div>
-              </div>
-              <div className="space-y-4">
-                <div className="flex items-center gap-3">
-                  <GraduationCap className="w-5 h-5 text-gray-400" />
-                  <div>
-                    <p className="text-sm text-gray-500">Bölüm</p>
-                    <p className="font-medium text-gray-900">{dashboardData.alumni?.department || 'Belirtilmemiş'}</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3">
-                  <Calendar className="w-5 h-5 text-gray-400" />
-                  <div>
-                    <p className="text-sm text-gray-500">Mezuniyet Yılı</p>
-                    <p className="font-medium text-gray-900">{dashboardData.alumni?.graduation_year || 'Belirtilmemiş'}</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3">
-                  <Building className="w-5 h-5 text-gray-400" />
-                  <div>
-                    <p className="text-sm text-gray-500">Üyelik Türü</p>
-                    <p className="font-medium text-gray-900">{dashboardData.alumni?.membership_type || 'Belirtilmemiş'}</p>
-                  </div>
-                </div>
-                {(userRole === 'admin' || userRole === 'moderator') && (dashboardData.alumni as any)?.reference_member_ids && (
-                  <div className="flex items-start gap-3">
-                    <Users className="w-5 h-5 text-gray-400 mt-1" />
-                    <div>
-                      <p className="text-sm text-gray-500">Referanslar</p>
-                      <div className="flex flex-wrap gap-2">
-                        {(() => {
-                          let refs: string[] = [];
-                          const raw: any = (dashboardData.alumni as any).reference_member_ids;
-                          try { if (Array.isArray(raw)) refs = raw; else refs = JSON.parse(raw); } catch (e) { if (typeof raw === 'string') refs = raw.split(',').map((s: string) => s.trim()).filter(Boolean); }
-                          return refs.map((ref: string, idx: number) => (
-                            <a key={idx} href={`/alumni/view/${ref}`} target="_blank" rel="noreferrer" className="px-2 py-1 rounded-md text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200">#{ref}</a>
-                          ));
-                        })()}
-                      </div>
-                    </div>
-                  </div>
-                )}
+              <h3 className="mb-2 text-lg font-medium text-gray-900">Profil Düzenleme Kilitli</h3>
+              <p className="mx-auto max-w-md text-gray-600">
+                Profil düzenleme özellikleri, üyeliğiniz yöneticiler tarafından onaylandıktan sonra kullanılabilir olacaktır.
+              </p>
+              <div className={`mt-4 inline-flex items-center gap-2 rounded-full border px-4 py-2 ${getStatusColor(dashboardData.alumni?.admin_approval_status || '')}`}>
+                {getStatusIcon(dashboardData.alumni?.admin_approval_status || '')}
+                <span className="font-medium">Durum: {getStatusText(dashboardData.alumni?.admin_approval_status || '')}</span>
               </div>
             </div>
-          )}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 
@@ -721,12 +620,9 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
       <CVManagement />
       
       {/* Onboarding Documents Section */}
-      <div className="bg-white rounded-xl shadow-sm border border-gray-200">
-        <div className="p-6 border-b border-gray-200">
-          <h3 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
-            <FileText className="w-5 h-5 text-indigo-600" />
-            Onboarding Belgeleri
-          </h3>
+      <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+        <div className="border-b border-gray-100 px-6 py-4">
+          <h3 className="text-base font-semibold text-secondary-500">Onboarding Belgeleri</h3>
         </div>
         <div className="p-6">
           {dashboardData.documents.length > 0 ? (
@@ -740,8 +636,8 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
                       className="border border-gray-200 rounded-lg p-4 hover:border-gray-300 transition-colors"
                     >
                       <div className="flex items-start justify-between mb-3">
-                        <div className="w-10 h-10 bg-indigo-100 text-indigo-600 rounded-lg flex items-center justify-center flex-shrink-0">
-                          <FileText className="w-5 h-5" />
+                        <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-primary-50 text-primary-600">
+                          <FileText className="h-5 w-5" />
                         </div>
                         <span className={`px-2 py-1 rounded-full text-xs font-medium ${getDocumentStatusColor(doc.verification_status)}`}>
                           {getStatusText(doc.verification_status)}
@@ -832,33 +728,6 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
     </div>
   );
 
-  const renderProfileCompletionTab = () => {
-    // Only show if user is approved
-    if (dashboardData.alumni?.admin_approval_status !== 'approved') {
-      return (
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200">
-          <div className="p-6">
-            <div className="text-center py-12">
-              <div className="w-16 h-16 bg-yellow-100 text-yellow-600 rounded-full flex items-center justify-center mx-auto mb-4">
-                <Clock className="w-8 h-8" />
-              </div>
-              <h3 className="text-lg font-medium text-gray-900 mb-2">Profil Düzenleme Kilitli</h3>
-              <p className="text-gray-600 max-w-md mx-auto">
-                Profil düzenleme özellikleri, üyeliğiniz yöneticiler tarafından onaylandıktan sonra kullanılabilir olacaktır.
-              </p>
-              <div className={`inline-flex items-center gap-2 mt-4 px-4 py-2 rounded-full border ${getStatusColor(dashboardData.alumni?.admin_approval_status || '')}`}>
-                {getStatusIcon(dashboardData.alumni?.admin_approval_status || '')}
-                <span className="font-medium">Durum: {getStatusText(dashboardData.alumni?.admin_approval_status || '')}</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      );
-    }
-
-    return <ProfileEdit />;
-  };
-
   const renderJobPostingsTab = () => {
     // Check if user has overdue payments first
     if (!duesInfo.isActive || duesInfo.hasOverduePayment) {
@@ -925,30 +794,52 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
   // Aidat durumu kontrolü
   const hasDuesRestriction = duesInfo.hasOverduePayment || !duesInfo.currentYearPaid || !duesInfo.isActive;
 
-  return (
-    <div className="min-h-screen bg-gray-50">
-      {/* Aidat Uyarı Banner - En üstte sabit */}
+  const sectionTabs = [
+    { id: 0, name: 'Genel Bakış' },
+    { id: 1, name: 'Belgeler' },
+    { id: 2, name: 'İş İlanları' },
+    { id: 3, name: 'Aidat' },
+    { id: 4, name: 'Markalarım' },
+  ];
+
+  const statusBadge = (
+    <>
       {hasDuesRestriction && (
-        <div className="bg-gradient-to-r from-red-600 to-red-700 text-white sticky top-16 z-30">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 space-y-3">
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
+        <div className="inline-flex items-center gap-1.5 rounded-full border border-red-200 bg-red-50 px-3 py-1 text-red-700">
+          <AlertCircle className="h-3.5 w-3.5" />
+          <span className="text-xs font-medium">Erişim Kısıtlı</span>
+        </div>
+      )}
+      <div className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 ${getStatusColor(dashboardData.alumni?.admin_approval_status || '')}`}>
+        {getStatusIcon(dashboardData.alumni?.admin_approval_status || '')}
+        <span className="text-xs font-medium">{getStatusText(dashboardData.alumni?.admin_approval_status || '')}</span>
+      </div>
+    </>
+  );
+
+  return (
+    <div>
+      {hasDuesRestriction && (
+        <div className="mb-6 -mx-4 border-b border-primary-700 bg-gradient-to-r from-primary-600 to-primary-700 text-white sm:-mx-6 lg:-mx-8">
+          <div className="px-4 py-3 sm:px-6 lg:px-8 space-y-3">
+            <div className="flex flex-col items-center justify-between gap-3 sm:flex-row">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 bg-white/20 rounded-full flex items-center justify-center">
-                  <CreditCard className="w-5 h-5" />
+                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white/20">
+                  <CreditCard className="h-5 w-5" />
                 </div>
                 <div>
-                  <p className="font-bold">Aidat Ödemeniz Bekleniyor</p>
+                  <p className="font-semibold">Aidat Ödemeniz Bekleniyor</p>
                   <p className="text-sm text-red-100">
-                    {duesInfo.overdueYears?.length > 0 
+                    {duesInfo.overdueYears?.length > 0
                       ? `${duesInfo.overdueYears.join(', ')} yıllarına ait aidat borcunuz bulunmaktadır.`
-                      : `${new Date().getFullYear()} yılı aidat ödemeniz bekleniyor.`
-                    }
+                      : `${new Date().getFullYear()} yılı aidat ödemeniz bekleniyor.`}
                   </p>
                 </div>
               </div>
               <button
+                type="button"
                 onClick={triggerPaymentPopup}
-                className="bg-white text-red-600 hover:bg-red-50 px-6 py-2 rounded-lg font-bold text-sm transition-colors whitespace-nowrap"
+                className="whitespace-nowrap rounded-full bg-white px-6 py-2 text-sm font-semibold text-primary-600 transition-colors hover:bg-red-50"
               >
                 Ödeme Yap →
               </button>
@@ -958,55 +849,19 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
         </div>
       )}
 
-      {/* Header */}
-      <div className="bg-white border-b border-gray-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="py-3 flex items-center justify-end gap-3">
-            {hasDuesRestriction && (
-              <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-red-100 text-red-700 border border-red-200">
-                <AlertCircle className="w-4 h-4" />
-                <span className="text-sm font-medium">Erişim Kısıtlı</span>
-              </div>
-            )}
-            <div className={`flex items-center gap-2 px-4 py-2 rounded-full border ${getStatusColor(dashboardData.alumni?.admin_approval_status || '')}`}>
-              {getStatusIcon(dashboardData.alumni?.admin_approval_status || '')}
-              <span className="font-medium">{getStatusText(dashboardData.alumni?.admin_approval_status || '')}</span>
-            </div>
-          </div>
+      <div className="-mx-4 mb-8 border-b border-gray-200 bg-white sm:-mx-6 lg:-mx-8">
+        <div className="px-4 sm:px-6 lg:px-8">
+          <DashboardTabNav
+            tabs={sectionTabs.map((tab) => ({ id: tab.id, label: tab.name }))}
+            activeId={activeTab}
+            onChange={(id) => setActiveTab(Number(id))}
+            variant="section"
+            trailing={statusBadge}
+          />
         </div>
       </div>
 
-      {/* Navigation Tabs */}
-      <div className="bg-white border-b border-gray-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <nav className="flex gap-2 py-3 overflow-x-auto flex-nowrap sm:flex-wrap pb-2 sm:pb-3 [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {[
-              { id: 0, name: 'Genel Bakış', icon: Eye },
-              { id: 1, name: 'Profil', icon: Edit3 },
-              { id: 2, name: 'Belgeler', icon: FileText },
-              { id: 3, name: 'İş İlanları', icon: Briefcase },
-              { id: 4, name: 'Aidat', icon: CreditCard }
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                type="button"
-                className={`flex shrink-0 items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap touch-manipulation ${
-                  activeTab === tab.id
-                    ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                    : 'text-gray-600 hover:bg-gray-50 border border-transparent'
-                }`}
-              >
-                <tab.icon className="w-4 h-4" />
-                {tab.name}
-              </button>
-            ))}
-          </nav>
-        </div>
-      </div>
-
-      {/* Main Content */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <div>
         {/* PaymentWarning her zaman render edilir; banner sadece Overview'da gösterilir.
             Diğer tab'larda ise sadece popup açma yetkisi sağlar (üst banner ve kart butonları için). */}
         {hasDuesRestriction && (
@@ -1019,10 +874,9 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
         )}
 
         {activeTab === 0 && renderOverviewTab()}
-        {activeTab === 1 && renderProfileCompletionTab()}
-        {activeTab === 2 && renderDocumentsTab()}
-        {activeTab === 3 && renderJobPostingsTab()}
-        {activeTab === 4 && (
+        {activeTab === 1 && renderDocumentsTab()}
+        {activeTab === 2 && renderJobPostingsTab()}
+        {activeTab === 3 && (
           <div className="space-y-6">
             {hasDuesRestriction && (
               <div className="bg-gradient-to-r from-orange-50 to-red-50 border-2 border-orange-200 rounded-xl p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -1042,7 +896,7 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
                 </div>
                 <button
                   onClick={triggerPaymentPopup}
-                  className="bg-orange-600 hover:bg-orange-700 text-white px-6 py-3 rounded-lg font-semibold text-sm whitespace-nowrap flex items-center gap-2 shadow-md"
+                  className="inline-flex items-center gap-2 rounded-full bg-primary-600 px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-primary-700"
                 >
                   <CreditCard className="w-4 h-4" />
                   Ödeme Yap
@@ -1052,6 +906,7 @@ const AlumniDashboardContent: React.FC<{ data: DashboardData }> = ({ data }) => 
             <DuesStatus />
           </div>
         )}
+        {activeTab === 4 && <MyBrandsManagement />}
       </div>
     </div>
   );

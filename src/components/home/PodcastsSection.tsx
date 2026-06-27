@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Play, Clock, Users, Headphones, Calendar, ChevronLeft, ChevronRight, Music } from 'lucide-react';
+import { Calendar, ChevronLeft, ChevronRight, Music } from 'lucide-react';
 import { Card, CardContent } from '../ui/Card';
-import Button from '../ui/Button';
-import Badge from '../ui/Badge';
+import HomeSectionHeading from './HomeSectionHeading';
+import HomeSectionMoreButton from './HomeSectionMoreButton';
 import { formatDate } from '../../lib/utils';
+import { normalizeSpotifyEmbedHtml } from '../../utils/spotifyEmbed';
 
 interface SimplePodcast {
   id: string;
@@ -46,18 +46,7 @@ const PodcastsSection: React.FC<PodcastsSectionProps> = ({ podcasts }) => {
   return (
     <section className="py-16 bg-gradient-to-br from-red-50 to-orange-50">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="text-center mb-12">
-          <div className="flex items-center justify-center mb-4">
-            <div className="bg-gradient-to-r from-primary-600 to-red-700 rounded-full p-3">
-              <Headphones className="h-8 w-8 text-white" />
-            </div>
-          </div>
-          <h2 className="text-3xl font-bold text-gray-900">Bilgi Alumni Podcast</h2>
-          <p className="mt-4 text-lg text-gray-600 max-w-3xl mx-auto">
-            Mezunlarımızın başarı hikayelerini, sektör deneyimlerini ve ilham verici anlatımlarını dinleyin.
-            Her bölümde yeni perspektifler ve değerli bilgiler sizi bekliyor.
-          </p>
-        </div>
+        <HomeSectionHeading title="Bilgi Alumni Podcast" variant="podcast" />
         
         <div className="relative">
           {/* Navigation Buttons */}
@@ -81,9 +70,9 @@ const PodcastsSection: React.FC<PodcastsSectionProps> = ({ podcasts }) => {
             </>
           )}
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-8 min-w-0">
             {visiblePodcasts.map((podcast) => (
-              <Card key={podcast.id} hoverable className="h-full flex flex-col group overflow-hidden">
+              <Card key={podcast.id} hoverable className="h-full flex flex-col group overflow-hidden min-w-0">
                 <div className="relative aspect-video w-full overflow-hidden">
                   <img
                     src={podcast.coverImage || 'https://images.pexels.com/photos/7672236/pexels-photo-7672236.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&dpr=2'}
@@ -123,14 +112,11 @@ const PodcastsSection: React.FC<PodcastsSectionProps> = ({ podcasts }) => {
                     {podcast.description}
                   </p>
                   
-                  <div className="mt-auto">
-                    <div 
-                      className="w-full rounded-lg overflow-hidden spotify-embed-container"
-                      dangerouslySetInnerHTML={{ 
-                        __html: podcast.spotifyEmbedHtml
-                          .replace(/width="[^"]*"/gi, 'width="100%"')
-                          .replace(/width:'[^']*'/gi, "width:'100%'")
-                          .replace(/width:[^;"]*/gi, 'width:100%')
+                  <div className="mt-auto -mx-6">
+                    <div
+                      className="w-full spotify-embed-container"
+                      dangerouslySetInnerHTML={{
+                        __html: normalizeSpotifyEmbedHtml(podcast.spotifyEmbedHtml),
                       }}
                     />
                   </div>
@@ -141,15 +127,7 @@ const PodcastsSection: React.FC<PodcastsSectionProps> = ({ podcasts }) => {
         </div>
         
         <div className="mt-12 text-center">
-          <Link to="/podcasts">
-            <Button 
-              variant="outline" 
-              size="lg"
-              className="bg-gradient-to-r from-primary-600 to-red-700 hover:from-primary-700 hover:to-red-800 text-white border-transparent shadow-lg hover:shadow-xl transform hover:scale-105 transition-all duration-200"
-            >
-              Tüm Podcast'leri Dinle
-            </Button>
-          </Link>
+          <HomeSectionMoreButton to="/podcasts">Tüm Podcast&apos;leri Dinle</HomeSectionMoreButton>
         </div>
       </div>
     </section>

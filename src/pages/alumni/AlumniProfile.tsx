@@ -1,8 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
+import { getPrimaryEducationRow, translateDegreeLabel } from '../../services/educationService';
 import { Alumni, CommunicationPreference } from '../../types/alumni';
 import { useAuthStore } from '../../store/authStore';
+import { bilgiArchiveService } from '../../services/bilgiArchiveService';
+import ArchiveGalleryGrid from '../../components/archive/ArchiveGalleryGrid';
+import type { BilgiArchiveItem } from '../../types/bilgiArchive';
 import { 
   ArrowLeft, 
   MapPin, 
@@ -27,7 +31,10 @@ import {
   Shield,
   Check,
   X,
-  Trash2
+  Trash2,
+  Images,
+  Hash,
+  Sparkles
 } from 'lucide-react';
 
 interface AlumniWithPreferences extends Omit<Alumni, 'communication_preferences'> {
@@ -59,9 +66,11 @@ interface ApplicationDocument {
 const AlumniProfile: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { userRole } = useAuthStore();
+  const { userRole, user } = useAuthStore();
   const [alumni, setAlumni] = useState<AlumniWithPreferences | null>(null);
   const [documents, setDocuments] = useState<ApplicationDocument[]>([]);
+  const [archiveItems, setArchiveItems] = useState<BilgiArchiveItem[]>([]);
+  const [contactEmail, setContactEmail] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [documentsLoading, setDocumentsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -121,35 +130,41 @@ const AlumniProfile: React.FC = () => {
       const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id || '');
       console.log('📋 ID type:', isUUID ? 'UUID' : 'Member ID');
 
-      if (isUUID) {
-        // Try UUID first if it looks like one
-        const { data: uuidData, error: uuidError } = await supabase
-          .from('alumni')
-          .select(`
+      const alumniSelect = `
             *,
             alumni_education (*),
             alumni_jobs (*)
-          `)
-          .eq('id', id)
-          .eq('membership_status', 'active')
-          .eq('admin_approval_status', 'approved')
-          .single();
+          `;
+
+      if (isUUID) {
+        let query = supabase
+          .from('alumni')
+          .select(alumniSelect)
+          .eq('id', id);
+
+        if (!isAdminOrModerator) {
+          query = query
+            .eq('membership_status', 'active')
+            .eq('admin_approval_status', 'approved');
+        }
+
+        const { data: uuidData, error: uuidError } = await query.single();
         
         alumniData = uuidData;
         alumniError = uuidError;
       } else {
-        // Try member_id for readable IDs like BM250001
-        const { data: refData, error: refError } = await supabase
+        let query = supabase
           .from('alumni')
-          .select(`
-            *,
-            alumni_education (*),
-            alumni_jobs (*)
-          `)
-          .eq('member_id', id)
-          .eq('membership_status', 'active')
-          .eq('admin_approval_status', 'approved')
-          .maybeSingle();
+          .select(alumniSelect)
+          .eq('member_id', id);
+
+        if (!isAdminOrModerator) {
+          query = query
+            .eq('membership_status', 'active')
+            .eq('admin_approval_status', 'approved');
+        }
+
+        const { data: refData, error: refError } = await query.maybeSingle();
         
         alumniData = refData;
         alumniError = refError;
@@ -182,7 +197,7 @@ const AlumniProfile: React.FC = () => {
         ? true  // Default to visible for approved alumni
         : commPrefs.alumni_directory_visible === true;
         
-      if (!isVisible) {
+      if (!isVisible && !isAdminOrModerator) {
         setError('Bu profil görüntülenemiyor.');
         return;
       }
@@ -194,6 +209,32 @@ const AlumniProfile: React.FC = () => {
       };
 
       setAlumni(combinedData);
+
+      try {
+        const archive = await bilgiArchiveService.getApprovedForProfile(alumniData.id);
+        setArchiveItems(archive);
+      } catch {
+        setArchiveItems([]);
+      }
+
+      if ((commPrefs?.contact_info_visible || isAdminOrModerator) && user) {
+        const { data: emailFromRpc, error: rpcError } = await supabase.rpc(
+          'get_alumni_contact_email',
+          { p_alumni_user_id: alumniData.user_id }
+        );
+        if (!rpcError && emailFromRpc) {
+          setContactEmail(emailFromRpc);
+        } else {
+          const { data: userRow } = await supabase
+            .from('users')
+            .select('email')
+            .eq('id', alumniData.user_id)
+            .maybeSingle();
+          setContactEmail(userRow?.email || null);
+        }
+      } else {
+        setContactEmail(null);
+      }
 
       // Load documents if user is admin/moderator
       if (isAdminOrModerator) {
@@ -522,57 +563,150 @@ const AlumniProfile: React.FC = () => {
   const sortedEducation = alumni.alumni_education?.sort((a, b) => 
     (b.graduation_year || 0) - (a.graduation_year || 0)
   ) || [];
+  const primaryEducation = getPrimaryEducationRow(
+    sortedEducation.map((education) => ({
+      university: education.university || '',
+      faculty: education.faculty || '',
+      department: education.department || '',
+      degree: education.degree || '',
+      start_year: education.start_year || 0,
+      graduation_year: education.graduation_year || 0,
+      location: education.location || '',
+      description: education.description || '',
+    })),
+    {
+      id: alumni.id,
+      faculty: alumni.faculty,
+      department: alumni.department,
+      degree: alumni.degree,
+      graduation_year: alumni.graduation_year,
+    }
+  );
+  const sidebarDepartment = primaryEducation?.department || alumni.department || 'Bölüm belirtilmemiş';
+  const sidebarGraduationYear = primaryEducation?.graduation_year || alumni.graduation_year;
+  const sidebarDegree = translateDegreeLabel(primaryEducation?.degree || alumni.degree);
   const sortedJobs = alumni.alumni_jobs?.sort((a, b) => 
     new Date(b.start_date || '').getTime() - new Date(a.start_date || '').getTime()
   ) || [];
 
+  const prefs = alumni.communication_preferences;
+  const showPhoto = prefs?.profile_photo_visible !== false;
+  const showPhone = prefs?.phone_number_visible === true && !!alumni.phone_number;
+  const showEmail = prefs?.contact_info_visible === true && !!user && !!contactEmail;
+  const showContactSection = showPhone || showEmail;
+  const showArchiveTab = archiveItems.length > 0;
+  const sidebarFaculty = primaryEducation?.faculty || alumni.faculty;
+  const avatarUrl = showPhoto && alumni.profile_photo
+    ? alumni.profile_photo
+    : `https://ui-avatars.com/api/?name=${encodeURIComponent(alumni.first_name + ' ' + alumni.last_name)}&background=E30613&color=ffffff&size=256`;
+
   return (
     <div className="min-h-screen bg-gray-50">
-      {/* Header */}
-      <div className="bg-white shadow">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="py-4">
-            <button
-              onClick={() => navigate('/alumni')}
-              className="inline-flex items-center text-sm font-medium text-indigo-600 hover:text-indigo-500"
-            >
-              <ArrowLeft className="mr-1 h-4 w-4" />
-              Alumni Kütüphanesine Dön
-            </button>
+      {/* Hero — light, minimal, brand accent only */}
+      <div className="relative border-b border-gray-200/80 bg-white">
+        <div className="pointer-events-none absolute inset-0 overflow-hidden">
+          <div className="absolute -right-16 -top-16 h-56 w-56 rounded-full bg-primary-500/[0.06] blur-3xl" />
+          <div className="absolute -left-8 bottom-0 h-40 w-40 rounded-full bg-primary-500/[0.04] blur-2xl" />
+        </div>
+        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
+          <button
+            onClick={() => navigate('/alumni')}
+            className="mb-6 inline-flex items-center text-sm font-medium text-gray-500 hover:text-primary-600 transition-colors"
+          >
+            <ArrowLeft className="mr-1.5 h-4 w-4" />
+            Mezun Kütüphanesi
+          </button>
+
+          <div className="flex flex-col items-center gap-5 sm:flex-row sm:items-center sm:gap-8">
+            <div className="relative shrink-0">
+              <div className="rounded-2xl bg-gradient-to-br from-primary-50 to-white p-1 shadow-sm ring-1 ring-gray-100">
+                <img
+                  className="h-24 w-24 rounded-xl object-cover sm:h-28 sm:w-28"
+                  src={avatarUrl}
+                  alt={`${alumni.first_name} ${alumni.last_name}`}
+                />
+              </div>
+              {!showPhoto && (
+                <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-gray-100 px-2 py-0.5 text-[10px] text-gray-500 ring-1 ring-gray-200">
+                  Fotoğraf gizli
+                </span>
+              )}
+            </div>
+            <div className="flex-1 text-center sm:text-left">
+              <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
+                {alumni.member_id && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-gray-200 bg-gray-50 px-2.5 py-1 text-xs font-medium text-gray-600">
+                    <Hash className="h-3 w-3 text-gray-400" />
+                    {alumni.member_id}
+                  </span>
+                )}
+                {sidebarFaculty && (
+                  <span className="rounded-full border border-primary-200 bg-primary-50/80 px-2.5 py-1 text-xs font-medium text-primary-700">
+                    {sidebarFaculty}
+                  </span>
+                )}
+                {sidebarGraduationYear && (
+                  <span className="rounded-full border border-gray-200 bg-white px-2.5 py-1 text-xs font-medium text-gray-600">
+                    {sidebarGraduationYear} mezunu
+                  </span>
+                )}
+              </div>
+              <h1 className="mt-3 text-2xl font-bold tracking-tight text-gray-900 sm:text-3xl">
+                {alumni.first_name} {alumni.last_name}
+              </h1>
+              {(currentJob.title || currentJob.company) && (
+                <p className="mt-1.5 text-base text-gray-600">
+                  {[currentJob.title, currentJob.company].filter(Boolean).join(' · ')}
+                </p>
+              )}
+              {sidebarDegree && (
+                <p className="mt-1 text-sm text-gray-400">{sidebarDegree} · {sidebarDepartment}</p>
+              )}
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Tab Navigation */}
-      <div className="bg-white border-b border-gray-200">
+      {/* Tabs */}
+      <div className="sticky top-0 z-10 border-b border-gray-200 bg-white/90 backdrop-blur-sm">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <nav className="flex space-x-8">
+          <nav className="flex gap-1 overflow-x-auto">
             <button
               onClick={() => setActiveTab('profile')}
-              className={`${
+              className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-4 py-4 text-sm font-semibold transition-colors ${
                 activeTab === 'profile'
-                  ? 'border-indigo-500 text-indigo-600'
-                  : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
-              } whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm flex items-center gap-2 transition-colors`}
+                  ? 'border-primary-600 text-primary-600'
+                  : 'border-transparent text-gray-500 hover:text-primary-600'
+              }`}
             >
-              <Users className="w-4 h-4" />
+              <Users className="h-4 w-4" />
               Profil
             </button>
-            
+            {showArchiveTab && (
+              <button
+                onClick={() => setActiveTab('archive')}
+                className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-4 py-4 text-sm font-semibold transition-colors ${
+                  activeTab === 'archive'
+                    ? 'border-primary-600 text-primary-600'
+                    : 'border-transparent text-gray-500 hover:text-primary-600'
+                }`}
+              >
+                <Images className="h-4 w-4" />
+                Bilgi Arşiv ({archiveItems.length})
+              </button>
+            )}
             {isAdminOrModerator && (
               <button
                 onClick={() => setActiveTab('documents')}
-                className={`${
+                className={`flex items-center gap-2 whitespace-nowrap border-b-2 py-4 text-sm font-medium transition-colors ${
                   activeTab === 'documents'
-                    ? 'border-indigo-500 text-indigo-600'
-                    : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
-                } whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm flex items-center gap-2 transition-colors`}
+                    ? 'border-[#E30613] text-[#E30613]'
+                    : 'border-transparent text-gray-500 hover:text-gray-700'
+                }`}
               >
-                <FileText className="w-4 h-4" />
+                <FileText className="h-4 w-4" />
                 Belgeler ({documents.length})
-                <span title="Admin görünümü">
-                  <Shield className="w-3 h-3 text-orange-500" />
-                </span>
+                <Shield className="h-3 w-3 text-amber-500" />
               </button>
             )}
           </nav>
@@ -581,265 +715,263 @@ const AlumniProfile: React.FC = () => {
 
       <div className="max-w-7xl mx-auto py-8 px-4 sm:px-6 lg:px-8">
         {activeTab === 'profile' && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-            {/* Left Column - Profile Info */}
-            <div className="lg:col-span-1">
-              <div className="bg-white rounded-lg shadow p-6">
-                {/* Profile Photo & Basic Info */}
-                <div className="text-center">
-                  <img
-                    className="mx-auto h-32 w-32 rounded-full object-cover"
-                    src={alumni.profile_photo || `https://ui-avatars.com/api/?name=${encodeURIComponent(alumni.first_name + ' ' + alumni.last_name)}&background=6366f1&color=ffffff&size=256`}
-                    alt={`${alumni.first_name} ${alumni.last_name}`}
-                  />
-                  <h1 className="mt-4 text-2xl font-bold text-gray-900">
-                    {alumni.first_name} {alumni.last_name}
-                  </h1>
-                  {currentJob.title && (
-                    <p className="text-lg text-gray-600">{currentJob.title}</p>
-                  )}
-                  {currentJob.company && (
-                    <p className="text-gray-500">{currentJob.company}</p>
-                  )}
-                </div>
-
-                {/* Contact Info */}
-                {alumni.communication_preferences?.contact_info_visible && (
-                  <div className="mt-6 border-t pt-6">
-                    <h3 className="text-sm font-medium text-gray-900 mb-3">İletişim</h3>
-                    <div className="space-y-3">
-                      {alumni.phone_number && (
-                        <div className="flex items-center">
-                          <Phone className="h-4 w-4 text-gray-400 mr-3" />
-                          <span className="text-sm text-gray-600">{alumni.phone_number}</span>
-                        </div>
-                      )}
-                      <div className="flex items-center">
-                        <Mail className="h-4 w-4 text-gray-400 mr-3" />
-                        <span className="text-sm text-gray-600">İletişim için alumni kütüphanesi</span>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* Education Summary */}
-                <div className="mt-6 border-t pt-6">
-                  <h3 className="text-sm font-medium text-gray-900 mb-3">Eğitim</h3>
-                  <div className="flex items-center text-sm text-gray-600">
-                    <GraduationCap className="h-4 w-4 text-gray-400 mr-3" />
-                    <div>
-                      <p>{alumni.department || 'Bölüm belirtilmemiş'}</p>
-                      <p className="text-xs text-gray-500">
-                        {alumni.graduation_year} mezunu
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Location */}
-                {currentJob.location && (
-                  <div className="mt-6 border-t pt-6">
-                    <h3 className="text-sm font-medium text-gray-900 mb-3">Konum</h3>
-                    <div className="flex items-center text-sm text-gray-600">
-                      <MapPin className="h-4 w-4 text-gray-400 mr-3" />
-                      <span>{currentJob.location}</span>
-                    </div>
-                  </div>
-                )}
-
-                {/* Social Links */}
-                {(alumni.linkedin_url || alumni.website || alumni.twitter_url || alumni.instagram_url || alumni.youtube_url) && (
-                  <div className="mt-6 border-t pt-6">
-                    <h3 className="text-sm font-medium text-gray-900 mb-3">Sosyal Medya</h3>
-                    <div className="flex space-x-3">
-                      {alumni.linkedin_url && (
-                        <a
-                          href={alumni.linkedin_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-gray-400 hover:text-blue-600 transition-colors"
-                        >
-                          <Linkedin className="h-5 w-5" />
-                        </a>
-                      )}
-                      {alumni.website && (
-                        <a
-                          href={alumni.website}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-gray-400 hover:text-gray-600 transition-colors"
-                        >
-                          <Globe className="h-5 w-5" />
-                        </a>
-                      )}
-                      {alumni.twitter_url && (
-                        <a
-                          href={alumni.twitter_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-gray-400 hover:text-blue-400 transition-colors"
-                        >
-                          <Twitter className="h-5 w-5" />
-                        </a>
-                      )}
-                      {alumni.instagram_url && (
-                        <a
-                          href={alumni.instagram_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-gray-400 hover:text-pink-600 transition-colors"
-                        >
-                          <Instagram className="h-5 w-5" />
-                        </a>
-                      )}
-                      {alumni.youtube_url && (
-                        <a
-                          href={alumni.youtube_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-gray-400 hover:text-red-600 transition-colors"
-                        >
-                          <Youtube className="h-5 w-5" />
-                        </a>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Right Column - Detailed Info */}
+          <div className="grid grid-cols-1 gap-8 lg:grid-cols-3">
+            {/* Main content */}
             <div className="lg:col-span-2 space-y-6">
-              {/* Bio */}
               {alumni.bio && (
-                <div className="bg-white rounded-lg shadow p-6">
-                  <h2 className="text-xl font-semibold text-gray-900 mb-4">Hakkında</h2>
-                  <p className="text-gray-700 whitespace-pre-wrap">{alumni.bio}</p>
-                </div>
+                <section className="rounded-lg border border-gray-200 bg-white p-6 shadow-sm border-l-4 border-l-primary-600">
+                  <h2 className="text-lg font-bold text-gray-900 mb-3 flex items-center gap-2">
+                    <Sparkles className="h-5 w-5 text-primary-600" />
+                    Hakkında
+                  </h2>
+                  <p className="text-gray-700 leading-relaxed whitespace-pre-wrap">{alumni.bio}</p>
+                </section>
               )}
 
-              {/* Skills */}
               {alumni.skills && alumni.skills.length > 0 && (
-                <div className="bg-white rounded-lg shadow p-6">
-                  <h2 className="text-xl font-semibold text-gray-900 mb-4">Yetenekler</h2>
+                <section className="rounded-lg border border-gray-200 bg-white p-6 shadow-sm border-l-4 border-l-primary-600">
+                  <h2 className="text-lg font-bold text-gray-900 mb-4">Yetenekler</h2>
                   <div className="flex flex-wrap gap-2">
                     {alumni.skills.map((skill, index) => (
                       <span
                         key={index}
-                        className="inline-flex items-center px-3 py-1 rounded-full text-sm font-medium bg-indigo-100 text-indigo-800"
+                        className="rounded-md bg-primary-50 px-3 py-1 text-sm font-medium text-primary-700 border border-primary-100"
                       >
                         {skill}
                       </span>
                     ))}
                   </div>
-                </div>
+                </section>
               )}
 
-              {/* Work Experience */}
               {sortedJobs.length > 0 && (
-                <div className="bg-white rounded-lg shadow p-6">
-                  <h2 className="text-xl font-semibold text-gray-900 mb-4 flex items-center">
-                    <Briefcase className="mr-2 h-5 w-5" />
+                <section className="rounded-lg border border-gray-200 bg-white p-6 shadow-sm border-l-4 border-l-primary-600">
+                  <h2 className="text-lg font-semibold text-gray-900 mb-5 flex items-center gap-2">
+                    <Briefcase className="h-5 w-5 text-gray-400" />
                     İş Deneyimi
                   </h2>
                   <div className="space-y-6">
                     {sortedJobs.map((job, index) => (
-                      <div key={index} className="flex space-x-4">
-                        <div className="flex-shrink-0">
-                          <div className="w-10 h-10 bg-gray-100 rounded-full flex items-center justify-center">
-                            <Building2 className="h-5 w-5 text-gray-500" />
-                          </div>
-                        </div>
+                      <div key={index} className="flex gap-4 border-l-2 border-primary-200 pl-4">
                         <div className="flex-1">
-                          <h3 className="text-lg font-medium text-gray-900">
+                          <h3 className="font-medium text-gray-900">
                             {job.title || 'Pozisyon belirtilmemiş'}
                           </h3>
-                          {job.company && (
-                            <p className="text-gray-600">{job.company}</p>
-                          )}
-                          <div className="mt-1 flex items-center text-sm text-gray-500">
-                            <Calendar className="mr-1 h-4 w-4" />
-                            {formatDate(job.start_date)} - {job.end_date ? formatDate(job.end_date) : 'Devam ediyor'}
+                          {job.company && <p className="text-gray-600">{job.company}</p>}
+                          <div className="mt-1 flex flex-wrap gap-3 text-sm text-gray-500">
+                            <span className="inline-flex items-center gap-1">
+                              <Calendar className="h-3.5 w-3.5" />
+                              {formatDate(job.start_date)} – {job.end_date ? formatDate(job.end_date) : 'Devam ediyor'}
+                            </span>
+                            {job.location && (
+                              <span className="inline-flex items-center gap-1">
+                                <MapPin className="h-3.5 w-3.5" />
+                                {job.location}
+                              </span>
+                            )}
                           </div>
-                          {job.location && (
-                            <div className="mt-1 flex items-center text-sm text-gray-500">
-                              <MapPin className="mr-1 h-4 w-4" />
-                              {job.location}
-                            </div>
-                          )}
                           {job.description && (
-                            <p className="mt-2 text-gray-700">{job.description}</p>
+                            <p className="mt-2 text-sm text-gray-700">{job.description}</p>
                           )}
                         </div>
                       </div>
                     ))}
                   </div>
-                </div>
+                </section>
               )}
 
-              {/* Education */}
               {sortedEducation.length > 0 && (
-                <div className="bg-white rounded-lg shadow p-6">
-                  <h2 className="text-xl font-semibold text-gray-900 mb-4 flex items-center">
-                    <BookOpen className="mr-2 h-5 w-5" />
+                <section className="rounded-lg border border-gray-200 bg-white p-6 shadow-sm border-l-4 border-l-primary-600">
+                  <h2 className="text-lg font-semibold text-gray-900 mb-5 flex items-center gap-2">
+                    <BookOpen className="h-5 w-5 text-gray-400" />
                     Eğitim Geçmişi
                   </h2>
                   <div className="space-y-6">
                     {sortedEducation.map((education, index) => (
-                      <div key={index} className="flex space-x-4">
-                        <div className="flex-shrink-0">
-                          <div className="w-10 h-10 bg-gray-100 rounded-full flex items-center justify-center">
-                            <GraduationCap className="h-5 w-5 text-gray-500" />
-                          </div>
-                        </div>
+                      <div key={index} className="flex gap-4 border-l-2 border-gray-200 pl-4">
                         <div className="flex-1">
-                          <h3 className="text-lg font-medium text-gray-900">
-                            {education.degree || 'Derece belirtilmemiş'} - {education.department || 'Bölüm belirtilmemiş'}
+                          <h3 className="font-medium text-gray-900">
+                            {translateDegreeLabel(education.degree) || education.degree || 'Derece belirtilmemiş'}
+                            {education.department ? ` · ${education.department}` : ''}
                           </h3>
-                          <p className="text-gray-600">
-                            {education.university || 'Üniversite belirtilmemiş'}
-                          </p>
-                          <div className="mt-1 flex items-center text-sm text-gray-500">
-                            <Calendar className="mr-1 h-4 w-4" />
-                            {education.start_year} - {education.graduation_year}
-                          </div>
-                          {education.location && (
-                            <div className="mt-1 flex items-center text-sm text-gray-500">
-                              <MapPin className="mr-1 h-4 w-4" />
-                              {education.location}
-                            </div>
+                          <p className="text-gray-600">{education.university || 'Üniversite belirtilmemiş'}</p>
+                          {education.faculty && (
+                            <p className="text-sm text-gray-500">{education.faculty}</p>
                           )}
+                          <p className="mt-1 text-sm text-gray-500">
+                            {education.start_year} – {education.graduation_year}
+                          </p>
                           {education.description && (
-                            <p className="mt-2 text-gray-700">{education.description}</p>
+                            <p className="mt-2 text-sm text-gray-700">{education.description}</p>
                           )}
                         </div>
                       </div>
                     ))}
                   </div>
-                </div>
+                </section>
               )}
 
-              {/* Interests */}
               {alumni.interests && alumni.interests.length > 0 && (
-                <div className="bg-white rounded-lg shadow p-6">
-                  <h2 className="text-xl font-semibold text-gray-900 mb-4 flex items-center">
-                    <Heart className="mr-2 h-5 w-5" />
+                <section className="rounded-lg border border-gray-200 bg-white p-6 shadow-sm border-l-4 border-l-primary-600">
+                  <h2 className="text-lg font-semibold text-gray-900 mb-4 flex items-center gap-2">
+                    <Heart className="h-5 w-5 text-gray-400" />
                     İlgi Alanları
                   </h2>
                   <div className="flex flex-wrap gap-2">
                     {alumni.interests.map((interest, index) => (
                       <span
                         key={index}
-                        className="inline-flex items-center px-3 py-1 rounded-full text-sm font-medium bg-gray-100 text-gray-800"
+                        className="rounded-full bg-gray-100 px-3 py-1 text-sm text-gray-700"
                       >
                         {interest}
                       </span>
                     ))}
                   </div>
+                </section>
+              )}
+
+              {alumni.contributions && alumni.contributions.length > 0 && (
+                <section className="rounded-lg border border-gray-200 bg-white p-6 shadow-sm border-l-4 border-l-primary-600">
+                  <h2 className="text-lg font-semibold text-gray-900 mb-4 flex items-center gap-2">
+                    <Award className="h-5 w-5 text-gray-400" />
+                    Katkılar
+                  </h2>
+                  <ul className="space-y-2">
+                    {alumni.contributions.map((c, i) => (
+                      <li key={i} className="text-sm text-gray-700">{c}</li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+
+              {showArchiveTab && (
+                <section className="rounded-lg border border-gray-200 bg-white p-6 shadow-sm border-l-4 border-l-primary-600">
+                  <h2 className="text-lg font-bold text-gray-900 mb-2 flex items-center gap-2">
+                    <Images className="h-5 w-5 text-primary-600" />
+                    Bilgi Arşiv
+                  </h2>
+                  <p className="text-sm text-gray-500 mb-5">
+                    Üniversite yıllarından paylaşılan anılar
+                  </p>
+                  <ArchiveGalleryGrid items={archiveItems} variant="profile" />
+                </section>
+              )}
+            </div>
+
+            {/* Sidebar */}
+            <div className="space-y-5 lg:sticky lg:top-24 lg:self-start">
+              {showContactSection && (
+                <section className="rounded-lg border border-gray-200 bg-white p-5 shadow-sm border-t-4 border-t-primary-600">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-primary-600 mb-4">
+                    İletişim
+                  </h3>
+                  <div className="space-y-3">
+                    {showPhone && (
+                      <a
+                        href={`tel:${alumni.phone_number}`}
+                        className="flex items-center gap-3 rounded-md bg-gray-50 px-3 py-2.5 text-sm text-gray-800 hover:bg-primary-50 hover:text-primary-700 transition-colors"
+                      >
+                        <Phone className="h-4 w-4 text-primary-600 shrink-0" />
+                        {alumni.phone_number}
+                      </a>
+                    )}
+                    {showEmail && (
+                      <a
+                        href={`mailto:${contactEmail}`}
+                        className="flex items-center gap-3 rounded-md bg-gray-50 px-3 py-2.5 text-sm text-gray-800 hover:bg-primary-50 hover:text-primary-700 transition-colors break-all"
+                      >
+                        <Mail className="h-4 w-4 text-primary-600 shrink-0" />
+                        {contactEmail}
+                      </a>
+                    )}
+                    {prefs?.contact_info_visible && user && !contactEmail && (
+                      <p className="text-sm text-gray-500 flex items-center gap-2 px-1">
+                        <Mail className="h-4 w-4 text-gray-400" />
+                        E-posta paylaşılmıyor
+                      </p>
+                    )}
+                  </div>
+                </section>
+              )}
+
+              <section className="rounded-lg border border-gray-200 bg-white p-5 shadow-sm border-t-4 border-t-primary-600">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-primary-600 mb-4">
+                  Eğitim Özeti
+                </h3>
+                <div className="flex items-start gap-3 text-sm text-gray-700">
+                  <GraduationCap className="h-5 w-5 text-primary-600 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-medium">{sidebarDepartment}</p>
+                    {sidebarFaculty && <p className="text-gray-500">{sidebarFaculty}</p>}
+                    <p className="text-gray-500 mt-1">
+                      {sidebarGraduationYear ? `${sidebarGraduationYear} mezunu` : 'Mezuniyet yılı belirtilmemiş'}
+                      {sidebarDegree ? ` · ${sidebarDegree}` : ''}
+                    </p>
+                  </div>
                 </div>
+              </section>
+
+              {currentJob.location && (
+                <section className="rounded-lg border border-gray-200 bg-white p-5 shadow-sm border-t-4 border-t-primary-600">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-primary-600 mb-3">
+                    Konum
+                  </h3>
+                  <div className="flex items-center gap-2 text-sm text-gray-700">
+                    <MapPin className="h-4 w-4 text-primary-600" />
+                    {currentJob.location}
+                  </div>
+                </section>
+              )}
+
+              {(alumni.linkedin_url || alumni.website || alumni.twitter_url || alumni.instagram_url || alumni.youtube_url) && (
+                <section className="rounded-lg border border-gray-200 bg-white p-5 shadow-sm border-t-4 border-t-primary-600">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-primary-600 mb-4">
+                    Sosyal Medya
+                  </h3>
+                  <div className="flex flex-wrap gap-2">
+                    {alumni.linkedin_url && (
+                      <a href={alumni.linkedin_url} target="_blank" rel="noopener noreferrer" className="rounded-md border border-gray-200 p-2.5 text-gray-500 hover:border-primary-600 hover:text-primary-600 hover:bg-primary-50 transition-colors">
+                        <Linkedin className="h-5 w-5" />
+                      </a>
+                    )}
+                    {alumni.website && (
+                      <a href={alumni.website} target="_blank" rel="noopener noreferrer" className="rounded-md border border-gray-200 p-2.5 text-gray-500 hover:border-primary-600 hover:text-primary-600 hover:bg-primary-50 transition-colors">
+                        <Globe className="h-5 w-5" />
+                      </a>
+                    )}
+                    {alumni.twitter_url && (
+                      <a href={alumni.twitter_url} target="_blank" rel="noopener noreferrer" className="rounded-md border border-gray-200 p-2.5 text-gray-500 hover:border-primary-600 hover:text-primary-600 hover:bg-primary-50 transition-colors">
+                        <Twitter className="h-5 w-5" />
+                      </a>
+                    )}
+                    {alumni.instagram_url && (
+                      <a href={alumni.instagram_url} target="_blank" rel="noopener noreferrer" className="rounded-md border border-gray-200 p-2.5 text-gray-500 hover:border-primary-600 hover:text-primary-600 hover:bg-primary-50 transition-colors">
+                        <Instagram className="h-5 w-5" />
+                      </a>
+                    )}
+                    {alumni.youtube_url && (
+                      <a href={alumni.youtube_url} target="_blank" rel="noopener noreferrer" className="rounded-md border border-gray-200 p-2.5 text-gray-500 hover:border-primary-600 hover:text-primary-600 hover:bg-primary-50 transition-colors">
+                        <Youtube className="h-5 w-5" />
+                      </a>
+                    )}
+                  </div>
+                </section>
               )}
             </div>
           </div>
+        )}
+
+        {activeTab === 'archive' && showArchiveTab && (
+          <section className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
+            <h2 className="text-xl font-semibold text-gray-900 mb-2 flex items-center gap-2">
+              <Images className="h-5 w-5 text-[#E30613]" />
+              Bilgi Arşiv
+            </h2>
+            <p className="text-sm text-gray-500 mb-6">
+              {alumni.first_name} {alumni.last_name} tarafından paylaşılan üniversite anıları
+            </p>
+            <ArchiveGalleryGrid items={archiveItems} variant="profile" />
+          </section>
         )}
 
         {activeTab === 'documents' && (

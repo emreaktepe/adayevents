@@ -26,11 +26,13 @@ export type OverallPaymentStatus = 'paid' | 'pending' | 'not_paid';
 // Filtreleme için interface'ler
 export interface DuesPaymentFilters {
   year?: number;
-  status?: PaymentStatus;
+  status?: PaymentStatus | 'not_paid';
   paymentMethod?: PaymentMethod;
   startDate?: string;
   endDate?: string;
   searchTerm?: string;
+  memberType?: 'all' | 'legacy' | 'new';
+  datePeriod?: 'all' | 'month' | '30days';
 }
 
 export interface DuesStatisticsFilters {

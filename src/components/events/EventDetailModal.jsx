@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
+import { getEventLocationText } from '../../utils/eventDisplay';
+import { Link } from 'react-router-dom';
 import { format } from 'date-fns';
 import { tr } from 'date-fns/locale';
 import { 
@@ -121,10 +123,16 @@ const EventDetailModal = ({ event, isRegistered, onClose, onRegister, onUnregist
   const registrationDeadlinePassed = event.registration_deadline && 
     new Date(event.registration_deadline) < new Date();
 
+  const isBrandApplicationEvent = event.popup_event_role === 'brand_application';
+  const locationText = getEventLocationText(event);
+  const showAttendeeCount = event.show_attendee_count === true;
+
   // Kontenjan dolu olsa bile yedek liste açıksa kayıt alınır
-  const canRegister = !isPastEvent && !registrationDeadlinePassed && 
+  const canRegister = !isBrandApplicationEvent && !isPastEvent && !registrationDeadlinePassed && 
     !isRegistered && event.registration_required &&
     (!isEventFull || waitlistEnabled);
+
+  const canApplyPopup = isBrandApplicationEvent && !isPastEvent && !registrationDeadlinePassed;
 
   const getCategoryInfo = (category) => {
     const categories = {
@@ -508,14 +516,16 @@ const EventDetailModal = ({ event, isRegistered, onClose, onRegister, onUnregist
 
                   {/* Event Stats - Minimal */}
                   <div className="border-t border-gray-100 pt-4 mb-1">
-                    <div className="grid grid-cols-3 gap-3">
-                      <div>
-                        <p className="text-xs text-gray-500">Kayıtlı</p>
-                        <p className="text-sm font-semibold text-gray-900 mt-0.5">
-                          {registeredCount}
-                          {capacity ? ` / ${capacity}` : ''}
-                        </p>
-                      </div>
+                    <div className={`grid gap-3 ${showAttendeeCount ? 'grid-cols-3' : 'grid-cols-2'}`}>
+                      {showAttendeeCount && (
+                        <div>
+                          <p className="text-xs text-gray-500">Kayıtlı</p>
+                          <p className="text-sm font-semibold text-gray-900 mt-0.5">
+                            {registeredCount}
+                            {capacity ? ` / ${capacity}` : ''}
+                          </p>
+                        </div>
+                      )}
                       <div>
                         <p className="text-xs text-gray-500">Kategori</p>
                         <p className="text-sm font-semibold text-gray-900 mt-0.5">{categoryInfo.label}</p>
@@ -547,13 +557,9 @@ const EventDetailModal = ({ event, isRegistered, onClose, onRegister, onUnregist
                       </div>
                       <div className="flex items-center">
                         <MapPin className="w-4 h-4 mr-2 text-gray-400 flex-shrink-0" />
-                        <span>
-                          {typeof event.location === 'string' ? event.location :
-                           typeof event.location === 'object' && event.location?.address ? event.location.address :
-                           'Konum bilgisi yok'}
-                        </span>
+                        <span>{locationText}</span>
                       </div>
-                      {event.registration_required && (
+                      {showAttendeeCount && event.registration_required && (
                         <div className="flex items-center">
                           <Users className="w-4 h-4 mr-2 text-gray-400 flex-shrink-0" />
                           <span>
@@ -729,7 +735,34 @@ const EventDetailModal = ({ event, isRegistered, onClose, onRegister, onUnregist
             {/* Bottom Right Action - Register Button */}
             {!showRegistrationForm && !showPaymentStep && (
               <div className="sticky bottom-0 bg-white p-3 sm:p-4 border-t border-gray-100">
-                {canRegister ? (
+                {isBrandApplicationEvent ? (
+                  canApplyPopup ? (
+                    user ? (
+                      <Link
+                        to="/bilgili-markalar/pop-up-basvur"
+                        onClick={onClose}
+                        className="w-full inline-flex items-center justify-center gap-2 py-2.5 sm:py-3 px-4 sm:px-6 rounded-xl text-white font-semibold shadow-sm transition-all duration-200 text-sm sm:text-base bg-[#E30613] hover:bg-red-700"
+                      >
+                        Pop-up Marka Başvurusu Yap
+                      </Link>
+                    ) : (
+                      <Link
+                        to="/login"
+                        onClick={onClose}
+                        className="w-full inline-flex items-center justify-center gap-2 py-2.5 sm:py-3 px-4 sm:px-6 rounded-xl text-white font-semibold shadow-sm transition-all duration-200 text-sm sm:text-base bg-[#E30613] hover:bg-red-700"
+                      >
+                        Giriş Yaparak Başvurun
+                      </Link>
+                    )
+                  ) : (
+                    <button
+                      disabled
+                      className="w-full inline-flex items-center justify-center gap-2 py-2.5 sm:py-3 px-4 sm:px-6 rounded-xl font-semibold bg-gray-100 text-gray-400 cursor-not-allowed text-sm sm:text-base"
+                    >
+                      Başvuru Süresi Doldu
+                    </button>
+                  )
+                ) : canRegister ? (
                   <button
                     onClick={handleRegisterClick}
                     className={`w-full inline-flex items-center justify-center gap-2 py-2.5 sm:py-3 px-4 sm:px-6 rounded-xl text-white font-semibold shadow-sm transition-all duration-200 text-sm sm:text-base ${

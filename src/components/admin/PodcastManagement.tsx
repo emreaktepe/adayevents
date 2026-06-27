@@ -183,7 +183,7 @@ const PodcastManagement: React.FC<PodcastManagementProps> = ({
                   onChange={handleInputChange}
                   rows={6}
                   className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-purple-500 focus:border-purple-500 font-mono text-sm"
-                  placeholder='<iframe src="https://open.spotify.com/embed/episode/..." width="100%" height="232" frameBorder="0" allowtransparency="true" allow="encrypted-media"></iframe>'
+                  placeholder='<iframe src="https://open.spotify.com/embed/episode/..." width="100%" height="352" frameBorder="0" allowtransparency="true" allow="encrypted-media"></iframe>'
                         required
                       />
                 <p className="text-sm text-gray-500 mt-1">

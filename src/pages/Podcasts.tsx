@@ -3,6 +3,7 @@ import { Headphones, Calendar, Music, Search } from 'lucide-react';
 import { Card, CardContent } from '../components/ui/Card';
 import { podcastService, SimplePodcast } from '../services/podcastService';
 import { formatDate } from '../lib/utils';
+import { normalizeSpotifyEmbedHtml } from '../utils/spotifyEmbed';
 
 const Podcasts: React.FC = () => {
   const [podcasts, setPodcasts] = useState<SimplePodcast[]>([]);
@@ -92,9 +93,9 @@ const Podcasts: React.FC = () => {
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 min-w-0">
             {filteredPodcasts.map((podcast) => (
-              <Card key={podcast.id} hoverable className="h-full flex flex-col group overflow-hidden">
+              <Card key={podcast.id} hoverable className="h-full flex flex-col group overflow-hidden min-w-0">
                 <div className="relative h-56 w-full">
                   <img
                     src={podcast.coverImage || 'https://images.pexels.com/photos/7672236/pexels-photo-7672236.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&dpr=2'}
@@ -129,14 +130,11 @@ const Podcasts: React.FC = () => {
                     {podcast.description}
                   </p>
                   
-                  <div className="mt-auto">
-                    <div 
-                      className="w-full rounded-lg overflow-hidden spotify-embed-container"
-                      dangerouslySetInnerHTML={{ 
-                        __html: podcast.spotifyEmbedHtml
-                          .replace(/width="[^"]*"/gi, 'width="100%"')
-                          .replace(/width:'[^']*'/gi, "width:'100%'")
-                          .replace(/width:[^;"]*/gi, 'width:100%')
+                  <div className="mt-auto -mx-6">
+                    <div
+                      className="w-full spotify-embed-container"
+                      dangerouslySetInnerHTML={{
+                        __html: normalizeSpotifyEmbedHtml(podcast.spotifyEmbedHtml),
                       }}
                     />
                   </div>

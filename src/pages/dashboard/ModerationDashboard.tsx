@@ -10,6 +10,7 @@ import {
   User,
   Download,
   Newspaper,
+  Archive,
   Headphones,
   Image,
   Mail,
@@ -29,6 +30,8 @@ import { heroService, HeroSlide } from '../../services/heroService';
 import ImageUpload from '../../components/ui/ImageUpload';
 import ShareImageGenerator from '../../components/shared/ShareImageGenerator';
 import { DEFAULT_RECEIPT_NOTE } from '../../components/events/EventPaymentSection';
+import { popupMarketService } from '../../services/popupMarketService';
+import ArchiveManagement from '../../components/admin/ArchiveManagement';
 
 interface EventCustomField {
   id: string;
@@ -57,11 +60,12 @@ interface EventFormData {
   registration_deadline: string;
   image_url: string;
   featured: boolean;
+  show_attendee_count: boolean;
 }
 
 const ModerationDashboard = () => {
   const { user } = useAuth() as any;
-  const [activeTab, setActiveTab] = useState<'events' | 'jobs' | 'news' | 'podcasts' | 'hero'>('events');
+  const [activeTab, setActiveTab] = useState<'events' | 'jobs' | 'news' | 'podcasts' | 'hero' | 'archive'>('events');
   const [events, setEvents] = useState<any[]>([]);
   const [eventRegistrations, setEventRegistrations] = useState<any[]>([]);
   const [selectedEventRegistrations, setSelectedEventRegistrations] = useState<any[]>([]);
@@ -749,6 +753,7 @@ const ModerationDashboard = () => {
         registration_deadline: eventData.registration_deadline,
         image_url: eventData.image_url,
         featured: eventData.featured,
+        show_attendee_count: eventData.show_attendee_count,
         created_by: user.id,
         status: 'published'
       };
@@ -815,6 +820,8 @@ const ModerationDashboard = () => {
     if (!confirm('Bu etkinliği silmek istediğinizden emin misiniz?')) return;
 
     try {
+      await popupMarketService.clearEventReferences(eventId);
+
       const { error } = await supabase
         .from('events')
         .delete()
@@ -826,7 +833,7 @@ const ModerationDashboard = () => {
       loadModerationData();
     } catch (error: any) {
       console.error('Error deleting event:', error);
-      alert('Etkinlik silinirken hata oluştu.');
+      alert('Etkinlik silinirken hata oluştu: ' + (error.message || 'Bilinmeyen hata'));
     }
   };
 
@@ -871,7 +878,8 @@ const ModerationDashboard = () => {
             { id: 'jobs', label: 'İş İlanları', icon: Briefcase },
             { id: 'news', label: 'Haberler', icon: Newspaper },
             { id: 'podcasts', label: 'Podcast Yönetimi', icon: Headphones },
-            { id: 'hero', label: 'Hero Görselleri', icon: Image }
+            { id: 'hero', label: 'Hero Görselleri', icon: Image },
+            { id: 'archive', label: 'Bilgi Arşiv', icon: Archive }
           ].map(({ id, label, icon: Icon }) => (
             <button
               key={id}
@@ -1355,6 +1363,8 @@ const ModerationDashboard = () => {
             }}
           />
         )}
+
+        {activeTab === 'archive' && <ArchiveManagement />}
       </div>
 
       {/* Event Form Modal */}
@@ -1587,6 +1597,7 @@ const EventFormModal = ({ event, onSubmit, onClose }: any) => {
       new Date(event.registration_deadline).toISOString().slice(0, 16) : '',
     image_url: event?.image_url || '',
     featured: event?.featured ?? false,
+    show_attendee_count: event?.show_attendee_count ?? false,
   });
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -1997,6 +2008,16 @@ const EventFormModal = ({ event, onSubmit, onClose }: any) => {
                     className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
                   />
                   <span className="ml-2 text-sm text-gray-700">Öne çıkan etkinlik</span>
+                </label>
+                <label className="flex items-center">
+                  <input
+                    type="checkbox"
+                    name="show_attendee_count"
+                    checked={formData.show_attendee_count}
+                    onChange={handleChange}
+                    className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                  />
+                  <span className="ml-2 text-sm text-gray-700">Katılımcı sayısını göster</span>
                 </label>
               </div>
             </div>
