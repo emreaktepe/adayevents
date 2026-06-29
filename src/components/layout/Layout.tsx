@@ -2,15 +2,15 @@ import React, { useEffect } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import Header from './Header';
 import Footer from './Footer';
-import SocialMediaWidget from '../ui/SocialMediaWidget';
-import PageVisibilityGuard from '../auth/PageVisibilityGuard';
 
 const Layout: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const isHomePage = location.pathname === '/';
+  const isFullBleed = ['/', '/markalar', '/etkinlikler', '/dijital-pazar', '/admin', '/panel', '/markalarim', '/marka-basvur', '/uyelik', '/onay-bekliyor', '/giris', '/kayit'].some(
+    (p) => location.pathname === p || location.pathname.startsWith(`${p}/`)
+  );
 
-  // Şifre sıfırlama linki bazen redirect_to olmadan ana sayfaya düşer; hash'te token varsa /reset-password'e yönlendir
   useEffect(() => {
     if (location.pathname === '/reset-password') return;
     const hash = window.location.hash?.substring(1) || '';
@@ -21,17 +21,12 @@ const Layout: React.FC = () => {
   }, [location.pathname, location.search, navigate]);
 
   return (
-    <div className="flex flex-col min-h-screen">
+    <div className="flex flex-col min-h-screen bg-aday-cream">
       <Header />
-      <main className={`flex-grow ${isHomePage ? '' : 'container-responsive py-4 sm:py-6 lg:py-8'}`}>
-        <PageVisibilityGuard>
-          <Outlet />
-        </PageVisibilityGuard>
+      <main className={`flex-grow ${isFullBleed || isHomePage ? '' : 'container-responsive py-6'}`}>
+        <Outlet />
       </main>
       <Footer />
-      
-      {/* Floating Social Media Widget */}
-      <SocialMediaWidget />
     </div>
   );
 };

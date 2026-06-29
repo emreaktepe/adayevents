@@ -1,413 +1,346 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Briefcase, Lock, BookOpen, Download } from 'lucide-react';
-import { useAuthStore } from '../store/authStore';
-import Hero from '../components/home/Hero';
-import StatsSection from '../components/home/StatsSection';
-import NewsSection from '../components/home/NewsSection';
-import EventsSection from '../components/home/EventsSection';
-import JobsSection from '../components/home/JobsSection';
-import PodcastsSection from '../components/home/PodcastsSection';
-import HomeSectionHeading from '../components/home/HomeSectionHeading';
-import Button from '../components/ui/Button';
-import { podcastService, SimplePodcast } from '../services/podcastService';
+import { ArrowRight, Newspaper, Store, Sparkles } from 'lucide-react';
+import toast from 'react-hot-toast';
+import { brandService } from '../services/brandService';
+import { blogService } from '../services/blogService';
+import { eventService } from '../services/eventService';
+import { seededShuffle } from '../utils/brandShuffle';
+import { mapEventToLegacy, type LegacyEvent } from '../utils/eventLegacyMapper';
 import { supabase } from '../lib/supabase';
-import { News, Event } from '../types';
+import { useAuthStore } from '../store/authStore';
+import type { BilgiliBrandPublic } from '../types/bilgiliBrand';
+import type { BrandPublic } from '../types/brand';
+import { getBlogCategoryLabel, type BlogPost } from '../types/blog';
+import BrandCard from '../components/brands/BrandCard';
+import Button from '../components/ui/Button';
+import Loading from '../components/ui/Loading';
+import HeroBrandCollage from '../components/aday/HeroBrandCollage';
+import EventFlipCard from '../components/aday/EventFlipCard';
+import EventDetailModal from '../components/events/EventDetailModal';
 
 const Home: React.FC = () => {
   const { user } = useAuthStore();
-  const [podcasts, setPodcasts] = useState<SimplePodcast[]>([]);
-  const [podcastsLoading, setPodcastsLoading] = useState(false);
-  const [news, setNews] = useState<News[]>([]);
-  const [newsLoading, setNewsLoading] = useState(false);
-  const [events, setEvents] = useState<Event[]>([]);
-  const [eventsLoading, setEventsLoading] = useState(false);
-
-  // Load podcasts, news and events
-  useEffect(() => {
-    loadPodcasts();
-    loadNews();
-    loadEvents();
-  }, []);
-
-  const loadPodcasts = async () => {
-    setPodcastsLoading(true);
-    try {
-      const data = await podcastService.getActivePodcasts();
-      setPodcasts(data);
-    } catch (error) {
-      console.error('Error loading podcasts:', error);
-    } finally {
-      setPodcastsLoading(false);
-    }
-  };
-
-  const loadNews = async () => {
-    setNewsLoading(true);
-    try {
-      const { data, error } = await supabase
-        .from('news')
-        .select('*')
-        .eq('status', 'published')
-        .order('featured', { ascending: false })
-        .order('published_at', { ascending: false })
-        .limit(6); // Ana sayfa için sadece 6 haber
-
-      if (error) throw error;
-      
-      // Veritabanı verilerini News type'ına dönüştür
-      const mappedNews = (data || []).map((item: any) => ({
-        id: item.id,
-        title: item.title,
-        slug: item.slug,
-        content: item.content,
-        excerpt: item.summary,
-        author: item.author_name || 'admin',
-        category: item.category as any,
-        tags: item.tags || [],
-        featuredImage: item.image_url,
-        status: item.status,
-        publishedAt: item.published_at ? new Date(item.published_at) : new Date(item.created_at),
-        viewCount: item.views || 0,
-        createdAt: new Date(item.created_at),
-        updatedAt: new Date(item.updated_at)
-      }));
-      
-      setNews(mappedNews);
-    } catch (error) {
-      console.error('Error loading news:', error);
-    } finally {
-      setNewsLoading(false);
-    }
-  };
-
-  const mapDbEvent = (item: any): Event => ({
-    id: item.id,
-    title: item.title,
-    description: item.description,
-    type: item.type as any,
-    category: item.category,
-    startDate: new Date(item.start_date),
-    endDate: item.end_date ? new Date(item.end_date) : new Date(item.start_date),
-    start_date: item.start_date,
-    date: item.date,
-    end_date: item.end_date,
-    event_registrations: item.event_registrations || [],
-    max_attendees: item.max_attendees,
-    registration_required: item.registration_required,
-    registration_deadline: item.registration_deadline,
-    featured: item.featured,
-    tags: item.tags,
-    organizer: item.organizer,
-    location: item.location || '',
-    venue: item.venue || '',
-    show_attendee_count: item.show_attendee_count ?? false,
-    capacity: item.max_attendees || item.capacity,
-    registrationDeadline: item.registration_deadline ? new Date(item.registration_deadline) : undefined,
-    price: item.price,
-    currency: item.currency || 'TRY',
-    coverImage: item.image_url || item.cover_image,
-    image_url: item.image_url,
-    organizers: item.organizers || [],
-    sponsors: item.sponsors || [],
-    agenda: item.agenda || [],
-    status: item.status as any,
-    createdAt: new Date(item.created_at),
-    updatedAt: new Date(item.updated_at),
-    custom_fields: Array.isArray(item.custom_fields) ? item.custom_fields : [],
-    requires_receipt: !!item.requires_receipt,
-    allow_waitlist: item.allow_waitlist !== false,
-  });
+  const [brands, setBrands] = useState<BrandPublic[]>([]);
+  const [events, setEvents] = useState<LegacyEvent[]>([]);
+  const [blogPosts, setBlogPosts] = useState<BlogPost[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [selectedEvent, setSelectedEvent] = useState<LegacyEvent | null>(null);
+  const [authUserId, setAuthUserId] = useState<string | null>(null);
 
   const loadEvents = async () => {
-    setEventsLoading(true);
+    const { data: { user: authUser } } = await supabase.auth.getUser();
+    setAuthUserId(authUser?.id ?? null);
+    const upcoming = await eventService.getUpcomingEvents(3);
+    const enriched = await Promise.all(
+      upcoming.map(async (event) => {
+        const count = await eventService.getRegistrationCount(event.id).catch(() => 0);
+        let myRegs: LegacyEvent['event_registrations'] = [];
+        if (authUser?.id) {
+          const { data } = await supabase
+            .from('event_registrations')
+            .select('id, status, user_id, email')
+            .eq('event_id', event.id)
+            .eq('user_id', authUser.id);
+          myRegs = data || [];
+        }
+        return mapEventToLegacy(event, { registeredCount: count, registrations: myRegs });
+      })
+    );
+    setEvents(enriched);
+  };
+
+  useEffect(() => {
+    Promise.all([
+      brandService.getApprovedBrands(),
+      loadEvents().catch(() => undefined),
+      blogService.getPublishedPosts(3).catch(() => [] as BlogPost[]),
+    ])
+      .then(([b, , posts]) => {
+        setBrands(seededShuffle(b).slice(0, 6));
+        if (posts) setBlogPosts(posts as BlogPost[]);
+      })
+      .catch(console.error)
+      .finally(() => setLoading(false));
+  }, []);
+
+  const isRegistered = (event: LegacyEvent) =>
+    (event.event_registrations || []).some(
+      (r) => r.user_id === authUserId && (r.status === 'registered' || !r.status)
+    );
+
+  const handleRegister = async (eventId: string, formData: Record<string, string> = {}) => {
     try {
-      const now = new Date().toISOString();
-      const eventSelect = '*, event_registrations(*)';
-
-      const [upcomingResult, pastResult] = await Promise.all([
-        supabase
-          .from('events')
-          .select(eventSelect)
-          .eq('status', 'published')
-          .gte('start_date', now)
-          .order('start_date', { ascending: true })
-          .limit(3),
-        supabase
-          .from('events')
-          .select(eventSelect)
-          .eq('status', 'published')
-          .lt('start_date', now)
-          .order('start_date', { ascending: false })
-          .limit(3),
-      ]);
-
-      if (upcomingResult.error) throw upcomingResult.error;
-      if (pastResult.error) throw pastResult.error;
-
-      const combined = [...(upcomingResult.data || []), ...(pastResult.data || [])];
-      setEvents(combined.map(mapDbEvent));
-    } catch (error) {
-      console.error('Error loading events:', error);
-    } finally {
-      setEventsLoading(false);
+      await eventService.registerForEvent(
+        eventId,
+        {
+          name: formData.name || user?.email?.split('@')[0] || 'Misafir',
+          email: formData.email || user?.email || '',
+          phone: formData.phone,
+        },
+        authUserId || undefined
+      );
+      toast.success('Etkinliğe kaydoldunuz!');
+      await loadEvents();
+      setSelectedEvent(null);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Kayıt başarısız.');
     }
   };
 
-
-  // Mock data for events and jobs (will be replaced with real data later)
-  const mockEvents: any[] = [];
-  const mockJobs: any[] = [];
-  
-  /* const mockEvents = [
-    {
-      id: '1',
-      title: 'Kariyer Networking Etkinliği',
-      description: 'Mezunlarımız ve sektör profesyonelleri ile networking fırsatı.',
-      type: 'networking' as const,
-      category: 'career',
-      startDate: new Date('2024-02-15'),
-      endDate: new Date('2024-02-15'),
-      location: { type: 'physical' as const, venue: 'Bilgi Üniversitesi Santral Kampüs' },
-      capacity: 100,
-      coverImage: 'https://images.pexels.com/photos/1181263/pexels-photo-1181263.jpeg?auto=compress&cs=tinysrgb&w=800&h=600&dpr=2',
-      status: 'published' as const,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      organizers: ['admin']
-    },
-    {
-      id: '2',
-      title: 'Yapay Zeka ve Gelecek Webinarı',
-      description: 'Teknoloji dünyasındaki son gelişmeler ve yapay zeka üzerine söyleşi.',
-      type: 'webinar' as const,
-      category: 'technology',
-      startDate: new Date('2024-02-20'),
-      endDate: new Date('2024-02-20'),
-      location: { type: 'online' as const, onlineLink: 'https://zoom.us/meeting' },
-      capacity: 500,
-      coverImage: 'https://images.pexels.com/photos/8439093/pexels-photo-8439093.jpeg?auto=compress&cs=tinysrgb&w=800&h=600&dpr=2',
-      status: 'published' as const,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      organizers: ['admin']
-    },
-    {
-      id: '3',
-      title: 'Girişimcilik Workshop\'u',
-      description: 'Kendi işinizi kurmak isteyenler için pratik bilgiler ve deneyim paylaşımı.',
-      type: 'workshop' as const,
-      category: 'business',
-      startDate: new Date('2024-02-25'),
-      endDate: new Date('2024-02-25'),
-      location: { type: 'hybrid' as const, venue: 'Bilgi Üniversitesi' },
-      capacity: 50,
-      coverImage: 'https://images.pexels.com/photos/1181622/pexels-photo-1181622.jpeg?auto=compress&cs=tinysrgb&w=800&h=600&dpr=2',
-      status: 'published' as const,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      organizers: ['admin']
+  const handleUnregister = async (eventId: string) => {
+    try {
+      if (!authUserId) return;
+      const { error } = await supabase
+        .from('event_registrations')
+        .delete()
+        .eq('event_id', eventId)
+        .eq('user_id', authUserId);
+      if (error) throw error;
+      toast.success('Kayıt iptal edildi.');
+      await loadEvents();
+      setSelectedEvent(null);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'İptal başarısız.');
     }
-  ];
+  };
 
-  const mockJobs = [
-    {
-      id: '1',
-      title: 'Senior Frontend Developer',
-      company: 'TechCorp A.Ş.',
-      description: 'React ve TypeScript deneyimi olan senior frontend developer aranıyor.',
-      location: 'İstanbul',
-      workType: 'full-time' as const,
-      workModel: 'hybrid' as const,
-      experienceLevel: 'senior' as const,
-      postedBy: 'company1',
-      status: 'active' as const,
-      viewCount: 45,
-      applicationCount: 12,
-      createdAt: new Date('2024-01-12'),
-      updatedAt: new Date('2024-01-12')
-    },
-    {
-      id: '2',
-      title: 'Product Manager',
-      company: 'StartupXYZ',
-      description: 'Deneyimli product manager pozisyonu için başvurular alınmaktadır.',
-      location: 'İstanbul',
-      workType: 'full-time' as const,
-      workModel: 'office' as const,
-      experienceLevel: 'mid' as const,
-      postedBy: 'company2',
-      status: 'active' as const,
-      viewCount: 67,
-      applicationCount: 23,
-      createdAt: new Date('2024-01-10'),
-      updatedAt: new Date('2024-01-10')
-    }
-  ];
-
-  const mockPodcasts = [
-    {
-      id: '1',
-      title: 'Teknoloji Dünyasında Kadın Olmak',
-      slug: 'teknoloji-dunyasinda-kadin-olmak',
-      description: 'Sektördeki kadın profesyonellerin deneyimleri ve başarı hikayeleri.',
-      category: 'interview' as const,
-      hosts: [
-        { name: 'Ayşe Yılmaz', bio: 'Podcast sunucusu', avatar: '/avatars/ayse.jpg' }
-      ],
-      guests: ['Zehra Kaya', 'Elif Demir'],
-      duration: 45,
-      audioUrl: '/podcasts/episode-1.mp3',
-      season: 1,
-      episode: 1,
-      status: 'published' as const,
-      viewCount: 1250,
-      downloadCount: 890,
-      createdAt: new Date('2024-01-05'),
-      updatedAt: new Date('2024-01-05'),
-      publishedAt: new Date('2024-01-05')
-    },
-    {
-      id: '2',
-      title: 'Girişimcilik Yolculuğum',
-      slug: 'girisimcilik-yolculugum',
-      description: 'Mezunumuzun sıfırdan şirket kurma deneyimi ve öğrendikleri.',
-      category: 'business' as const,
-      hosts: [
-        { name: 'Mehmet Özkan', bio: 'Girişimci', avatar: '/avatars/mehmet.jpg' }
-      ],
-      duration: 52,
-      audioUrl: '/podcasts/episode-2.mp3',
-      season: 1,
-      episode: 2,
-      status: 'published' as const,
-      viewCount: 980,
-      downloadCount: 745,
-      createdAt: new Date('2024-01-03'),
-      updatedAt: new Date('2024-01-03'),
-      publishedAt: new Date('2024-01-03')
-    },
-    {
-      id: '3',
-      title: 'Uzaktan Çalışma Deneyimleri',
-      slug: 'uzaktan-calisma-deneyimleri',
-      description: 'Pandemi sonrası çalışma hayatındaki değişiklikler ve adaptasyon süreci.',
-      category: 'lifestyle' as const,
-      hosts: [
-        { name: 'Fatma Kılıç', bio: 'HR Uzmanı', avatar: '/avatars/fatma.jpg' }
-      ],
-      duration: 38,
-      audioUrl: '/podcasts/episode-3.mp3',
-      season: 1,
-      episode: 3,
-      status: 'published' as const,
-      viewCount: 756,
-      downloadCount: 623,
-      createdAt: new Date('2024-01-01'),
-      updatedAt: new Date('2024-01-01'),
-      publishedAt: new Date('2024-01-01')
-    }
-  ]; */
-
-  // Show public homepage for non-authenticated users
   return (
-    <div className="bg-white min-h-screen">
-      <Hero />
-      <EventsSection events={events} />
-      <NewsSection news={news} />
-      {user ? (
-        <JobsSection jobs={mockJobs} />
-      ) : (
-        <section className="py-16 bg-gray-50">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <HomeSectionHeading title="Kariyer Fırsatları" variant="jobs" className="mb-10" />
-
-            <div className="max-w-2xl mx-auto bg-white border border-gray-200 rounded-2xl shadow-sm p-8 md:p-10 text-center">
-              <div className="mx-auto w-16 h-16 rounded-full bg-[#E30613]/10 flex items-center justify-center mb-6">
-                <Lock className="h-8 w-8 text-[#E30613]" />
-              </div>
-              <h3 className="text-2xl font-semibold text-gray-900 mb-3">
-                Kariyer Fırsatları görmek için lütfen giriş yapın
-              </h3>
-              <p className="text-gray-600 mb-8">
-                İş ilanları, staj imkanları ve mezunlarımıza özel kariyer fırsatları yalnızca üyelerimize açıktır.
-              </p>
-              <div className="flex flex-col sm:flex-row gap-3 justify-center">
-                <Link to="/login">
-                  <Button size="lg" className="w-full sm:w-auto">
-                    <Briefcase className="h-5 w-5 mr-2" />
-                    Giriş Yap
-                  </Button>
-                </Link>
-                <Link to="/register">
-                  <Button variant="outline" size="lg" className="w-full sm:w-auto">
-                    Üye Ol
-                  </Button>
-                </Link>
-              </div>
+    <div className="bg-aday-cream">
+      {/* Hero */}
+      <section className="container-responsive py-16 md:py-24">
+        <div className="grid lg:grid-cols-2 gap-12 items-center">
+          <div className="max-w-3xl">
+            <div className="inline-flex items-center gap-2 bg-white border border-aday-ink/10 rounded-full px-4 py-1.5 text-xs font-medium text-aday-ink/70 mb-6">
+              <Sparkles className="w-3.5 h-3.5 text-aday-yellow" />
+              İstanbul&apos;da pop-up market topluluğu
+            </div>
+            <h1 className="font-display text-4xl md:text-6xl font-bold text-aday-ink leading-tight">
+              <span className="text-aday-blue">For Good People</span>
+              <br />
+              <span className="text-aday-red">For Cool Finds</span>
+              <br />
+              <span className="text-aday-pink">For Kind Hearts</span>
+            </h1>
+            <p className="mt-6 text-lg text-aday-ink/70 max-w-xl">
+              A DAY Events, yerel ve butik markaları bir araya getiren tasarım ve alışveriş pazarları düzenler.
+              Kahve iç, sosyalleş, keşfet.
+            </p>
+            <div className="mt-8 flex flex-wrap gap-3">
+              <Link to="/markalar">
+                <Button size="lg" className="shadow-sticker">Markaları Keşfet</Button>
+              </Link>
+              <Link to="/etkinlikler">
+                <Button size="lg" variant="outline" className="border-aday-ink/20">Etkinlikler</Button>
+              </Link>
             </div>
           </div>
-        </section>
-      )}
-      <PodcastsSection podcasts={podcasts} />
 
-      {/* Mezun El Kitabı CTA */}
-      <section className="py-14 bg-white">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#E30613] to-[#C00510] shadow-lg">
-            <div className="absolute -right-16 -top-16 w-64 h-64 rounded-full bg-white/10 blur-2xl pointer-events-none" />
-            <div className="absolute -left-10 -bottom-20 w-72 h-72 rounded-full bg-white/5 blur-2xl pointer-events-none" />
-
-            <div className="relative flex flex-col md:flex-row items-center gap-6 md:gap-10 p-8 md:p-12">
-              <div className="flex-shrink-0">
-                <div className="w-20 h-20 md:w-24 md:h-24 rounded-2xl bg-white/15 backdrop-blur-sm border border-white/25 flex items-center justify-center">
-                  <BookOpen className="h-10 w-10 md:h-12 md:w-12 text-white" />
-                </div>
-              </div>
-
-              <div className="flex-1 text-center md:text-left">
-                <p className="text-white/80 text-xs font-semibold uppercase tracking-wider mb-2">
-                  Kurumsal Yayın
-                </p>
-                <h3 className="text-2xl md:text-3xl font-bold text-white mb-2">
-                  Bilgi Mezun El Kitabı
-                </h3>
-                <p className="text-white/90 text-sm md:text-base max-w-2xl">
-                  Derneğimiz, üyelik avantajları, etkinlikler, mezun markaları ve
-                  portal kullanım rehberi — hepsi tek bir kaynakta.
-                </p>
-              </div>
-
-              <div className="flex flex-col sm:flex-row gap-3 w-full md:w-auto">
-                <Link to="/kurumsal/mezun-el-kitabi" className="w-full sm:w-auto">
-                  <Button
-                    size="lg"
-                    className="bg-white text-[#E30613] hover:bg-red-50 w-full sm:w-auto"
-                  >
-                    <BookOpen className="h-5 w-5 mr-2" />
-                    Görüntüle
-                  </Button>
-                </Link>
-                <a
-                  href="/kurumsal/mezun-el-kitabi#teknik-el-kitabi"
-                  className="w-full sm:w-auto"
-                >
-                  <Button
-                    size="lg"
-                    variant="outline"
-                    className="border-white text-white hover:bg-white hover:text-[#E30613] w-full sm:w-auto"
-                  >
-                    <Download className="h-5 w-5 mr-2" />
-                    Teknik PDF
-                  </Button>
-                </a>
-              </div>
-            </div>
+          <div className="hidden lg:block">
+            <HeroBrandCollage />
           </div>
         </div>
       </section>
 
-      <StatsSection />
+      {/* Upcoming Events */}
+      {events.length > 0 && (
+        <section className="container-responsive pb-16">
+          <div className="flex items-end justify-between mb-6">
+            <div>
+              <h2 className="font-display text-3xl md:text-4xl font-bold text-aday-ink">
+                Yaklaşan <span className="text-aday-pink">Etkinlikler</span>
+              </h2>
+              <p className="mt-2 text-sm text-aday-ink/60">Kartlara dokun, detayları keşfet.</p>
+            </div>
+            <Link
+              to="/etkinlikler"
+              className="group hidden sm:inline-flex items-center gap-1.5 text-sm font-medium text-aday-blue hover:gap-2.5 transition-all"
+            >
+              Tümü <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
+            </Link>
+          </div>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {events.map((event, i) => (
+              <EventFlipCard
+                key={event.id}
+                event={event}
+                accentIndex={i}
+                onDetails={() => setSelectedEvent(event)}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Featured Brands — Marka Vitrini */}
+      <section className="relative mt-4 mb-20">
+        {/* Vitrin paneli: cream zemin üzerinde beyaz "showroom" bandı */}
+        <div className="relative overflow-hidden bg-white border-y border-aday-ink/10">
+          {/* ince marka rengi şeridi */}
+          <div className="absolute inset-x-0 top-0 h-1 flex">
+            <span className="flex-1 bg-aday-blue" />
+            <span className="flex-1 bg-aday-red" />
+            <span className="flex-1 bg-aday-yellow" />
+            <span className="flex-1 bg-aday-pink" />
+          </div>
+
+          <div className="container-responsive py-14 md:py-16">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-5 mb-10">
+              <div>
+                <h2 className="font-display text-3xl md:text-4xl font-bold text-aday-ink leading-tight">
+                  Yerel ve
+                  <br className="hidden sm:block" />
+                  <span className="text-aday-blue"> butik markalar</span>
+                </h2>
+                <p className="mt-3 text-aday-ink/60 max-w-md">
+                  El emeği, tasarım ve iyi hikâyeler. A DAY Events topluluğunun seçtiği markaları keşfet.
+                </p>
+              </div>
+              <Link
+                to="/markalar"
+                className="group inline-flex items-center gap-2 self-start sm:self-auto bg-aday-ink text-white rounded-xl px-5 py-2.5 text-sm font-medium shadow-sticker-sm hover:-translate-y-0.5 transition-transform"
+              >
+                Tüm Markalar
+                <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
+              </Link>
+            </div>
+
+            {loading ? (
+              <Loading />
+            ) : brands.length === 0 ? (
+              <div className="text-center py-16">
+                <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-aday-cream border border-aday-ink/10 mb-4">
+                  <Store className="w-6 h-6 text-aday-red" />
+                </div>
+                <p className="text-gray-500">Yakında ilham veren markalar burada olacak.</p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 md:gap-6">
+                {brands.map((brand) => (
+                  <BrandCard key={brand.id} brand={brand as BilgiliBrandPublic} />
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Blog — A DAY Events Günlüğü */}
+      {blogPosts.length > 0 && (
+        <section className="container-responsive pb-24">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-5 mb-10">
+            <div>
+              <h2 className="font-display text-3xl md:text-4xl font-bold text-aday-ink leading-tight">
+                A DAY Events <span className="text-aday-blue">Günlüğü</span>
+              </h2>
+              <p className="mt-3 text-aday-ink/60 max-w-md">
+                Markalar, etkinlikler ve topluluktan hikâyeler.
+              </p>
+            </div>
+            <Link
+              to="/blog"
+              className="group inline-flex items-center gap-2 self-start sm:self-auto bg-aday-ink text-white rounded-xl px-5 py-2.5 text-sm font-medium shadow-sticker-sm hover:-translate-y-0.5 transition-transform"
+            >
+              Tüm Yazılar
+              <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
+            </Link>
+          </div>
+
+          <div className="grid lg:grid-cols-2 gap-6">
+            {/* Öne çıkan yazı */}
+            <Link
+              to={`/blog/${blogPosts[0].slug}`}
+              className="group relative flex flex-col overflow-hidden rounded-2xl bg-white border border-aday-ink/10 shadow-sticker-sm hover:-translate-y-1 transition-transform"
+            >
+              <div className="relative h-60 sm:h-72 overflow-hidden bg-aday-cream">
+                {blogPosts[0].image_url ? (
+                  <img
+                    src={blogPosts[0].image_url}
+                    alt={blogPosts[0].title}
+                    className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                  />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center">
+                    <Newspaper className="w-12 h-12 text-aday-ink/20" />
+                  </div>
+                )}
+                <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent" />
+                <span className="absolute top-4 left-4 bg-aday-pink text-white text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full">
+                  {getBlogCategoryLabel(blogPosts[0].category)}
+                </span>
+              </div>
+              <div className="p-6 flex flex-col flex-1">
+                <h3 className="font-display font-bold text-xl md:text-2xl text-aday-ink leading-snug group-hover:text-aday-blue transition-colors line-clamp-2">
+                  {blogPosts[0].title}
+                </h3>
+                <p className="mt-3 text-aday-ink/60 line-clamp-3">{blogPosts[0].summary}</p>
+                <div className="mt-auto pt-4 flex items-center gap-2 text-xs text-aday-ink/50">
+                  <span className="font-medium text-aday-ink/70">{blogPosts[0].author_name}</span>
+                  <span>·</span>
+                  <span>
+                    {new Date(blogPosts[0].published_at || blogPosts[0].created_at).toLocaleDateString('tr-TR', {
+                      day: 'numeric',
+                      month: 'long',
+                      year: 'numeric',
+                    })}
+                  </span>
+                </div>
+              </div>
+            </Link>
+
+            {/* Diğer yazılar listesi */}
+            <div className="flex flex-col gap-4">
+              {blogPosts.slice(1).map((post) => (
+                <Link
+                  key={post.id}
+                  to={`/blog/${post.slug}`}
+                  className="group flex gap-4 overflow-hidden rounded-2xl bg-white border border-aday-ink/10 p-3 hover:shadow-sticker-sm hover:-translate-y-0.5 transition-all"
+                >
+                  <div className="relative w-32 sm:w-40 flex-shrink-0 overflow-hidden rounded-xl bg-aday-cream">
+                    {post.image_url ? (
+                      <img
+                        src={post.image_url}
+                        alt={post.title}
+                        className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                      />
+                    ) : (
+                      <div className="w-full h-full min-h-[6rem] flex items-center justify-center">
+                        <Newspaper className="w-7 h-7 text-aday-ink/20" />
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex flex-col py-1 pr-2 min-w-0">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-aday-pink">
+                      {getBlogCategoryLabel(post.category)}
+                    </span>
+                    <h3 className="mt-1 font-display font-bold text-aday-ink leading-snug group-hover:text-aday-blue transition-colors line-clamp-2">
+                      {post.title}
+                    </h3>
+                    <p className="mt-1.5 text-sm text-aday-ink/55 line-clamp-2">{post.summary}</p>
+                    <span className="mt-auto pt-2 text-xs text-aday-ink/45">
+                      {new Date(post.published_at || post.created_at).toLocaleDateString('tr-TR', {
+                        day: 'numeric',
+                        month: 'long',
+                        year: 'numeric',
+                      })}
+                    </span>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {selectedEvent && (
+        <EventDetailModal
+          event={selectedEvent}
+          isRegistered={isRegistered(selectedEvent)}
+          onClose={() => setSelectedEvent(null)}
+          onRegister={handleRegister}
+          onUnregister={handleUnregister}
+        />
+      )}
     </div>
   );
 };

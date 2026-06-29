@@ -25,7 +25,7 @@ const CAMPAIGN_TOGGLE_HINTS: Record<string, string> = {
   popup_cta_visible:
     'Bilgili Markalar sayfasında pop-up başvuru bandı (CTA) gösterilir. Kampanya aktif ve pop-up başvuruları açık olmalıdır.',
   popup_brand_applications_open:
-    'Marka sahipleri pop-up market\'e başvurabilir (/bilgili-markalar/pop-up-basvur). Kapalıyken başvuru sayfası erişime kapanır.',
+    'Marka sahipleri pop-up market\'e başvurabilir (/pop-up-basvur). Kapalıyken başvuru sayfası erişime kapanır.',
   applications_open:
     'Pop-up\'tan bağımsız genel vitrin başvurusu (2.500 TL + dekont). Yeni marka eklemek isteyenler için.',
   popup_brand_event_active:
@@ -95,7 +95,7 @@ const BrandManagement: React.FC<BrandManagementProps> = ({
   const [savingSettings, setSavingSettings] = useState(false);
   const [draftOnDeactivate, setDraftOnDeactivate] = useState(false);
   const [campaignForm, setCampaignForm] = useState({
-    popup_campaign_title: 'A Day Pop-Up Market',
+    popup_campaign_title: 'A DAY Events Pop-Up Market',
     popup_campaign_dates: '',
     start_date: '',
     end_date: '',
@@ -116,7 +116,7 @@ const BrandManagement: React.FC<BrandManagementProps> = ({
           pageSize: PAGE_SIZE,
           search: searchTerm,
         }),
-        brandService.getSettings(),
+        brandService.getLegacySettings(),
         brandService.getAdminBrandCounts(),
       ]);
       setBrands(brandResult.brands);
@@ -136,7 +136,7 @@ const BrandManagement: React.FC<BrandManagementProps> = ({
       });
       setCampaignForm((prev) => ({
         ...prev,
-        popup_campaign_title: settingsData.popup_campaign_title || 'A Day Pop-Up Market',
+        popup_campaign_title: settingsData.popup_campaign_title || 'A DAY Events Pop-Up Market',
         popup_campaign_dates: settingsData.popup_campaign_dates || '',
       }));
     } catch (err) {
@@ -524,12 +524,12 @@ const BrandManagement: React.FC<BrandManagementProps> = ({
           <p className="text-xs text-gray-500">
             Bağlı etkinlikler:{' '}
             {settings.popup_brand_event_id && (
-              <a href={`/events?event=${settings.popup_brand_event_id}`} className="text-[#E30613] hover:underline mr-2">
+              <a href={`/etkinlikler?event=${settings.popup_brand_event_id}`} className="text-[#E30613] hover:underline mr-2">
                 Marka etkinliği
               </a>
             )}
             {settings.popup_public_event_id && (
-              <a href={`/events?event=${settings.popup_public_event_id}`} className="text-[#E30613] hover:underline">
+              <a href={`/etkinlikler?event=${settings.popup_public_event_id}`} className="text-[#E30613] hover:underline">
                 Ziyaretçi etkinliği
               </a>
             )}
@@ -834,7 +834,7 @@ const BrandManagement: React.FC<BrandManagementProps> = ({
               <p><span className="font-medium">Son güncelleme:</span> {formatDate(selectedBrand.updated_at)}</p>
               {selectedBrand.status === 'approved' && (
                 <a
-                  href={`/bilgili-markalar?brand=${selectedBrand.slug}`}
+                  href={`/markalar/${selectedBrand.slug}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 text-[#E30613] hover:underline"

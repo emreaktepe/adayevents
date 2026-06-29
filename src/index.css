@@ -2,314 +2,33 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Scrollbar gizleme utility */
-.scrollbar-hide {
-  -ms-overflow-style: none;  /* IE and Edge */
-  scrollbar-width: none;  /* Firefox */
-}
-.scrollbar-hide::-webkit-scrollbar {
-  display: none;  /* Chrome, Safari, Opera */
-}
-
-/* Spotify embed — tam boyut, taşma yok */
-.spotify-embed-container {
-  height: 352px;
-  min-width: 0;
-  overflow: hidden;
-  line-height: 0;
-}
-.spotify-embed-container iframe {
-  display: block;
-  width: 100% !important;
-  height: 352px !important;
-  min-width: 240px;
-  max-width: 100%;
-  border: 0;
-}
-
-/* Responsive Design Utilities */
-@layer utilities {
-  /* Container responsive utilities */
-  .container-responsive {
-    @apply w-full mx-auto px-4 sm:px-6 lg:px-8;
-  }
-  
-  .container-mobile {
-    @apply max-w-sm mx-auto px-4;
-  }
-  
-  .container-tablet {
-    @apply max-w-4xl mx-auto px-6;
-  }
-  
-  .container-laptop {
-    @apply max-w-6xl mx-auto px-8;
-  }
-  
-  .container-desktop {
-    @apply max-w-7xl mx-auto px-8;
-  }
-
-  /* Grid responsive utilities */
-  .grid-responsive {
-    @apply grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6;
-  }
-  
-  .grid-mobile {
-    @apply grid grid-cols-1 gap-4;
-  }
-  
-  .grid-tablet {
-    @apply grid grid-cols-2 gap-6;
-  }
-  
-  .grid-laptop {
-    @apply grid grid-cols-3 gap-6;
-  }
-  
-  .grid-desktop {
-    @apply grid grid-cols-4 gap-8;
-  }
-
-  /* Flex responsive utilities */
-  .flex-responsive {
-    @apply flex flex-col sm:flex-row gap-4 sm:gap-6;
-  }
-  
-  .flex-mobile {
-    @apply flex flex-col gap-4;
-  }
-  
-  .flex-tablet {
-    @apply flex flex-row gap-6;
-  }
-
-  /* Text responsive utilities */
-  .text-responsive {
-    @apply text-sm sm:text-base lg:text-lg;
-  }
-  
-  .text-mobile {
-    @apply text-sm;
-  }
-  
-  .text-tablet {
-    @apply text-base;
-  }
-  
-  .text-laptop {
-    @apply text-lg;
-  }
-  
-  .text-desktop {
-    @apply text-xl;
-  }
-
-  /* Spacing responsive utilities */
-  .spacing-responsive {
-    @apply p-4 sm:p-6 lg:p-8;
-  }
-  
-  .spacing-mobile {
-    @apply p-4;
-  }
-  
-  .spacing-tablet {
-    @apply p-6;
-  }
-  
-  .spacing-laptop {
-    @apply p-8;
-  }
-
-  /* Card responsive utilities */
-  .card-responsive {
-    @apply bg-white rounded-lg shadow-sm border border-gray-200 p-4 sm:p-6;
-  }
-  
-  .card-mobile {
-    @apply bg-white rounded-lg shadow-sm border border-gray-200 p-4;
-  }
-  
-  .card-tablet {
-    @apply bg-white rounded-lg shadow-sm border border-gray-200 p-6;
-  }
-
-  /* Button responsive utilities */
-  .btn-responsive {
-    @apply px-4 py-2 sm:px-6 sm:py-3 text-sm sm:text-base;
-  }
-  
-  .btn-mobile {
-    @apply px-4 py-2 text-sm;
-  }
-  
-  .btn-tablet {
-    @apply px-6 py-3 text-base;
-  }
-
-  /* Table responsive utilities */
-  .table-responsive {
-    @apply w-full overflow-x-auto;
-  }
-  
-  .table-mobile {
-    @apply block overflow-x-auto whitespace-nowrap;
-  }
-  
-  .table-tablet {
-    @apply table-auto;
-  }
-
-  /* Navigation responsive utilities */
-  .nav-responsive {
-    @apply flex flex-col sm:flex-row items-start sm:items-center gap-2 sm:gap-4;
-  }
-  
-  .nav-mobile {
-    @apply flex flex-col gap-2;
-  }
-  
-  .nav-tablet {
-    @apply flex flex-row gap-4;
-  }
-
-  /* Form responsive utilities */
-  .form-responsive {
-    @apply grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6;
-  }
-  
-  .form-mobile {
-    @apply grid grid-cols-1 gap-4;
-  }
-  
-  .form-tablet {
-    @apply grid grid-cols-2 gap-6;
-  }
-
-  /* Sidebar responsive utilities */
-  .sidebar-responsive {
-    @apply fixed lg:static inset-y-0 left-0 z-50 w-64 transform -translate-x-full lg:translate-x-0 transition-transform duration-300 ease-in-out;
-  }
-  
-  .sidebar-mobile {
-    @apply fixed inset-y-0 left-0 z-50 w-64 transform -translate-x-full transition-transform duration-300 ease-in-out;
-  }
-  
-  .sidebar-tablet {
-    @apply fixed lg:static inset-y-0 left-0 z-50 w-64 transform -translate-x-full lg:translate-x-0 transition-transform duration-300 ease-in-out;
-  }
-
-  /* Modal responsive utilities */
-  .modal-responsive {
-    @apply fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 lg:p-8;
-  }
-  
-  .modal-mobile {
-    @apply fixed inset-0 z-50 flex items-center justify-center p-4;
-  }
-  
-  .modal-tablet {
-    @apply fixed inset-0 z-50 flex items-center justify-center p-6;
-  }
-
-  /* Dashboard responsive utilities */
-  .dashboard-responsive {
-    @apply grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6;
-  }
-  
-  .dashboard-mobile {
-    @apply grid grid-cols-1 gap-4;
-  }
-  
-  .dashboard-tablet {
-    @apply grid grid-cols-2 gap-6;
-  }
-  
-  .dashboard-laptop {
-    @apply grid grid-cols-3 gap-6;
-  }
-  
-  .dashboard-desktop {
-    @apply grid grid-cols-4 gap-8;
-  }
-
-  /* Stats responsive utilities */
-  .stats-responsive {
-    @apply grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-4 sm:gap-6;
-  }
-  
-  .stats-mobile {
-    @apply grid grid-cols-2 gap-4;
-  }
-  
-  .stats-tablet {
-    @apply grid grid-cols-3 gap-6;
-  }
-  
-  .stats-laptop {
-    @apply grid grid-cols-4 gap-6;
-  }
-  
-  .stats-desktop {
-    @apply grid grid-cols-6 gap-8;
-  }
-}
-
-/* Responsive typography */
 @layer base {
-  html {
+  body {
+    @apply bg-aday-cream text-aday-ink font-sans antialiased;
+  }
+  h1, h2, h3, h4, h5, h6 {
+    @apply font-display;
+  }
+}
+
+@layer utilities {
+  .container-responsive {
+    @apply w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8;
+  }
+
+  .text-responsive {
     @apply text-sm sm:text-base;
   }
-  
-  h1 {
-    @apply text-2xl sm:text-3xl lg:text-4xl xl:text-5xl;
-  }
-  
-  h2 {
-    @apply text-xl sm:text-2xl lg:text-3xl xl:text-4xl;
-  }
-  
-  h3 {
-    @apply text-lg sm:text-xl lg:text-2xl xl:text-3xl;
-  }
-  
-  h4 {
-    @apply text-base sm:text-lg lg:text-xl xl:text-2xl;
-  }
-  
-  h5 {
-    @apply text-sm sm:text-base lg:text-lg xl:text-xl;
-  }
-  
-  h6 {
-    @apply text-xs sm:text-sm lg:text-base xl:text-lg;
-  }
-}
 
-/* Mobile-first responsive design */
-@layer components {
-  .mobile-only {
-    @apply block sm:hidden;
+  .spacing-responsive {
+    @apply p-4 sm:p-6;
   }
-  
-  .tablet-only {
-    @apply hidden sm:block lg:hidden;
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
   }
-  
-  .laptop-only {
-    @apply hidden lg:block xl:hidden;
-  }
-  
-  .desktop-only {
-    @apply hidden xl:block;
-  }
-  
-  .mobile-tablet {
-    @apply block lg:hidden;
-  }
-  
-  .laptop-desktop {
-    @apply hidden lg:block;
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
   }
 }

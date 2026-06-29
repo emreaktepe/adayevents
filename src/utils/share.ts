@@ -9,6 +9,9 @@ export const getEventShareUrl = (event: any): string =>
 export const getNewsShareUrl = (article: any): string =>
   `${window.location.origin}/news/${article.slug || article.id}`;
 
+export const getBlogShareUrl = (post: { slug?: string; id?: string }): string =>
+  `${window.location.origin}/blog/${post.slug || post.id}`;
+
 // ----- Tarih biçimleme (admin panelinde girilen saat aynen korunur) -----
 
 const formatEventDateTime = (dateString?: string): string => {
@@ -53,6 +56,13 @@ export const buildNewsShareText = (article: any): string => {
   if (summary) lines.push('', String(summary).trim());
 
   lines.push('', `Devamını oku: ${getNewsShareUrl(article)}`);
+  return lines.join('\n');
+};
+
+export const buildBlogShareText = (post: { title: string; summary?: string; slug?: string; id?: string }): string => {
+  const lines: string[] = [`✍️ ${post.title}`];
+  if (post.summary) lines.push('', post.summary.trim());
+  lines.push('', `Devamını oku: ${getBlogShareUrl(post)}`);
   return lines.join('\n');
 };
 

@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { Trash2, ZoomIn } from 'lucide-react';
-import type { BilgiliBrandGalleryItem } from '../../types/bilgiliBrand';
-import { BRAND_GALLERY_MAX } from '../../types/bilgiliBrand';
+import type { BrandGalleryItem } from '../../types/brand';
+import { BRAND_GALLERY_MAX } from '../../types/brand';
 import BrandGalleryLightbox from './BrandGalleryLightbox';
 
 interface BrandGalleryGridProps {
-  items: BilgiliBrandGalleryItem[];
+  items: BrandGalleryItem[];
   editable?: boolean;
   onDelete?: (imageId: string) => void;
   deletingId?: string | null;

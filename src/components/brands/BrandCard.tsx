@@ -123,7 +123,7 @@ const BrandCard: React.FC<BrandCardProps> = ({ brand, compact = false, onSelect 
   }
 
   return (
-    <Link to={`/bilgili-markalar/${brand.slug}`} className={cardClassName}>
+    <Link to={`/markalar/${brand.slug}`} className={cardClassName}>
       {cardContent}
     </Link>
   );

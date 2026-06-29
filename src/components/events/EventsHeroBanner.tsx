@@ -1,5 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { HeroSlide } from '../../services/heroService';
+
+interface HeroSlide {
+  imageUrl: string;
+  linkUrl?: string;
+  embedHtml?: string;
+}
 
 interface EventsHeroBannerProps {
   slides: HeroSlide[];
@@ -40,7 +45,7 @@ const EventsHeroBanner: React.FC<EventsHeroBannerProps> = ({ slides }) => {
       <div className="absolute bottom-0 left-0 right-0 px-6 sm:px-8 pb-6 pt-16">
         <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">Etkinlikler</h1>
         <p className="mt-1 text-sm text-white/80 max-w-lg">
-          Alumni etkinliklerine katılın ve network ağınızı genişletin.
+          A DAY Events pop-up market ve topluluk etkinlikleri.
         </p>
       </div>
       {slides.length > 1 && (

@@ -29,14 +29,14 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     },
     ref
   ) => {
-    const baseStyles = 'inline-flex items-center justify-center rounded-md font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:opacity-50 disabled:pointer-events-none';
-    
+    const baseStyles = 'inline-flex items-center justify-center rounded-xl font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:opacity-50 disabled:pointer-events-none';
+
     const variants = {
-      primary: 'bg-primary hover:bg-primary-700 text-white focus-visible:ring-primary-500',
-      secondary: 'bg-secondary hover:bg-secondary-700 text-white focus-visible:ring-secondary-500',
-      outline: 'border border-gray-300 hover:bg-gray-50 focus-visible:ring-gray-500',
-      ghost: 'hover:bg-gray-100 focus-visible:ring-gray-500',
-      link: 'text-primary hover:underline focus-visible:ring-primary-500 p-0 h-auto',
+      primary: 'bg-aday-blue hover:bg-aday-blue-dark text-white focus-visible:ring-aday-blue/50 hover:-translate-y-0.5 active:translate-y-0',
+      secondary: 'bg-aday-red hover:bg-secondary-700 text-white focus-visible:ring-aday-red/50 hover:-translate-y-0.5 active:translate-y-0',
+      outline: 'border border-aday-ink/15 bg-white hover:bg-aday-cream text-aday-ink focus-visible:ring-aday-ink/20 hover:-translate-y-0.5 active:translate-y-0',
+      ghost: 'hover:bg-aday-cream text-aday-ink focus-visible:ring-aday-ink/20',
+      link: 'text-aday-blue hover:underline focus-visible:ring-aday-blue/50 p-0 h-auto',
     };
     
     const sizes = {

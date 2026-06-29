@@ -95,7 +95,7 @@ const ResetPassword: React.FC = () => {
       
       // Redirect to login after 3 seconds
       setTimeout(() => {
-        navigate('/login');
+        navigate('/giris');
       }, 3000);
     } catch (err: any) {
       console.error('Password update error:', err);
@@ -108,9 +108,9 @@ const ResetPassword: React.FC = () => {
   // Loading state while checking session
   if (isValidSession === null) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-red-50 to-gray-100">
+      <div className="min-h-screen flex items-center justify-center bg-aday-cream">
         <div className="text-center">
-          <Loader2 className="w-12 h-12 text-[#E30613] animate-spin mx-auto mb-4" />
+          <Loader2 className="w-12 h-12 text-aday-blue animate-spin mx-auto mb-4" />
           <p className="text-gray-600">Doğrulanıyor...</p>
         </div>
       </div>
@@ -120,7 +120,7 @@ const ResetPassword: React.FC = () => {
   // Invalid or expired link
   if (!isValidSession) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-red-50 to-gray-100 px-4">
+      <div className="min-h-screen flex items-center justify-center bg-aday-cream px-4">
         <div className="max-w-md w-full space-y-8 p-8 bg-white rounded-2xl shadow-xl">
           <div className="text-center">
             <div className="mx-auto w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mb-6">
@@ -132,13 +132,13 @@ const ResetPassword: React.FC = () => {
             </p>
             <Link
               to="/forgot-password"
-              className="inline-flex items-center justify-center w-full py-3 px-4 border border-transparent rounded-lg shadow-sm text-sm font-medium text-white bg-[#E30613] hover:bg-red-700 transition-colors"
+              className="inline-flex items-center justify-center w-full py-3 px-4 rounded-lg text-sm font-medium text-white bg-aday-blue hover:bg-aday-blue-dark transition-colors"
             >
               Yeni Sıfırlama Bağlantısı Al
             </Link>
             <Link
-              to="/login"
-              className="inline-flex items-center justify-center mt-4 text-gray-600 hover:text-[#E30613] transition-colors"
+              to="/giris"
+              className="inline-flex items-center justify-center mt-4 text-gray-600 hover:text-aday-blue transition-colors"
             >
               <ArrowLeft className="w-4 h-4 mr-2" />
               Giriş Sayfasına Dön
@@ -152,7 +152,7 @@ const ResetPassword: React.FC = () => {
   // Success state
   if (success) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-red-50 to-gray-100 px-4">
+      <div className="min-h-screen flex items-center justify-center bg-aday-cream px-4">
         <div className="max-w-md w-full space-y-8 p-8 bg-white rounded-2xl shadow-xl">
           <div className="text-center">
             <div className="mx-auto w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mb-6">
@@ -166,8 +166,8 @@ const ResetPassword: React.FC = () => {
               Giriş sayfasına yönlendiriliyorsunuz...
             </p>
             <Link
-              to="/login"
-              className="inline-flex items-center text-[#E30613] hover:text-red-700 font-medium"
+              to="/giris"
+              className="inline-flex items-center text-aday-blue hover:text-aday-blue-dark font-medium"
             >
               <ArrowLeft className="w-4 h-4 mr-2" />
               Hemen Giriş Yap
@@ -181,14 +181,11 @@ const ResetPassword: React.FC = () => {
   return (
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-red-50 to-gray-100 px-4">
       <div className="max-w-md w-full space-y-8 p-8 bg-white rounded-2xl shadow-xl">
-        {/* Logo */}
-        <div className="text-center">
-          <img
-            src="/logolar/yataybeyaz.jpeg"
-            alt="Bilgi Mezunlar Derneği"
-            className="h-16 mx-auto mb-6"
-          />
-          <h2 className="text-2xl font-bold text-gray-900">Yeni Şifre Belirle</h2>
+        <div className="text-center mb-8">
+          <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-aday-blue text-aday-red font-display font-bold text-sm shadow-sticker mb-4">
+            A<br />DAY
+          </div>
+          <h2 className="font-display text-2xl font-bold text-aday-ink">Yeni Şifre Belirle</h2>
           <p className="mt-2 text-gray-600">
             Hesabınız için yeni bir şifre oluşturun.
           </p>
@@ -225,7 +222,7 @@ const ResetPassword: React.FC = () => {
                     ? isPasswordValid 
                       ? 'border-green-500 focus:ring-green-500 focus:border-green-500' 
                       : 'border-orange-400 focus:ring-orange-500 focus:border-orange-500'
-                    : 'border-gray-300 focus:ring-[#E30613] focus:border-[#E30613]'
+                    : 'border-gray-300 focus:ring-aday-blue focus:border-aday-blue'
                 }`}
                 placeholder="Güçlü bir şifre oluşturun"
               />
@@ -305,7 +302,7 @@ const ResetPassword: React.FC = () => {
                     ? passwordsMatch
                       ? 'border-green-500 focus:ring-green-500 focus:border-green-500'
                       : 'border-red-400 focus:ring-red-500 focus:border-red-500'
-                    : 'border-gray-300 focus:ring-[#E30613] focus:border-[#E30613]'
+                    : 'border-gray-300 focus:ring-aday-blue focus:border-aday-blue'
                 }`}
                 placeholder="Şifrenizi tekrar girin"
               />
@@ -342,7 +339,7 @@ const ResetPassword: React.FC = () => {
             <button
               type="submit"
               disabled={loading}
-              className="w-full flex justify-center items-center py-3 px-4 border border-transparent rounded-lg shadow-sm text-sm font-medium text-white bg-[#E30613] hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#E30613] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              className="w-full flex justify-center items-center py-3 px-4 rounded-lg text-sm font-medium text-white bg-aday-blue hover:bg-aday-blue-dark disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
               {loading ? (
                 <>

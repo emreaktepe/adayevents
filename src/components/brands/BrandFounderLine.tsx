@@ -1,5 +1,4 @@
 import React from 'react';
-import { Link } from 'react-router-dom';
 import { shouldShowFounderName } from '../../services/brandService';
 
 interface BrandFounderLineProps {
@@ -28,23 +27,12 @@ const BrandFounderLine: React.FC<BrandFounderLineProps> = ({
 
   if (!hasMeta) return null;
 
-  const nameNode =
-    showName && founderMemberId ? (
-      <Link
-        to={`/alumni/view/${founderMemberId}`}
-        className={linkClassName}
-        onClick={onLinkClick}
-      >
-        {founderName}
-      </Link>
-    ) : showName ? (
-      <span className="font-medium text-gray-700">{founderName}</span>
-    ) : null;
+  const nameNode = showName ? (
+    <span className="font-medium text-gray-700">{founderName}</span>
+  ) : null;
 
   const parts: React.ReactNode[] = [];
   if (nameNode) parts.push(nameNode);
-  if (graduationYear) parts.push(`Bilgi Mezunu ${graduationYear}`);
-  if (faculty) parts.push(faculty);
 
   return (
     <p className={className}>

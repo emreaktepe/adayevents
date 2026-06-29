@@ -1,4 +1,4 @@
-/** Etkinlikte admin tarafından tanımlanmış özel kayıt alanı var mı (ör. TC Kimlik No) */
+﻿/** Etkinlikte admin tarafından tanımlanmış özel kayıt alanı var mı (ör. TC Kimlik No) */
 export const hasCustomFields = (event: any): boolean =>
   Array.isArray(event?.custom_fields) && event.custom_fields.some((f: any) => f?.label);
 

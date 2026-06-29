@@ -1,323 +1,133 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
-import { Card } from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
-import { CheckCircle, ArrowRight, RefreshCw, AlertCircle, Mail, User } from 'lucide-react';
+import { CheckCircle, ArrowRight, RefreshCw, AlertCircle, Mail } from 'lucide-react';
 import { emailService } from '../../services/emailService';
 
 const EmailVerified: React.FC = () => {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState(false);
-  const [userEmail, setUserEmail] = useState<string>('');
+  const [userEmail, setUserEmail] = useState('');
   const [redirecting, setRedirecting] = useState(false);
 
   useEffect(() => {
     handleEmailVerification();
   }, []);
 
+  const handleRedirection = async (userId: string, role?: string) => {
+    setRedirecting(true);
+    if (role === 'admin') {
+      navigate('/admin');
+      return;
+    }
+
+    const { data: member } = await supabase
+      .from('members')
+      .select('onboarding_status, admin_approval_status')
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    if (!member || member.onboarding_status !== 'completed') {
+      navigate('/uyelik');
+    } else if (member.admin_approval_status === 'pending') {
+      navigate('/onay-bekliyor');
+    } else if (member.admin_approval_status === 'approved') {
+      navigate('/panel');
+    } else if (member.admin_approval_status === 'rejected') {
+      navigate('/membership-rejected');
+    } else {
+      navigate('/uyelik');
+    }
+  };
+
   const handleEmailVerification = async () => {
     try {
       setLoading(true);
-      setError(null);
-
-      // Get current user
       const { data: { user }, error: userError } = await supabase.auth.getUser();
-
-      if (userError) {
-        throw new Error('Kullanıcı bilgileri alınamadı.');
-      }
-
-      if (!user) {
-        throw new Error('Giriş yapmanız gerekiyor.');
-      }
+      if (userError || !user) throw new Error('Giriş yapmanız gerekiyor.');
 
       setUserEmail(user.email || '');
 
-      // Check if email is already confirmed
-      if (user.email_confirmed_at) {
-        setSuccess(true);
-        
-        // Update user verification status in our users table
-        const { error: updateError } = await supabase
-          .from('users')
-          .update({ is_verified: true })
-          .eq('id', user.id);
-
-        if (updateError) {
-          console.error('EmailVerified: User verification update error:', updateError);
-        } else {
-        }
-
-        const mailStorageKey = `onboarding_email_verified_sent_${user.id}`;
-        if (!localStorage.getItem(mailStorageKey) && user.email) {
-          emailService.sendOnboardingEmail({
-            type: 'email_verified',
-            email: user.email
-          }).then((result) => {
-            if (result.success) {
-              localStorage.setItem(mailStorageKey, 'true');
-            }
-          }).catch((mailError) => {
-            console.error('Email verification onboarding email error:', mailError);
-          });
-        }
-
-        // Auto redirect after 3 seconds
-        setTimeout(() => {
-          handleRedirection();
-        }, 3000);
-      } else {
-        // Email henüz doğrulanmamış - kullanıcıya yardımcı ol
-        setError('E-posta adresiniz henüz doğrulanmamış. Lütfen e-posta kutunuzu kontrol edin ve doğrulama linkine tıklayın.');
+      if (!user.email_confirmed_at) {
+        setError('E-posta adresiniz henüz doğrulanmamış. Lütfen e-posta kutunuzu kontrol edin.');
+        return;
       }
-    } catch (error: any) {
-      console.error('EmailVerified: Email verification error:', error);
-      setError(error.message || 'E-posta doğrulama sırasında hata oluştu.');
+
+      await supabase.from('users').update({ is_verified: true }).eq('id', user.id);
+
+      const mailKey = `aday_email_verified_${user.id}`;
+      if (!localStorage.getItem(mailKey) && user.email) {
+        emailService.sendOnboardingEmail({ type: 'email_verified', email: user.email }).then((r) => {
+          if (r.success) localStorage.setItem(mailKey, '1');
+        });
+      }
+
+      const { data: userData } = await supabase.from('users').select('role').eq('id', user.id).maybeSingle();
+      setTimeout(() => handleRedirection(user.id, userData?.role), 2500);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Doğrulama hatası');
     } finally {
       setLoading(false);
     }
   };
 
-  const handleRedirection = async () => {
-    try {
-      setRedirecting(true);
-      
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) {
-        navigate('/login');
-        return;
-      }
-
-      // Get user role
-      const { data: userData, error: roleError } = await supabase
-        .from('users')
-        .select('role, is_verified')
-        .eq('id', user.id)
-        .single();
-
-      if (roleError) {
-        console.error('EmailVerified: Role check error:', roleError);
-        navigate('/onboarding');
-        return;
-      }
-
-      // Admin redirect
-      if (userData?.role === 'admin') {
-        navigate('/admin');
-        return;
-      }
-
-      // For all users (including alumni), check if they have completed onboarding
-      
-      const { data: alumniData, error: alumniError } = await supabase
-        .from('alumni')
-        .select('id, onboarding_status, admin_approval_status')
-        .eq('user_id', user.id)
-        .single();
-
-      if (!alumniData || alumniData.onboarding_status !== 'completed') {
-        // No alumni profile or onboarding not completed
-        navigate('/onboarding');
-      } else if (alumniData.admin_approval_status === 'pending') {
-        navigate('/pending-approval');
-      } else if (alumniData.admin_approval_status === 'approved') {
-        navigate('/dashboard');
-      } else if (alumniData.admin_approval_status === 'rejected') {
-        navigate('/membership-rejected');
-      } else {
-        navigate('/onboarding');
-      }
-    } catch (error) {
-      console.error('EmailVerified: Redirection error:', error);
-      navigate('/onboarding');
-    }
-  };
-
-  const handleManualContinue = () => {
-    handleRedirection();
-  };
-
-  const handleResendEmail = async () => {
-    try {
-      setError(null);
-      
-      const { error } = await supabase.auth.resend({
-        type: 'signup',
-        email: userEmail
-      });
-
-      if (error) throw error;
-
-      alert('Doğrulama e-postası tekrar gönderildi. Lütfen e-posta kutunuzu kontrol edin.');
-    } catch (error: any) {
-      setError('E-posta tekrar gönderilirken hata oluştu: ' + error.message);
-    }
+  const handleResend = async () => {
+    const { error: resendError } = await supabase.auth.resend({ type: 'signup', email: userEmail });
+    if (resendError) setError(resendError.message);
+    else setError(null);
   };
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="text-center">
-          <RefreshCw className="animate-spin h-12 w-12 text-blue-500 mx-auto mb-4" />
-          <p className="text-gray-600">E-posta doğrulanıyor...</p>
-        </div>
+      <div className="min-h-screen flex items-center justify-center bg-aday-cream">
+        <RefreshCw className="animate-spin h-10 w-10 text-aday-blue" />
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <Card className="p-8 max-w-md w-full text-center">
-          <AlertCircle className="h-16 w-16 text-red-500 mx-auto mb-4" />
-          <h2 className="text-2xl font-bold text-gray-900 mb-2">
-            Doğrulama Hatası
-          </h2>
-          <p className="text-gray-600 mb-6">
-            {error}
-          </p>
-          <div className="space-y-3">
-            <Button onClick={handleManualContinue} variant="primary" className="w-full">
-              <User className="h-4 w-4 mr-2" />
-              Profil Oluşturmaya Devam Et
-            </Button>
+      <div className="min-h-screen flex items-center justify-center bg-aday-cream px-4">
+        <div className="max-w-md w-full bg-white border border-aday-ink/10 rounded-2xl p-8 text-center">
+          <AlertCircle className="h-12 w-12 text-aday-red mx-auto mb-4" />
+          <h2 className="font-display text-xl font-bold mb-2">Doğrulama</h2>
+          <p className="text-gray-600 mb-6 text-sm">{error}</p>
+          <div className="space-y-2">
             {userEmail && (
-              <Button onClick={handleResendEmail} variant="outline" className="w-full">
-                <Mail className="h-4 w-4 mr-2" />
-                Doğrulama E-postası Tekrar Gönder
+              <Button variant="outline" fullWidth onClick={handleResend}>
+                <Mail className="w-4 h-4 mr-2" /> Tekrar Gönder
               </Button>
             )}
-            <Button 
-              onClick={() => navigate('/login')} 
-              variant="outline" 
-              className="w-full"
-            >
-              Giriş Sayfasına Dön
-            </Button>
+            <Button fullWidth onClick={() => navigate('/giris')}>Giriş Yap</Button>
           </div>
-        </Card>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50">
-      <Card className="p-8 max-w-md w-full text-center">
-        {/* Success Animation */}
-        <div className="relative mb-6">
-          <div className="mx-auto h-24 w-24 bg-green-100 rounded-full flex items-center justify-center">
-            <CheckCircle className="h-12 w-12 text-green-500" />
-          </div>
-          {success && (
-            <div className="absolute inset-0 rounded-full border-4 border-green-200 animate-pulse"></div>
-          )}
-        </div>
-
-        <h2 className="text-3xl font-bold text-gray-900 mb-2">
-          E-posta Doğrulandı! 🎉
-        </h2>
-        
-        <p className="text-lg text-gray-600 mb-4">
-          Tebrikler! E-posta adresiniz başarıyla doğrulandı.
+    <div className="min-h-screen flex items-center justify-center bg-aday-cream px-4">
+      <div className="max-w-md w-full bg-white border border-aday-ink/10 rounded-2xl p-8 text-center">
+        <CheckCircle className="h-14 w-14 text-green-500 mx-auto mb-4" />
+        <h2 className="font-display text-2xl font-bold text-aday-ink">E-posta Doğrulandı!</h2>
+        <p className="text-gray-600 mt-2 text-sm">{userEmail}</p>
+        <p className="text-gray-500 mt-4 text-sm">
+          {redirecting ? 'Yönlendiriliyorsunuz...' : 'Sırada üyelik formunu tamamlamak var.'}
         </p>
-
-        {userEmail && (
-          <div className="bg-green-50 border border-green-200 rounded-lg p-4 mb-6">
-            <div className="flex items-center justify-center">
-              <Mail className="h-5 w-5 text-green-600 mr-2" />
-              <span className="text-sm font-medium text-green-800">
-                {userEmail}
-              </span>
-            </div>
-          </div>
-        )}
-
-        <div className="space-y-4">
-          <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
-            <h3 className="text-sm font-semibold text-blue-900 mb-2">
-              Sırada Ne Var?
-            </h3>
-            <p className="text-sm text-blue-700">
-              Şimdi profilinizi oluşturabilir ve alumni ağımıza katılabilirsiniz.
-            </p>
-          </div>
-
-          {redirecting ? (
-            <div className="flex items-center justify-center py-4">
-              <RefreshCw className="animate-spin h-5 w-5 text-blue-500 mr-2" />
-              <span className="text-blue-600">Yönlendiriliyorsunuz...</span>
-            </div>
-          ) : (
-            <>
-              <Button 
-                onClick={handleManualContinue} 
-                variant="primary" 
-                className="w-full"
-              >
-                <ArrowRight className="h-4 w-4 mr-2" />
-                Profil Oluşturmaya Devam Et
-              </Button>
-              
-              <p className="text-xs text-gray-500">
-                3 saniye içinde otomatik olarak yönlendirileceksiniz...
-              </p>
-            </>
-          )}
-          
-          {/* Debug Information */}
-          <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-3 text-left">
-            <h4 className="text-xs font-semibold text-yellow-900 mb-2">Debug Bilgisi:</h4>
-            <div className="text-xs text-yellow-800 space-y-1">
-              <div>E-posta: {userEmail}</div>
-              <div>Başarılı: {success ? 'Evet' : 'Hayır'}</div>
-              <div>Yönlendiriliyor: {redirecting ? 'Evet' : 'Hayır'}</div>
-              <div>Browser Console'unu kontrol edin</div>
-            </div>
-          </div>
-        </div>
-
-        <div className="mt-6 pt-6 border-t border-gray-200">
-          <div className="text-center">
-            <p className="text-sm text-gray-600 mb-3">
-              İstanbul Bilgi Üniversitesi Mezunlar Derneği'ne hoş geldiniz!
-            </p>
-            <div className="grid grid-cols-3 gap-4 text-center">
-              <div>
-                <div className="text-lg font-bold text-blue-600">500+</div>
-                <div className="text-xs text-gray-500">Aktif Üye</div>
-              </div>
-              <div>
-                <div className="text-lg font-bold text-green-600">50+</div>
-                <div className="text-xs text-gray-500">Etkinlik</div>
-              </div>
-              <div>
-                <div className="text-lg font-bold text-purple-600">100+</div>
-                <div className="text-xs text-gray-500">İş Fırsatı</div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Contact Support */}
-        <div className="mt-6 text-center">
-          <p className="text-xs text-gray-500">
-            Sorularınız mı var?{' '}
-            <button
-              onClick={() => window.open('mailto:info@bilgimezun.com.tr')}
-              className="text-blue-600 hover:text-blue-500"
-            >
-              Bizimle iletişime geçin
-            </button>
-          </p>
-        </div>
-      </Card>
+        <Button className="mt-6" fullWidth onClick={async () => {
+          const { data: { user } } = await supabase.auth.getUser();
+          if (user) {
+            const { data: u } = await supabase.from('users').select('role').eq('id', user.id).maybeSingle();
+            handleRedirection(user.id, u?.role);
+          }
+        }}>
+          <ArrowRight className="w-4 h-4 mr-2" /> Devam Et
+        </Button>
+      </div>
     </div>
   );
 };
 
 export default EmailVerified;
-

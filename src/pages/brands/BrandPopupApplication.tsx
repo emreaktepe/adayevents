@@ -23,9 +23,8 @@ const BrandPopupApplication: React.FC = () => {
       if (!user) return;
       setLoading(true);
       try {
-        const settings = await brandService.getSettings();
-        const open =
-          settings.popup_campaign_active && settings.popup_brand_applications_open;
+        const settings = await brandService.getLegacySettings();
+        const open = popupMarketService.isBrandApplicationsOpen(settings);
         setApplicationsOpen(open);
 
         if (open) {
@@ -56,7 +55,7 @@ const BrandPopupApplication: React.FC = () => {
     setSubmitting(true);
     setError(null);
     try {
-      await brandService.submitPopupApplication(selectedBrandId);
+      await brandService.submitPopupApplication(selectedBrandId, user.id);
       setSuccess(true);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Başvuru gönderilemedi.');
@@ -76,8 +75,14 @@ const BrandPopupApplication: React.FC = () => {
           <p className="mt-2 text-sm text-gray-600">
             Pop-up market marka başvuruları şu an alınmamaktadır.
           </p>
-          <Link to="/bilgili-markalar" className="mt-4 inline-block text-[#E30613] hover:underline">
-            ← Bilgili Markalar
+          <p className="mt-3 text-xs text-gray-500 leading-relaxed">
+            Başvuruların açılması için pop-up marka etkinliğinin <strong>Yayında</strong> olması ve
+            etkinlikte <strong>Marka başvuruları açık</strong> seçeneğinin işaretli olması gerekir.
+            Alternatif olarak Admin → Markalar → Pop-up Market Kampanyası bölümünden
+            &quot;Kampanya aktif&quot; ve &quot;Pop-up marka başvuruları açık&quot; tiklerini de açabilirsiniz.
+          </p>
+          <Link to="/markalar" className="mt-4 inline-block text-[#E30613] hover:underline">
+            ← Marka Vitrini
           </Link>
         </div>
       </div>
@@ -94,10 +99,10 @@ const BrandPopupApplication: React.FC = () => {
             Admin ekibimiz başvurunuzu inceleyecek. Onay sonrası pop-up katılımcıları listesinde yer alacaksınız.
           </p>
           <Link
-            to="/bilgili-markalar"
+            to="/markalar"
             className="mt-6 inline-flex px-5 py-2.5 rounded-xl bg-[#E30613] text-white text-sm font-semibold"
           >
-            Bilgili Markalar
+            Marka Vitrini
           </Link>
         </div>
       </div>
@@ -109,11 +114,11 @@ const BrandPopupApplication: React.FC = () => {
       <div className="min-h-screen bg-gray-50 py-8 px-4">
         <div className="max-w-lg mx-auto text-center">
           <Link
-            to="/bilgili-markalar"
+            to="/markalar"
             className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-[#E30613] mb-6"
           >
             <ArrowLeft className="w-4 h-4" />
-            Bilgili Markalar
+            Marka Vitrini
           </Link>
           <Store className="w-12 h-12 text-[#E30613] mx-auto" />
           <h1 className="mt-4 text-2xl font-bold text-gray-900">Pop-up Market Başvurusu</h1>
@@ -122,7 +127,7 @@ const BrandPopupApplication: React.FC = () => {
           </p>
           <button
             type="button"
-            onClick={() => navigate('/bilgili-markalar/basvur?popup=1')}
+            onClick={() => navigate('/marka-basvur')}
             className="mt-6 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#E30613] text-white text-sm font-semibold hover:bg-red-700"
           >
             <Plus className="w-4 h-4" />
@@ -147,8 +152,8 @@ const BrandPopupApplication: React.FC = () => {
               <li key={b.id}>{b.name} — beklemede</li>
             ))}
           </ul>
-          <Link to="/bilgili-markalar" className="mt-6 inline-block text-[#E30613] hover:underline">
-            ← Bilgili Markalar
+          <Link to="/markalar" className="mt-6 inline-block text-[#E30613] hover:underline">
+            ← Marka Vitrini
           </Link>
         </div>
       </div>
@@ -159,11 +164,11 @@ const BrandPopupApplication: React.FC = () => {
     <div className="min-h-screen bg-gray-50 py-8 px-4">
       <div className="max-w-lg mx-auto">
         <Link
-          to="/bilgili-markalar"
+          to="/markalar"
           className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-[#E30613] mb-6"
         >
           <ArrowLeft className="w-4 h-4" />
-          Bilgili Markalar
+          Marka Vitrini
         </Link>
 
         <h1 className="text-2xl font-bold text-gray-900">Pop-up Market Başvurusu</h1>
@@ -237,7 +242,7 @@ const BrandPopupApplication: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => navigate('/bilgili-markalar/basvur?popup=1')}
+            onClick={() => navigate('/marka-basvur')}
             className="flex-1 py-2.5 rounded-xl border border-gray-200 text-sm font-medium text-gray-700 hover:bg-gray-50"
           >
             Yeni Marka Ekle

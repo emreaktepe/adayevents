@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
+  ArrowRight,
   ExternalLink,
   Globe,
   Instagram,
@@ -62,7 +64,7 @@ const BilgiliMarkaDetailsModal: React.FC<BilgiliMarkaDetailsModalProps> = ({
           setGallery([]);
         } else {
           setBrand(data);
-          brandService.incrementViewCount(data.id);
+          brandService.incrementViewCount(data.slug);
           const galleryItems = await brandService.getBrandGallery(data.id);
           if (!cancelled) setGallery(galleryItems);
         }
@@ -178,6 +180,21 @@ const BilgiliMarkaDetailsModal: React.FC<BilgiliMarkaDetailsModalProps> = ({
                   />
                 </div>
               </div>
+
+              <Link
+                to={`/markalar/${brand.slug}`}
+                onClick={onClose}
+                className="group relative mt-6 flex items-center justify-center gap-2 w-full overflow-hidden rounded-xl bg-gradient-to-r from-[#E30613] to-aday-pink px-5 py-3.5 text-sm font-bold text-white shadow-sticker-sm transition-transform hover:-translate-y-0.5 active:translate-y-0"
+              >
+                <span className="absolute inset-x-0 top-0 h-1 flex opacity-90">
+                  <span className="flex-1 bg-aday-blue" />
+                  <span className="flex-1 bg-aday-yellow" />
+                  <span className="flex-1 bg-white/70" />
+                </span>
+                <Store className="w-4 h-4" />
+                Marka Sayfasına Git
+                <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
+              </Link>
 
               <div className="mt-6 flex gap-2 border-b border-gray-100">
                 <button

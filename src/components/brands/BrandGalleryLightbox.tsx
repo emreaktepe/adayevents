@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useRef } from 'react';
 import { X, ChevronLeft, ChevronRight } from 'lucide-react';
-import type { BilgiliBrandGalleryItem } from '../../types/bilgiliBrand';
+import type { BrandGalleryItem } from '../../types/brand';
 
 interface BrandGalleryLightboxProps {
-  items: BilgiliBrandGalleryItem[];
+  items: BrandGalleryItem[];
   index: number;
   onClose: () => void;
   onNavigate: (index: number) => void;

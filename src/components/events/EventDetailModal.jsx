@@ -739,7 +739,7 @@ const EventDetailModal = ({ event, isRegistered, onClose, onRegister, onUnregist
                   canApplyPopup ? (
                     user ? (
                       <Link
-                        to="/bilgili-markalar/pop-up-basvur"
+                        to="/pop-up-basvur"
                         onClick={onClose}
                         className="w-full inline-flex items-center justify-center gap-2 py-2.5 sm:py-3 px-4 sm:px-6 rounded-xl text-white font-semibold shadow-sm transition-all duration-200 text-sm sm:text-base bg-[#E30613] hover:bg-red-700"
                       >

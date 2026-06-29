@@ -61,18 +61,16 @@ const EmailVerification: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
-      <Card className="w-full max-w-md">
+    <div className="min-h-screen bg-aday-cream flex items-center justify-center py-12 px-4">
+      <Card className="w-full max-w-md border border-aday-ink/10">
         <CardHeader>
           <CardTitle className="text-center">
             <div className="flex flex-col items-center space-y-4">
-              <img 
-                src="/logo.jpg" 
-                alt="Bilgi Üniversitesi Logo" 
-                className="h-16 w-auto"
-              />
-              <h2 className="text-xl font-bold text-gray-900">
-                Email Doğrulama
+              <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-aday-blue text-aday-red font-display font-bold text-sm shadow-sticker">
+                A<br />DAY
+              </div>
+              <h2 className="font-display text-xl font-bold text-aday-ink">
+                E-posta Doğrulama
               </h2>
             </div>
           </CardTitle>
@@ -97,7 +95,7 @@ const EmailVerification: React.FC = () => {
                 <li>Email kutunuzu kontrol edin</li>
                 <li>Spam/junk klasörünü de kontrol etmeyi unutmayın</li>
                 <li>Doğrulama linkine tıklayın</li>
-                <li>Otomatik olarak onboarding sayfasına yönlendirileceksiniz</li>
+                <li>Ardından üyelik formunu tamamlayabilirsiniz</li>
               </ol>
             </div>
 
@@ -147,7 +145,7 @@ const EmailVerification: React.FC = () => {
               <div className="text-center">
                 <p className="text-sm text-gray-600">
                   Farklı email ile kayıt olmak ister misiniz?{' '}
-                  <Link to="/register" className="text-primary hover:text-primary-dark font-medium">
+                  <Link to="/kayit" className="text-aday-blue hover:text-aday-blue-dark font-medium">
                     Yeni Kayıt
                   </Link>
                 </p>
@@ -156,7 +154,7 @@ const EmailVerification: React.FC = () => {
               <div className="text-center">
                 <p className="text-sm text-gray-600">
                   Zaten doğruladınız mı?{' '}
-                  <Link to="/login" className="text-primary hover:text-primary-dark font-medium">
+                  <Link to="/giris" className="text-aday-blue hover:text-aday-blue-dark font-medium">
                     Giriş Yapın
                   </Link>
                 </p>

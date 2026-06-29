@@ -95,7 +95,7 @@ Component Stack:
 ${this.state.errorInfo?.componentStack}
     `;
     
-    window.open(`mailto:support@bilgi.edu.tr?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`);
+    window.open(`mailto:hello@adayevents.com?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`);
   };
 
   render() {
@@ -187,10 +187,10 @@ ${this.state.errorInfo?.componentStack}
                 </p>
                 <div className="flex flex-col sm:flex-row gap-4 justify-center text-sm">
                   <a
-                    href="mailto:support@bilgi.edu.tr"
+                    href="mailto:hello@adayevents.com"
                     className="text-blue-600 hover:text-blue-500"
                   >
-                    support@bilgi.edu.tr
+                    hello@adayevents.com
                   </a>
                 </div>
               </div>
